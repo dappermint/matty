@@ -28,9 +28,7 @@ use crate::ui::{
     button::{Button, ButtonSize, ButtonVariant},
     dialog::{DialogHandle, dialog, dialog_description, dialog_popup, dialog_title},
     input::{Textarea, TextareaState},
-    markdown::markdown,
-    menu::MenuItem,
-    tag::{Tag, TagVariant},
+    menu::{Menu, MenuItem, MenuState},
     theme::UiTheme,
 };
 
@@ -644,7 +642,7 @@ pub struct Row {
     pub post: ScheduledPost,
     /// The channel's or person's name.
     pub place: SharedString,
-    /// A direct or group message, which the card names as "To:".
+    /// A direct or group message, shown with a person icon.
     pub direct: bool,
 }
 
@@ -685,6 +683,7 @@ fn failure(code: &str) -> SharedString {
 /// The Scheduled tab of the Drafts view.
 pub struct ScheduledView {
     rows: Vec<Row>,
+    actions: Entity<MenuState>,
     dialog: Entity<ScheduleDialog>,
     /// The message the dialog edits.
     editing: Option<ScheduledPost>,
@@ -714,6 +713,7 @@ impl ScheduledView {
         );
         Self {
             rows: Vec::new(),
+            actions: cx.new(|cx| MenuState::new([], cx)),
             dialog,
             editing: None,
             confirm: DialogHandle::new(false),
@@ -822,208 +822,117 @@ impl ScheduledView {
         )
     }
 
-    fn card(&self, index: usize, row: &Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn open_actions(
+        &self,
+        row: &Row,
+        event: &gpui_kit::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let edit = row.post.clone();
+        let send = row.clone();
+        let open = row.post.clone();
+        let text = row.post.message.clone();
+        let delete = row.clone();
+        let items = [
+            MenuItem::new("scheduled.edit", t!("scheduled-edit"))
+                .on_click(cx.listener(move |this, _, window, cx| this.edit(&edit, window, cx))),
+            MenuItem::new("scheduled.send", t!("scheduled-send-now")).on_click(cx.listener(
+                move |this, _, window, cx| this.ask(send.clone(), Confirm::Send, window, cx),
+            )),
+            MenuItem::new("scheduled.open", t!("scheduled-open")).on_click(
+                cx.listener(move |_, _, _, cx| cx.emit(ScheduledEvent::Open(open.clone()))),
+            ),
+            MenuItem::new("scheduled.copy", t!("scheduled-copy")).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()))
+            }),
+            MenuItem::separator(),
+            MenuItem::new("scheduled.delete", t!("scheduled-delete"))
+                .destructive()
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.ask(delete.clone(), Confirm::Delete, window, cx)
+                })),
+        ];
+        self.actions.update(cx, |menu, cx| {
+            menu.set_items(items, cx);
+            menu.open_at(Some(event.position()), window, cx);
+        });
+    }
+
+    fn row(&self, index: usize, row: &Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
-        let now = crate::clock::now();
-        let when = send_label(row.post.scheduled_at, &now, ClockFormat::current(cx));
-        let choice = Choice::from_api(row.post.metadata.priority.as_ref());
-        let failed = !row.post.error_code.is_empty();
-        let action = |id: String, label: SharedString, variant: ButtonVariant| {
-            Button::new(gpui_kit::ElementId::Name(id.into()))
-                .variant(variant)
-                .size(ButtonSize::Sm)
-                .label(label)
-        };
-        let (edit, send, delete, open) =
-            (row.post.clone(), row.clone(), row.clone(), row.post.clone());
-        let thread = !row.post.root_id.is_empty();
-        // As Mattermost's list heads a card: "In:", "Thread in:", "To:".
-        let place = match (row.direct, thread) {
-            (false, false) => t!("drafts-in", channel = row.place.to_string()),
-            (false, true) => t!("drafts-thread-in", channel = row.place.to_string()),
-            (true, false) => t!("drafts-to", channel = row.place.to_string()),
-            (true, true) => t!("drafts-thread-to", channel = row.place.to_string()),
-        };
-        div()
-            .id(gpui_kit::ElementId::Name(
-                format!("scheduled.{index}").into(),
+        let edit = row.post.clone();
+        let options = row.clone();
+        let label = t!("scheduled-options");
+        let menu = style::tipped(
+            gpui_kit::ElementId::Name(format!("scheduled.{index}.options.tip").into()),
+            label.clone(),
+            Button::new(gpui_kit::ElementId::Name(
+                format!("scheduled.{index}.options").into(),
             ))
-            .mx(scaled(&theme, metrics::GUTTER))
-            .p(theme.space(4.))
-            .rounded(theme.radius.lg)
-            .border(style::hairline())
-            .border_color(theme.colors.border)
-            .bg(theme.colors.card)
-            .flex()
-            .flex_col()
-            .gap(theme.space(3.))
+            .size(ButtonSize::IconSm)
+            .variant(ButtonVariant::Ghost)
+            .aria_label(label)
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(theme.space(2.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(theme.space(1.5))
-                            .child(
-                                lucide(if thread {
-                                    LucideIcon::MessageSquareReply
-                                } else if row.direct {
-                                    LucideIcon::User
-                                } else {
-                                    LucideIcon::Hash
-                                })
-                                .size(scaled(&theme, metrics::ICON_SMALL))
-                                .text_color(theme.colors.muted_foreground),
-                            )
-                            .child(
-                                div()
-                                    .type_style(style::UI_STRONG, &theme)
-                                    .text_color(theme.colors.foreground)
-                                    .child(place),
-                            )
-                            .children(crate::priority::label(
-                                Some(&crate::priority::Shown {
-                                    level: choice.level,
-                                    ..Default::default()
-                                }),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        Tag::new(
-                            gpui_kit::ElementId::Name(format!("scheduled.{index}.when").into()),
-                            if failed {
-                                failure(&row.post.error_code)
-                            } else {
-                                when
-                            },
-                        )
-                        .icon(if failed {
-                            LucideIcon::CircleExclamationPoint
-                        } else {
-                            LucideIcon::CalendarClock
-                        })
-                        .variant(if failed {
-                            TagVariant::Destructive
-                        } else {
-                            TagVariant::Secondary
-                        }),
-                    ),
+                lucide(LucideIcon::Ellipsis)
+                    .size(scaled(&theme, metrics::ICON))
+                    .text_color(theme.colors.muted_foreground),
             )
-            .child(
-                div()
-                    .type_style(style::BODY, &theme)
-                    .text_color(theme.colors.foreground)
-                    .child(markdown(
-                        gpui_kit::ElementId::Name(format!("scheduled.{index}.body").into()),
-                        SharedString::from(row.post.message.clone()),
-                        cx,
-                    )),
-            )
-            .when(choice.ack || choice.persistent, |card| {
-                card.child(
-                    div()
-                        .type_style(style::META, &theme)
-                        .text_color(theme.colors.muted_foreground)
-                        .child(
-                            Choice {
-                                level: crate::priority::Level::Standard,
-                                ..choice
-                            }
-                            .summary(),
-                        ),
+            .on_click(cx.listener(move |this, event, window, cx| {
+                this.open_actions(&options, event, window, cx)
+            })),
+        );
+        let failed = !row.post.error_code.is_empty();
+        let mut details = Choice::from_api(row.post.metadata.priority.as_ref()).summary();
+        if !row.post.file_ids.is_empty() {
+            if !details.is_empty() {
+                details.push_str(" · ");
+            } // i18n-ignore: separator
+            details.push_str(&t!("scheduled-files", count = row.post.file_ids.len()));
+        }
+        crate::drafts::MessageRow {
+            destination: &row.place,
+            direct: row.direct,
+            thread: !row.post.root_id.is_empty(),
+            body: &row.post.message,
+            when: if failed {
+                failure(&row.post.error_code)
+            } else {
+                send_label(
+                    row.post.scheduled_at,
+                    &crate::clock::now(),
+                    ClockFormat::current(cx),
                 )
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pt(theme.space(1.))
-                    .child(
-                        action(
-                            format!("scheduled.{index}.delete"),
-                            t!("scheduled-delete"),
-                            ButtonVariant::Ghost,
-                        )
-                        .text_color(theme.colors.destructive)
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.ask(delete.clone(), Confirm::Delete, window, cx)
-                            },
-                        )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(theme.space(2.))
-                            .child({
-                                let text = row.post.message.clone();
-                                action(
-                                    format!("scheduled.{index}.copy"),
-                                    t!("scheduled-copy"),
-                                    ButtonVariant::Ghost,
-                                )
-                                .on_click(move |_, _, cx| {
-                                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                                        text.clone(),
-                                    ))
-                                })
-                            })
-                            .child(
-                                action(
-                                    format!("scheduled.{index}.open"),
-                                    t!("scheduled-open"),
-                                    ButtonVariant::Ghost,
-                                )
-                                .on_click(cx.listener(
-                                    move |_, _, _, cx| cx.emit(ScheduledEvent::Open(open.clone())),
-                                )),
-                            )
-                            .child(
-                                action(
-                                    format!("scheduled.{index}.edit"),
-                                    t!("scheduled-edit"),
-                                    ButtonVariant::Outline,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| this.edit(&edit, window, cx),
-                                )),
-                            )
-                            .child(
-                                action(
-                                    format!("scheduled.{index}.send"),
-                                    t!("scheduled-send-now"),
-                                    ButtonVariant::Default,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.ask(send.clone(), Confirm::Send, window, cx)
-                                    },
-                                )),
-                            ),
-                    ),
-            )
+            },
+            failed,
+            details,
+        }
+        .render(
+            format!("scheduled.{index}.edit"),
+            t!("scheduled-edit"),
+            menu,
+            cx,
+            cx.listener(move |this, _, window, cx| this.edit(&edit, window, cx)),
+        )
     }
 }
 
 impl Render for ScheduledView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        let rows = self.rows.clone();
         let root = div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
+            .child(
+                Menu::new(&self.actions, t!("scheduled-options"))
+                    .context_area(div())
+                    .disabled(true),
+            )
             .child(self.dialog.clone())
             .child(self.confirm_dialog(window, cx));
-        if rows.is_empty() {
+        if self.rows.is_empty() {
             return root.child(style::centered_empty(
                 LucideIcon::CalendarClock,
                 t!("scheduled-empty-title"),
@@ -1037,15 +946,18 @@ impl Render for ScheduledView {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .py(theme.space(4.))
+                .py(theme.space(1.))
                 .flex()
                 .flex_col()
-                .gap(theme.space(3.))
+                .w_full()
                 .max_w(scaled(&theme, metrics::DRAFTS_MAX_WIDTH))
+                .ml_auto()
+                .mr_auto()
                 .children(
-                    rows.iter()
+                    self.rows
+                        .iter()
                         .enumerate()
-                        .map(|(index, row)| self.card(index, row, cx)),
+                        .map(|(index, row)| self.row(index, row, cx)),
                 ),
         )
     }
