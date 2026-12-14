@@ -103,3 +103,23 @@ away and back, reopen, leave the channel and confirm no sound continues.
 Check Open with system on a machine with an external player. Playback
 depends on installed codecs. Web, popouts and server-only drafts keep
 their existing previews.
+
+### Check against the local Mattermost server
+
+Only use a disposable [seeded development server](dev-server.md).
+This opt-in test signs in as the seed's tester, uploads each clip, creates
+a post in a public test channel, verifies that anonymous download fails,
+and saves the file using the sync engine. It checks the bytes, deletes
+the test post, signs out, then plays the local file. The server can
+retain uploads and deleted posts until its data is removed.
+
+With the clip variables above, the seed password in
+`MATTY_TEST_PASSWORD` and the server running locally, run
+
+```sh
+MATTY_MEDIA_TEST_PORT="${MATTY_MM_PORT:-8065}" cargo test --locked -p matty-app \
+  --test media_attachments -- --include-ignored --test-threads=1
+```
+
+The port selects a server on 127.0.0.1 only. With the variable unset,
+the test uses the authenticated mock even if MATTY_TEST_SERVER is set.

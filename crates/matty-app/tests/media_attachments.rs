@@ -27,14 +27,24 @@ async fn saved_attachment(folder: &Path, name: &str, bytes: Vec<u8>) -> PathBuf 
         .mount(&server)
         .await;
     let (sync, changes) = common::connected(&server).await;
+    download(&sync, &changes, "movie", folder, name).await
+}
+
+async fn download(
+    sync: &matty_sync::SyncHandle,
+    changes: &async_channel::Receiver<ChangeSet>,
+    id: &str,
+    folder: &Path,
+    name: &str,
+) -> PathBuf {
     sync.send(Command::Download {
-        file_id: "movie".into(),
+        file_id: id.into(),
         folder: folder.to_owned(),
         name: name.into(),
     });
-    let result = common::next(&changes, |change| {
+    let result = common::next(changes, |change| {
         matches!(change, ChangeSet::Download { file_id, state }
-            if file_id == "movie" && !matches!(state, DownloadState::Progress { .. }))
+            if file_id == id && !matches!(state, DownloadState::Progress { .. }))
     })
     .await;
     let ChangeSet::Download {
@@ -45,6 +55,82 @@ async fn saved_attachment(folder: &Path, name: &str, bytes: Vec<u8>) -> PathBuf 
         panic!("expected a completed attachment download");
     };
     assert_eq!(saved, folder.join(name));
+    saved
+}
+
+// Only opt into writes on a disposable, seeded loopback server. A normal
+// MATTY_TEST_SERVER setting must never post the developer's media files.
+async fn posted_attachment(port: u16, folder: &Path, name: &str, bytes: Vec<u8>) -> PathBuf {
+    use matty_api::{Client, Credentials, NewPost, Upload};
+    use matty_sync::Connection;
+    use std::sync::Arc;
+
+    let anonymous = Client::new(format!("http://127.0.0.1:{port}")).unwrap();
+    let client = anonymous
+        .login(&Credentials {
+            login_id: "tester".into(),
+            password: std::env::var("MATTY_TEST_PASSWORD").expect("seed password"),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .client;
+    let team = client.my_teams().await.unwrap().remove(0);
+    let channel = client
+        .my_channels(&team.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|channel| channel.kind == "O")
+        .unwrap();
+    let uploaded = client
+        .upload_file(
+            Upload {
+                channel_id: channel.id.clone(),
+                client_id: "media-check".into(),
+                file_name: name.into(),
+                bytes: bytes.clone(),
+            },
+            Arc::new(|_, _| {}),
+        )
+        .await
+        .unwrap();
+    let file = &uploaded.file_infos[0];
+    let post = client
+        .create_post(&NewPost {
+            channel_id: channel.id.clone(),
+            message: "Matty desktop playback test".into(),
+            file_ids: vec![file.id.clone()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let id = &post.file_ids[0];
+    assert!(matches!(
+        anonymous.file(id, None).await,
+        Err(matty_api::ApiError::Server {
+            status: 401 | 403,
+            ..
+        })
+    ));
+
+    let sync = matty_sync::spawn(matty_store::Store::open_in_memory().unwrap()).unwrap();
+    let changes = sync.subscribe();
+    sync.send(Command::OpenChannel {
+        channel_id: channel.id,
+    });
+    sync.send(Command::Connect {
+        client: client.clone(),
+    });
+    common::next(&changes, |change| {
+        matches!(change, ChangeSet::Connection(Connection::Loaded))
+    })
+    .await;
+    let saved = download(&sync, &changes, id, folder, &file.name).await;
+    drop(sync);
+    client.delete_post(&post.id).await.unwrap();
+    client.logout().await.unwrap();
+    assert_eq!(std::fs::read(&saved).unwrap(), bytes);
     saved
 }
 
@@ -99,7 +185,15 @@ fn play_saved_attachments(cx: &mut TestAppContext) {
         ("MATTY_AUDIO_CLIP", "voice.wav", true),
     ] {
         let bytes = std::fs::read(std::env::var_os(variable).expect(variable)).unwrap();
-        let path = runtime.block_on(saved_attachment(folder.path(), name, bytes));
+        let path = match std::env::var("MATTY_MEDIA_TEST_PORT") {
+            Ok(port) => runtime.block_on(posted_attachment(
+                port.parse().expect("loopback port"),
+                folder.path(),
+                name,
+                bytes,
+            )),
+            Err(_) => runtime.block_on(saved_attachment(folder.path(), name, bytes)),
+        };
         let source = Source::file(path);
         let player = cx.update(|cx| {
             if voice {
