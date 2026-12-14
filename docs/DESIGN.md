@@ -287,10 +287,16 @@ machine falls back to Plex, and Settings says so.
     `muted-foreground` pencil in its icon slot while another channel is
     open, as Mattermost does.
   - **Footer** (48px, hairline on top): the account button, filling the
-    row up to Settings (26px avatar with the presence dot, the name in
+    row up to Settings (26px avatar with the presence badge, the name in
     `ui_strong`, the custom status or presence in `meta`), which opens the
     account menu upward (presence and Do not disturb, status, profile,
     Settings, Help, sign out); then Settings.
+- **Presence** is a badge over an avatar's bottom-right corner
+  (`style::with_presence`): the presence color with a check (online), clock
+  (away) or minus (Do not disturb) cut out of it, and a hollow ring for
+  offline, so it reads without its color. It is 11px with its ring on a 20px
+  sidebar avatar and 14px on a post's, and cut out of the fill behind it, the
+  selected row's included. Bots have none.
 - **Channel view** has a 46px header (name in `title`, star, info and
   Channel actions when space allows) over the post list and the composer. Posts use 20px
   horizontal gutters, 32px avatars, Medium author and `meta` time, grouped

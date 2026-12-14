@@ -696,13 +696,6 @@ impl AccountView {
     /// presence word.
     fn trigger(&self, cx: &App) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
-        let palette = Palette::read(cx);
-        let dot = match self.account.presence {
-            Presence::Online => palette.sidebar_online,
-            Presence::Away => palette.sidebar_away,
-            Presence::Dnd => palette.sidebar_dnd,
-            Presence::Offline | Presence::OutOfOffice => theme.colors.sidebar_muted_foreground(),
-        };
         let initial: String = self.account.display_name.chars().take(1).collect();
         let status = self
             .account
@@ -717,10 +710,8 @@ impl AccountView {
             }
             (None, None) => presence_label(self.account.presence),
         };
-        let avatar = div()
-            .relative()
-            .flex_shrink_0()
-            .child(crate::avatars::with_picture(
+        let avatar = style::with_sidebar_presence(
+            crate::avatars::with_picture(
                 Avatar::new("account.avatar")
                     .size(AvatarSize::Sm)
                     .w(scaled(&theme, 26.))
@@ -728,18 +719,12 @@ impl AccountView {
                     .fallback(initial),
                 &self.account.user_id,
                 cx,
-            ))
-            .child(
-                div()
-                    .absolute()
-                    .bottom(px(-1.))
-                    .right(px(-1.))
-                    .size(scaled(&theme, 10.))
-                    .rounded_full()
-                    .bg(dot)
-                    .border_2()
-                    .border_color(theme.colors.sidebar),
-            );
+            ),
+            26.,
+            Some(self.account.presence),
+            theme.colors.sidebar,
+            cx,
+        );
         div()
             .flex()
             .items_center()

@@ -6,7 +6,7 @@
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
     App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::sidebar::Presence;
@@ -720,38 +720,27 @@ fn identity(
     cx: &App,
 ) -> gpui_kit::Div {
     let theme = UiTheme::read(cx).clone();
-    let dot = presence_color(profile, &theme, &Palette::read(cx));
     let initial: String = profile.display_name.chars().take(1).collect();
     div()
         .flex()
         .items_center()
         .gap(theme.space(3.))
-        .child(
-            div()
-                .relative()
-                .flex_shrink_0()
-                .child(crate::avatars::with_picture(
-                    Avatar::new(gpui_kit::ElementId::Name(
-                        format!("profile.{id}.avatar").into(),
-                    ))
-                    .size(AvatarSize::Lg)
-                    .fallback(initial)
-                    .aria_label(profile.display_name.clone()),
-                    &profile.user_id,
-                    cx,
+        .child(style::with_presence(
+            crate::avatars::with_picture(
+                Avatar::new(gpui_kit::ElementId::Name(
+                    format!("profile.{id}.avatar").into(),
                 ))
-                .child(
-                    div()
-                        .absolute()
-                        .bottom(px(-1.))
-                        .right(px(-1.))
-                        .size(scaled(&theme, 12.))
-                        .rounded_full()
-                        .bg(dot)
-                        .border_2()
-                        .border_color(surface),
-                ),
-        )
+                .size(AvatarSize::Lg)
+                .fallback(initial)
+                .aria_label(profile.display_name.clone()),
+                &profile.user_id,
+                cx,
+            ),
+            40.,
+            style::shown_presence(profile.presence, profile.tag),
+            surface,
+            cx,
+        ))
         .child(
             div()
                 .min_w_0()

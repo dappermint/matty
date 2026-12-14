@@ -10164,14 +10164,17 @@ impl ChannelView {
         // A direct message's title leads with the person's picture and
         // presence, as in Mattermost.
         let person_avatar = match (&channel.kind, &channel.person) {
-            (ChannelKind::Direct { presence }, Some(person)) => Some(crate::avatars::with_picture(
-                Avatar::new(gpui_kit::ElementId::Name("channel.header.avatar".into()))
-                    .size(AvatarSize::Sm)
-                    .fallback(person.display_name.chars().take(1).collect::<String>())
-                    .status(style::avatar_status(*presence, &Palette::read(cx)))
-                    .status_size(scaled(&theme, 6.))
-                    .ring_color(theme.colors.background),
-                &person.user_id,
+            (ChannelKind::Direct { presence }, Some(person)) => Some(style::with_presence(
+                crate::avatars::with_picture(
+                    Avatar::new(gpui_kit::ElementId::Name("channel.header.avatar".into()))
+                        .size(AvatarSize::Sm)
+                        .fallback(person.display_name.chars().take(1).collect::<String>()),
+                    &person.user_id,
+                    cx,
+                ),
+                24.,
+                style::shown_presence(*presence, person.tag),
+                theme.colors.background,
                 cx,
             )),
             _ => None,
@@ -10480,17 +10483,18 @@ impl ChannelView {
         let theme = UiTheme::read(cx);
         let shows_status = crate::settings::SettingsStore::try_global(cx)
             .is_none_or(|store| store.read(cx).get().avatar_status);
-        let avatar = avatar
-            .aria_label(post.author.clone())
-            .when(shows_status, |avatar| {
-                avatar
-                    .status(crate::style::avatar_status(
-                        profile.presence,
-                        &crate::style::Palette::read(cx),
-                    ))
-                    .ring_color(theme.colors.background)
-            });
-        let label = crate::style::presence_name(&post.author, profile.presence);
+        let presence = style::shown_presence(profile.presence, profile.tag);
+        let avatar = style::with_presence(
+            avatar.aria_label(post.author.clone()),
+            32.,
+            presence.filter(|_| shows_status),
+            theme.colors.background,
+            cx,
+        );
+        let label = match presence {
+            Some(presence) => style::presence_name(&post.author, presence),
+            None => post.author.clone(),
+        };
         Self::profile_popover(&id, "profile", label, avatar, profile, card, cx)
     }
 

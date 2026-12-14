@@ -2550,7 +2550,6 @@ impl SidebarView {
         };
         let (posts, pictured) = (&peek.posts, &peek.pictured);
         let theme = UiTheme::read(cx).clone();
-        let palette = Palette::read(cx);
         let clock = crate::settings::ClockFormat::current(cx);
         let note = if row.mentions > 0 {
             t!("sidebar-peek-mentions", count = row.mentions)
@@ -2561,7 +2560,7 @@ impl SidebarView {
             .flex()
             .items_center()
             .gap(theme.space(2.))
-            .child(Self::row_icon(row, &theme, &palette, cx))
+            .child(Self::row_icon(row, &theme, theme.colors.popover, cx))
             .child(
                 div()
                     .flex_1()
@@ -2763,11 +2762,12 @@ impl SidebarView {
     }
 
     /// The icon slot: `#` and lock for channels, an avatar with a presence
-    /// dot for people, a member count for group messages.
+    /// badge for people, a member count for group messages. `surface` is
+    /// the row's fill, which the badge is cut out of.
     fn row_icon(
         row: &ChannelRow,
         theme: &UiTheme,
-        palette: &Palette,
+        surface: gpui_kit::Rgba,
         cx: &App,
     ) -> impl IntoElement + use<> {
         let icon_size = scaled(theme, metrics::ICON);
@@ -2827,22 +2827,23 @@ impl SidebarView {
                 div()
                     .relative()
                     .size(slot)
-                    .child(
+                    .child(crate::style::with_sidebar_presence(
                         crate::avatars::with_picture(
                             Avatar::new(element_id("sidebar.avatar", &row.id))
                                 .size(AvatarSize::Sm)
                                 .fallback(initial)
-                                .aria_label(row.name.clone())
-                                .status(crate::style::sidebar_avatar_status(*presence, palette))
-                                .status_size(scaled(theme, 6.))
-                                .ring_color(theme.colors.sidebar),
+                                .aria_label(row.name.clone()),
                             row.person.as_deref().unwrap_or_default(),
                             cx,
                         )
                         .w(slot)
                         .h(slot)
                         .text_size(theme.text(9.)),
-                    )
+                        metrics::ROW_SLOT,
+                        crate::style::shown_presence(*presence, row.tag),
+                        surface,
+                        cx,
+                    ))
                     .into_any_element()
             }
         }
@@ -2894,7 +2895,12 @@ impl SidebarView {
                 // (#114).
                 Self::draft_icon(&theme).into_any_element()
             } else {
-                Self::row_icon(row, &theme, &palette, cx).into_any_element()
+                let surface = if selected {
+                    palette.sidebar_selected
+                } else {
+                    theme.colors.sidebar
+                };
+                Self::row_icon(row, &theme, surface, cx).into_any_element()
             })
             .type_style(if strong { style::UI_STRONG } else { style::UI }, &theme)
             .on_activate(

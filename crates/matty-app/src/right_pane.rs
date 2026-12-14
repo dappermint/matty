@@ -28,7 +28,7 @@ use crate::post_row::{self, PostHost, RowParts, post_message};
 use crate::profile::{ProfileActions, UserProfile, profile_card, profile_pane};
 use crate::settings::{ClockFormat, SettingsChanged, SettingsStore};
 use crate::sidebar::{ChannelKind, Presence};
-use crate::style::{self, Palette, TypeStyleExt as _, metrics, scaled};
+use crate::style::{self, TypeStyleExt as _, metrics, scaled};
 use crate::t;
 use crate::ui::{
     alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
@@ -49,8 +49,9 @@ use crate::ui::{
     theme::UiTheme,
 };
 
-/// A post's author's presence and time zone, when the pane knows them.
-type Author = Option<(Presence, Option<SharedString>)>;
+/// A post's author's presence (none for a bot) and time zone, when the
+/// pane knows them.
+type Author = Option<(Option<Presence>, Option<SharedString>)>;
 
 /// The reply tray's upload ids start with this, so the window can tell
 /// them from the channel tray's.
@@ -3385,7 +3386,12 @@ impl RightPaneView {
         self.profiles
             .iter()
             .find(|profile| profile.display_name == author)
-            .map(|profile| (profile.presence, profile.time_zone.clone()))
+            .map(|profile| {
+                (
+                    style::shown_presence(profile.presence, profile.tag),
+                    profile.time_zone.clone(),
+                )
+            })
     }
 
     /// [`Self::author_of`] from a row drawn outside the pane's own render;
@@ -5984,11 +5990,14 @@ impl RightPaneView {
             return avatar.aria_label(post.author.clone()).into_any_element();
         };
         let theme = UiTheme::read(cx);
-        avatar
-            .aria_label(post.author.clone())
-            .status(style::avatar_status(presence, &Palette::read(cx)))
-            .ring_color(theme.colors.background)
-            .into_any_element()
+        style::with_presence(
+            avatar.aria_label(post.author.clone()),
+            32.,
+            Some(presence),
+            theme.colors.background,
+            cx,
+        )
+        .into_any_element()
     }
 
     fn post_row(
@@ -6007,7 +6016,7 @@ impl RightPaneView {
         cx: &mut App,
     ) -> impl IntoElement + use<> {
         let (presence, zone) = author.unzip();
-        let zone = zone.flatten();
+        let (presence, zone) = (presence.flatten(), zone.flatten());
         let theme = UiTheme::read(cx).clone();
         let id = post.id.clone();
         let initial: String = post.author.chars().take(1).collect();
@@ -9610,7 +9619,6 @@ impl RightPaneView {
             _ => None,
         };
         let direct = person.is_some();
-        let palette = Palette::read(cx);
         let about = div()
             .flex()
             .flex_col()
@@ -9621,14 +9629,18 @@ impl RightPaneView {
                     .flex()
                     .items_center()
                     .gap(theme.space(3.))
-                    .child(crate::avatars::with_picture(
-                        Avatar::new("info.person.avatar")
-                            .size(AvatarSize::Lg)
-                            .fallback(initial)
-                            .aria_label(person.display_name.clone())
-                            .status(style::avatar_status(person.presence, &palette))
-                            .ring_color(theme.colors.background),
-                        &person.user_id,
+                    .child(style::with_presence(
+                        crate::avatars::with_picture(
+                            Avatar::new("info.person.avatar")
+                                .size(AvatarSize::Lg)
+                                .fallback(initial)
+                                .aria_label(person.display_name.clone()),
+                            &person.user_id,
+                            cx,
+                        ),
+                        40.,
+                        style::shown_presence(person.presence, person.tag),
+                        theme.colors.background,
                         cx,
                     ))
                     .child(
@@ -10379,7 +10391,6 @@ impl RightPaneView {
         let menu_view = view.clone();
         let menu_profile = profile.clone();
         let theme = UiTheme::read(cx).clone();
-        let palette = Palette::read(cx);
         let initial: String = profile.display_name.chars().take(1).collect();
         let username = profile.username.clone();
         let (row_profile, card_profile) = (profile.clone(), profile.clone());
@@ -10421,23 +10432,22 @@ impl RightPaneView {
                 .gap(theme.space(3.))
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.colors.accent))
-                .child(
-                    div()
-                        .relative()
-                        .flex_shrink_0()
-                        .child(crate::avatars::with_picture(
-                            Avatar::new(gpui_kit::ElementId::Name(
-                                format!("info.member.{}.avatar", row_profile.username).into(),
-                            ))
-                            .size(AvatarSize::Sm)
-                            .fallback(initial.clone())
-                            .aria_label(row_profile.display_name.clone())
-                            .status(style::avatar_status(row_profile.presence, &palette))
-                            .ring_color(theme.colors.background),
-                            &row_profile.user_id,
-                            cx,
-                        )),
-                )
+                .child(style::with_presence(
+                    crate::avatars::with_picture(
+                        Avatar::new(gpui_kit::ElementId::Name(
+                            format!("info.member.{}.avatar", row_profile.username).into(),
+                        ))
+                        .size(AvatarSize::Sm)
+                        .fallback(initial.clone())
+                        .aria_label(row_profile.display_name.clone()),
+                        &row_profile.user_id,
+                        cx,
+                    ),
+                    24.,
+                    style::shown_presence(row_profile.presence, row_profile.tag),
+                    theme.colors.background,
+                    cx,
+                ))
                 .child(
                     div()
                         .min_w_0()
@@ -12192,7 +12202,7 @@ mod tests {
         assert_eq!(
             view.read_with(&cx, |pane, _| pane
                 .author_of("Ada")
-                .map(|(presence, _)| presence)),
+                .and_then(|(presence, _)| presence)),
             Some(Presence::Online)
         );
     }
