@@ -2717,6 +2717,7 @@ impl MainWindow {
         cx.set_global(live.remote_images());
         let mut live = live;
         // Nothing is on screen yet, so the update has nothing to show.
+        self.recall_places(&account.data_key(), &mut live, cx);
         let _ = live.set_names(self.settings.read(cx).get().name_format);
         let _ = live.set_channel_words(&self.settings.read(cx).get().channel_keywords);
         let _ = live.set_ask_remote_images(
@@ -5768,6 +5769,7 @@ impl MainWindow {
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.select(Some(crate::sidebar::DRAFTS_ID.into()), cx)
         });
+        self.remember_place(cx);
         cx.notify();
     }
 
@@ -5802,6 +5804,7 @@ impl MainWindow {
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.select(Some(crate::sidebar::THREADS_ID.into()), cx)
         });
+        self.remember_place(cx);
         cx.notify();
     }
 
@@ -5840,6 +5843,7 @@ impl MainWindow {
         }
         self.drafts_open = false;
         let previous = self.selected_channel.replace(id.clone());
+        self.remember_place(cx);
         // A channel marked unread stays unread when the user leaves it, as
         // in Mattermost: the server reads the previous channel otherwise.
         let mut kept = None;
@@ -7457,6 +7461,7 @@ impl MainWindow {
             let channel = self.selected_channel.clone();
             self.sidebar
                 .update(cx, |sidebar, cx| sidebar.highlight(channel, cx));
+            self.remember_place(cx);
         }
     }
 

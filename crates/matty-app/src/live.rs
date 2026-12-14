@@ -105,6 +105,8 @@ pub struct Live {
     unshared: HashMap<String, bool>,
     /// See [`matty_api::capabilities::ServerCapabilities::primary_team`].
     primary_team: Option<String>,
+    /// See [`Live::open_on_team`].
+    first_team: Option<String>,
     /// See [`matty_api::capabilities::ServerCapabilities::synced_profile`].
     synced_profile: matty_api::capabilities::SyncedProfile,
     /// What the server's config allows, before [`Self::user_features`]
@@ -1120,6 +1122,7 @@ impl Live {
                 dms_within_team: false,
                 unshared: HashMap::new(),
                 primary_team: None,
+                first_team: None,
                 synced_profile: Default::default(),
                 server_features: None,
                 me_guest: false,
@@ -3896,7 +3899,14 @@ impl Live {
                     .as_ref()
                     .filter(|id| self.teams.iter().any(|team| &team.id == *id))
                     .cloned();
-                let team = shown.or_else(|| self.teams.first().map(|team| team.id.clone()));
+                // The first teams open on the one last on screen.
+                let last = self
+                    .first_team
+                    .take()
+                    .filter(|id| self.team.is_none() && self.teams.iter().any(|t| &t.id == id));
+                let team = shown
+                    .or(last)
+                    .or_else(|| self.teams.first().map(|team| team.id.clone()));
                 if team != self.team {
                     self.show_team(team, &mut update);
                     // A team whose sidebar has not loaded yet shows an
@@ -6237,7 +6247,7 @@ fn mention_names(text: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[test]
     fn mention_names_finds_usernames_in_text() {
         assert_eq!(
@@ -6298,7 +6308,7 @@ mod tests {
         assert_eq!(thumbnail_size("shot.png"), ImageSize::Thumbnail);
     }
 
-    pub(super) fn channel(id: &str, kind: &str, messages: i64, mentions: i64) -> SidebarChannel {
+    pub(crate) fn channel(id: &str, kind: &str, messages: i64, mentions: i64) -> SidebarChannel {
         SidebarChannel {
             id: id.into(),
             kind: kind.into(),
@@ -6320,7 +6330,7 @@ mod tests {
         }
     }
 
-    pub(super) fn section(id: &str, channels: Vec<SidebarChannel>) -> SidebarSection {
+    pub(crate) fn section(id: &str, channels: Vec<SidebarChannel>) -> SidebarSection {
         SidebarSection {
             id: id.into(),
             kind: "custom".into(),
@@ -6582,7 +6592,7 @@ mod tests {
         assert_eq!(dm_limit(&[pref("0")]), 20);
     }
 
-    pub(super) fn team(id: &str) -> TeamWithUnreads {
+    pub(crate) fn team(id: &str) -> TeamWithUnreads {
         TeamWithUnreads {
             id: id.into(),
             name: id.into(),

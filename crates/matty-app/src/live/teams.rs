@@ -164,6 +164,13 @@ impl Live {
         rows
     }
 
+    /// Shows `team_id` first when sync sends the teams, if the user is
+    /// still on it, rather than the first on the rail: the team on screen
+    /// when Matty last closed.
+    pub fn open_on_team(&mut self, team_id: String) {
+        self.first_team = Some(team_id);
+    }
+
     /// Opens `channel_id` once some team's sidebar holds it, as after
     /// switching to a server whose cache has not loaded yet (#206).
     pub fn open_when_ready(&mut self, channel_id: String) {
@@ -257,6 +264,22 @@ mod tests {
                 ("t2", "Team t2", true, 3, 42)
             ]
         );
+    }
+
+    #[test]
+    fn the_first_teams_open_on_the_one_last_on_screen() {
+        let mut live = live();
+        live.open_on_team("t2".into());
+        assert_eq!(live.apply(&teams()).teams.unwrap().1.as_deref(), Some("t2"));
+        // Only the first time: the user's pick stays after that.
+        live.switch_team("t1").unwrap();
+        live.apply(&teams());
+        assert_eq!(live.team(), Some("t1"));
+
+        let mut live = super::super::tests::live();
+        live.open_on_team("left".into());
+        live.apply(&teams());
+        assert_eq!(live.team(), Some("t1"), "a team the user left");
     }
 
     #[test]

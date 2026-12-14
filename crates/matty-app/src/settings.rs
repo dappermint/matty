@@ -332,6 +332,16 @@ pub struct PopOutPlace {
     pub bounds: WindowGeometry,
 }
 
+/// Where the user last was on a server: the team on screen, and the
+/// place last open in each team by its sidebar id (a channel, Threads or
+/// Drafts), as the official client remembers them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerPlaces {
+    pub team: String,
+    pub places: std::collections::BTreeMap<String, String>,
+}
+
 /// Split view's second channel on a server, to open again at launch
 /// (#222), and where the divider was: the first pane's share of the two.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -937,10 +947,13 @@ pub struct Settings {
     pub servers: Vec<SavedAccount>,
     /// Servers whose check went through, newest first.
     pub recent_servers: Vec<RecentServer>,
-    /// The channel each server last opened on at launch, by account
+    /// The channel last shown on each server, by account
     /// [`data_key`](SavedAccount::data_key): sync fetches its posts with the
     /// account at the next launch, before the sidebar has picked it.
     pub opens_on: std::collections::BTreeMap<String, String>,
+    /// Where the user last was on each server, by account
+    /// [`data_key`](SavedAccount::data_key): the next launch opens there.
+    pub last_places: std::collections::BTreeMap<String, ServerPlaces>,
     /// The last searches, newest first, at most [`RECENT_SEARCHES`] (#129).
     pub recent_searches: Vec<String>,
     /// Who the user mentioned lately, as (account, username), newest last,
@@ -1172,6 +1185,7 @@ impl Default for Settings {
             servers: Vec::new(),
             recent_servers: Vec::new(),
             opens_on: Default::default(),
+            last_places: Default::default(),
             recent_searches: Vec::new(),
             recent_mentions: Vec::new(),
             recent_commands: Vec::new(),
@@ -1594,6 +1608,7 @@ impl Settings {
         self.servers = from.servers.clone();
         self.recent_servers = from.recent_servers.clone();
         self.opens_on = from.opens_on.clone();
+        self.last_places = from.last_places.clone();
         self.recent_searches = from.recent_searches.clone();
         self.recent_mentions = from.recent_mentions.clone();
         self.paused_servers = from.paused_servers.clone();
@@ -2000,19 +2015,33 @@ impl SettingsStore {
     /// at once: a browser quit or killed in the next moments must still find
     /// the account on the next launch.
     pub fn update(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) {
+        if self.change(cx, change) {
+            cx.emit(SettingsChanged);
+            cx.notify();
+        }
+    }
+
+    /// Applies and writes `change` as [`Self::update`] does, without
+    /// telling anyone: for what only the next launch reads, noted too often
+    /// (each channel opened) to redraw every view for.
+    pub fn note(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) {
+        self.change(cx, change);
+    }
+
+    /// Applies `change` and schedules the write; `false` when nothing
+    /// changed.
+    fn change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) -> bool {
         let mut next = self.settings.clone();
         change(&mut next);
         let next = next.sanitize();
         if next == self.settings {
-            return;
+            return false;
         }
         let at_once =
             next.account != self.settings.account || next.servers != self.settings.servers;
         self.settings = next;
-        cx.emit(SettingsChanged);
-        cx.notify();
         let Some(path) = self.path.clone() else {
-            return;
+            return true;
         };
         let settings = self.disk_snapshot();
         #[cfg(target_family = "wasm")]
@@ -2050,6 +2079,7 @@ impl SettingsStore {
                 }
             }));
         }
+        true
     }
 
     fn disk_snapshot(&self) -> Settings {

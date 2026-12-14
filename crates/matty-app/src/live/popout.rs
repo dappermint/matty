@@ -113,6 +113,7 @@ impl Live {
             dms_within_team: self.dms_within_team,
             unshared: self.unshared.clone(),
             primary_team: self.primary_team.clone(),
+            first_team: None,
             synced_profile: self.synced_profile,
             server_features: self.server_features,
             me_guest: self.me_guest,
