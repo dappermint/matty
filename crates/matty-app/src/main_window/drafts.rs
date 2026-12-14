@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{Context, SharedString, Window};
+use gpui_kit::{App, Context, SharedString, Window};
 
 use super::MainWindow;
 use crate::ui::toast::Notice;
@@ -14,6 +14,24 @@ use crate::ui::toast::Notice;
 const UNDO_DRAFTS: std::time::Duration = std::time::Duration::from_secs(8);
 use crate::composer_draft::{DraftBook, DraftKey, DraftSave, Kept};
 use crate::drafts::{Draft, DraftsModel};
+
+/// The book drops empty drafts, so even an entry with only files is newer work.
+fn restore_deleted_draft(key: DraftKey, kept: Kept, cx: &mut App) -> Option<DraftSave> {
+    if DraftBook::get(cx, &key).is_some() {
+        return None;
+    }
+    let save = DraftSave {
+        key: key.clone(),
+        text: kept.text.clone(),
+        files: kept
+            .uploads
+            .iter()
+            .map(|upload| upload.id.clone())
+            .collect(),
+    };
+    DraftBook::put(key, kept, cx);
+    Some(save)
+}
 
 impl MainWindow {
     /// A composer's draft changed: sync stores it and the sidebar follows.
@@ -184,8 +202,7 @@ impl MainWindow {
         }));
     }
 
-    /// Undo on "Draft deleted": each draft comes back, unless the user has
-    /// typed a new one in its place since.
+    /// Undo on "Draft deleted" restores each draft that hasn't been replaced.
     fn undo_drafts(
         &mut self,
         deleted: Vec<(DraftKey, Kept)>,
@@ -195,20 +212,10 @@ impl MainWindow {
         self._deleted_drafts_task = None;
         self.deleted_drafts.clear();
         for (key, kept) in deleted {
-            if DraftBook::get(cx, &key).is_some_and(|now| !now.text.trim().is_empty()) {
+            let Some(save) = restore_deleted_draft(key, kept, cx) else {
                 continue;
-            }
-            let save = DraftSave {
-                key: key.clone(),
-                text: kept.text.clone(),
-                files: kept
-                    .uploads
-                    .iter()
-                    .map(|upload| upload.id.clone())
-                    .collect(),
             };
-            DraftBook::put(key.clone(), kept, cx);
-            if key.is_thread() {
+            if save.key.is_thread() {
                 let detail = self.threads.read(cx).detail().clone();
                 for pane in [self.right_pane.clone(), detail] {
                     pane.update(cx, |pane, cx| pane.refresh_draft(window, cx));
@@ -319,13 +326,14 @@ impl MainWindow {
         });
     }
 
-    /// The Drafts view's Send: the draft goes as a post, then away.
-    pub(super) fn send_draft(
+    /// Check every attachment before consuming any upload jobs. Only a normal
+    /// send can carry local files in the outbox until the connection returns.
+    fn draft_files(
         &mut self,
         draft: &Draft,
-        window: &mut Window,
+        scheduling: bool,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<(DraftKey, Vec<SharedString>)> {
         let key = match &draft.thread_root {
             Some(root) => DraftKey::thread(draft.channel_id.clone(), root.clone()),
             None => DraftKey::channel(draft.channel_id.clone()),
@@ -338,6 +346,42 @@ impl MainWindow {
                     .collect()
             })
             .unwrap_or_default();
+        let matches = if key.is_thread() {
+            let detail = self.threads.read(cx).detail();
+            self.right_pane.read(cx).draft_files_match(&key, &files)
+                && detail.read(cx).draft_files_match(&key, &files)
+        } else {
+            self.channel.read(cx).draft_files_match(&key, &files)
+        };
+        if !matches
+            || self
+                .live
+                .as_ref()
+                .is_some_and(|live| !live.can_take_files(&files, scheduling))
+        {
+            self.toasts.update(cx, |toasts, cx| {
+                toasts.push(
+                    "draft-files",
+                    Notice::new(crate::t!("chan-draft-files-pending"))
+                        .timeout(std::time::Duration::from_secs(6)),
+                    cx,
+                );
+            });
+            return None;
+        }
+        Some((key, files))
+    }
+
+    /// The Drafts view's Send: the draft goes as a post, then away.
+    pub(super) fn send_draft(
+        &mut self,
+        draft: &Draft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((key, files)) = self.draft_files(draft, false, cx) else {
+            return;
+        };
         if let Some(live) = self.live.as_mut() {
             let (file_ids, local_files) = live.take_files(&files);
             live.send(matty_sync::Command::SendPost {
@@ -364,18 +408,12 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let key = match &draft.thread_root {
-            Some(root) => DraftKey::thread(draft.channel_id.clone(), root.clone()),
-            None => DraftKey::channel(draft.channel_id.clone()),
+        if self.scheduling_unavailable("schedule message", cx) {
+            return;
+        }
+        let Some((key, files)) = self.draft_files(draft, true, cx) else {
+            return;
         };
-        let files: Vec<SharedString> = DraftBook::get(cx, &key)
-            .map(|kept| {
-                kept.uploads
-                    .iter()
-                    .map(|upload| upload.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
         self.schedule_message(
             draft.channel_id.to_string(),
             key.root_id.to_string(),
@@ -452,6 +490,22 @@ impl MainWindow {
         let Some(at) = draft.aside else {
             return;
         };
+        // An aside stores only text. Refuse the swap before touching either
+        // draft if the current one would lose an attachment.
+        let key = DraftKey::channel(draft.channel_id.clone());
+        if !self.channel.read(cx).draft_files_match(&key, &[])
+            || DraftBook::get(cx, &key).is_some_and(|kept| !kept.uploads.is_empty())
+        {
+            self.toasts.update(cx, |toasts, cx| {
+                toasts.push(
+                    "restore-aside",
+                    Notice::new(crate::t!("chan-restore-aside-files"))
+                        .timeout(std::time::Duration::from_secs(6)),
+                    cx,
+                );
+            });
+            return;
+        }
         let mut taken = None;
         crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
             store.update(cx, |settings| {
@@ -463,7 +517,6 @@ impl MainWindow {
             return;
         };
         self.open_channel(draft.channel_id.clone(), window, cx);
-        let key = DraftKey::channel(draft.channel_id.clone());
         if let Some(current) = DraftBook::get(cx, &key)
             && !current.text.trim().is_empty()
         {
@@ -612,6 +665,40 @@ impl MainWindow {
                 model.drafts = count;
                 sidebar.set_model(model, cx);
             }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui_kit::test]
+    fn undo_preserves_a_newer_file_only_draft(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            let key = DraftKey::channel("town-square");
+            let deleted = Kept {
+                text: "old message".into(),
+                ..Kept::default()
+            };
+            let file = crate::preview::bookmark_file();
+            DraftBook::put(
+                key.clone(),
+                Kept {
+                    uploads: vec![file.clone()],
+                    ..Kept::default()
+                },
+                cx,
+            );
+
+            assert!(restore_deleted_draft(key.clone(), deleted.clone(), cx).is_none());
+            let current = DraftBook::get(cx, &key).unwrap();
+            assert!(current.text.is_empty());
+            assert_eq!(current.uploads[0].id, file.id);
+
+            let other = DraftKey::thread("town-square", "root");
+            let save = restore_deleted_draft(other, deleted, cx).unwrap();
+            assert_eq!(save.text.as_ref(), "old message");
         });
     }
 }
