@@ -1002,6 +1002,8 @@ enum LightboxItem {
     File(SharedString),
     /// An image the message links to, by URL.
     Link(SharedString),
+    /// A file in the composer's tray, by its upload's id.
+    Upload(SharedString),
 }
 
 /// Undoes one of the user's own choices for a channel (#1820).
@@ -2593,7 +2595,7 @@ impl RightPaneView {
             .iter()
             .filter_map(|item| match item {
                 LightboxItem::File(id) => Some(id.clone()),
-                LightboxItem::Link(_) => None,
+                LightboxItem::Link(_) | LightboxItem::Upload(_) => None,
             })
             .collect();
         self.lightbox_items = items;
@@ -2634,6 +2636,33 @@ impl RightPaneView {
 
     fn lightbox(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
+        let index = self.lightbox.read(cx).index();
+        if let Some(LightboxItem::Upload(id)) = self.lightbox_items.get(index).cloned() {
+            let rename = self.tray.renamable(&id).then(|| {
+                Button::new("right-pane.lightbox.rename")
+                    .size(ButtonSize::Icon)
+                    .variant(ButtonVariant::Ghost)
+                    .aria_label(t!("file-rename-title"))
+                    .child(
+                        lucide(LucideIcon::Pencil)
+                            .size(theme.space(4.5))
+                            .text_color(gpui_kit::white()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.lightbox_handle.close(window, cx);
+                        this.ask_new_name(&id, window, cx);
+                    }))
+                    .into_any_element()
+            });
+            return lightbox(
+                "right-pane.lightbox",
+                &self.lightbox_handle,
+                &self.lightbox,
+                rename,
+                window,
+                cx,
+            );
+        }
         let open = Button::new("right-pane.lightbox.open")
             .size(ButtonSize::Icon)
             .variant(ButtonVariant::Ghost)
@@ -2648,11 +2677,10 @@ impl RightPaneView {
                 match this.lightbox_items.get(index) {
                     Some(LightboxItem::File(id)) => cx.emit(RightPaneEvent::OpenFile(id.clone())),
                     Some(LightboxItem::Link(url)) => cx.open_url(url),
-                    None => {}
+                    Some(LightboxItem::Upload(_)) | None => {}
                 }
             }))
             .into_any_element();
-        let index = self.lightbox.read(cx).index();
         let file = match self.lightbox_items.get(index) {
             Some(LightboxItem::File(id)) => Some(id.clone()),
             _ => None,
@@ -3162,12 +3190,12 @@ impl RightPaneView {
         cx: &mut Context<Self>,
     ) -> Attachment {
         let (remove, retry) = (upload.id.clone(), upload.id.clone());
-        let (rename, name) = (upload.id.clone(), upload.name.clone());
+        let (open, rename) = (upload.id.clone(), upload.id.clone());
         let renamable = self.tray.renamable(&upload.id);
         upload
             .chip(
                 "right-pane.upload",
-                // The chip's own click renames it, so these stop here.
+                // The chip has a click of its own, so these stop here.
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.remove_upload(&remove, window, cx)
@@ -3177,16 +3205,44 @@ impl RightPaneView {
                     this.retry_upload(&retry, cx)
                 }),
             )
-            // A click renames it (#1497), unless it came back with a saved
-            // draft: its bytes are on the server, not here.
+            // A click shows the file in the lightbox, as the official client
+            // does, and a right-click renames it (#1497). A file that came
+            // back with a saved draft has its bytes on the server, not here,
+            // so it cannot be renamed.
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.preview_upload(&open, window, cx)),
+            )
             .when(renamable, |chip| {
-                chip.on_click(cx.listener(move |this, _, window, cx| {
-                    let (id, name) = (rename.clone(), name.clone());
-                    let place = this.tray.place(&id).unwrap_or((0, 1));
-                    this.file_rename
-                        .update(cx, |dialog, cx| dialog.open(id, name, place, window, cx));
-                }))
+                chip.on_secondary_click(
+                    cx.listener(move |this, _, window, cx| this.ask_new_name(&rename, window, cx)),
+                )
             })
+    }
+
+    /// Opens the lightbox over the tray's files, at the file `id`.
+    fn preview_upload(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let uploads = self.tray.uploads();
+        let Some(index) = uploads.iter().position(|upload| &upload.id == id) else {
+            return;
+        };
+        let items = uploads
+            .iter()
+            .map(|upload| LightboxItem::Upload(upload.id.clone()))
+            .collect();
+        let images = self.tray.lightbox_images(UiTheme::read(cx));
+        self.show_images(items, images, index, window, cx);
+    }
+
+    /// Opens the rename dialog on the tray file `id` (#1497).
+    fn ask_new_name(&mut self, id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(upload) = self.tray.uploads().iter().find(|upload| &upload.id == id) else {
+            return;
+        };
+        let name = upload.name.clone();
+        let place = self.tray.place(id).unwrap_or((0, 1));
+        self.file_rename.update(cx, |dialog, cx| {
+            dialog.open(id.clone(), name, place, window, cx)
+        });
     }
 
     /// Moves a tray file one place earlier or later (#1766).

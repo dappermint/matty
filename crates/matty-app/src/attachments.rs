@@ -18,6 +18,7 @@ use crate::t;
 pub use crate::ui::attachment::AttachmentStatus;
 use crate::ui::{
     attachment::{Attachment, attachment_group},
+    lightbox::LightboxImage,
     spinner::Spinner,
     theme::UiTheme,
 };
@@ -58,6 +59,30 @@ impl UploadSource {
             Self::Path(path) => std::fs::read(path),
             Self::Image(image) => Ok(image.bytes.clone()),
             Self::Picked(file) => Ok(file.bytes.clone()),
+        }
+    }
+
+    /// The picture's width and height in pixels as it is drawn, read from
+    /// its header, so the lightbox shows a small one at its own size.
+    fn dimensions(&self) -> Option<(u32, u32)> {
+        fn read(from: impl std::io::BufRead + std::io::Seek) -> Option<(u32, u32)> {
+            use image::{ImageDecoder as _, metadata::Orientation};
+            let reader = image::ImageReader::new(from).with_guessed_format().ok()?;
+            let mut decoder = reader.into_decoder().ok()?;
+            let (width, height) = decoder.dimensions();
+            // A phone's photo is often stored on its side.
+            Some(match decoder.orientation().ok()? {
+                Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH => (height, width),
+                _ => (width, height),
+            })
+        }
+        match self {
+            Self::Path(path) => read(std::io::BufReader::new(std::fs::File::open(path).ok()?)),
+            Self::Image(image) => read(std::io::Cursor::new(&image.bytes)),
+            Self::Picked(file) => read(std::io::Cursor::new(&file.bytes)),
         }
     }
 
@@ -221,6 +246,33 @@ impl Upload {
         thumbnail(&self.name, &self.source)
     }
 
+    /// The file for the lightbox: the whole picture for an image, and a
+    /// card with its type's icon for a file Matty cannot draw.
+    fn lightbox_image(&self, theme: &UiTheme) -> LightboxImage {
+        self.lightbox_picture()
+            .unwrap_or_else(|| icon_card(self.icon(), self.name.clone(), theme))
+            .caption(self.meta())
+    }
+
+    /// The whole picture, when the file is an image that reads and its
+    /// bytes are here.
+    fn lightbox_picture(&self) -> Option<LightboxImage> {
+        use crate::decoded_images::{Fit, source};
+        let full = match &self.source {
+            UploadSource::Image(image) => source(image, Fit::Full),
+            UploadSource::Picked(file) => source(file.image.as_ref()?, Fit::Full),
+            UploadSource::Path(_) => self.image()?,
+        };
+        // An SVG has no size to read here; anything else without one is
+        // broken and would draw nothing.
+        let (width, height) = match self.source.dimensions() {
+            Some(size) => size,
+            None if extension(&self.name) == "svg" => (0, 0),
+            None => return None,
+        };
+        Some(LightboxImage::new(full, self.name.clone()).dimensions(width, height))
+    }
+
     /// The chip's second line: "PDF · 2.4 MB", or "Queued · 2.4 MB" while
     /// it waits for the connection.
     pub fn meta(&self) -> SharedString {
@@ -353,6 +405,14 @@ impl UploadTray {
 
     pub fn is_empty(&self) -> bool {
         self.uploads.is_empty()
+    }
+
+    /// The tray's files for the lightbox, in order.
+    pub fn lightbox_images(&self, theme: &UiTheme) -> Vec<LightboxImage> {
+        self.uploads
+            .iter()
+            .map(|upload| upload.lightbox_image(theme))
+            .collect()
     }
 
     /// The server's `MaxFileSize`.
@@ -1180,6 +1240,36 @@ fn thumbnail(name: &str, source: &UploadSource) -> Option<ImageSource> {
             .as_ref()
             .map(|image| crate::decoded_images::source(image, crate::decoded_images::Fit::Tile)),
     }
+}
+
+/// What the lightbox shows for a file Matty cannot draw, such as a movie
+/// or an archive: its type's icon on a card. The lightbox takes pictures
+/// only, so the card is one.
+fn icon_card(icon: LucideIcon, name: SharedString, theme: &UiTheme) -> LightboxImage {
+    const WIDTH: u32 = 480;
+    const HEIGHT: u32 = 320;
+    const ICON: u32 = 96;
+    let hex = |color: gpui_kit::Rgba| {
+        let byte = |part: f32| (part * 255.).round() as u8;
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            byte(color.r),
+            byte(color.g),
+            byte(color.b)
+        )
+    };
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}"><rect width="{WIDTH}" height="{HEIGHT}" rx="12" fill="{}"/><g color="{}" transform="translate({} {}) scale({})">{}</g></svg>"#, // i18n-ignore: markup
+        hex(theme.colors.card),
+        hex(theme.colors.muted_foreground),
+        (WIDTH - ICON) / 2,
+        (HEIGHT - ICON) / 2,
+        ICON / 24,
+        String::from_utf8_lossy(icon.svg_bytes()),
+    );
+    // An image's id comes from its bytes, so GPUI keeps one per icon.
+    let card = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+    LightboxImage::new(ImageSource::Image(card), name).dimensions(WIDTH, HEIGHT)
 }
 
 /// A PNG held in memory, for pasted images and fixtures.

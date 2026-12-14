@@ -2110,8 +2110,15 @@ pub fn uploads() -> Vec<Upload> {
     )
     .ready(48_312);
     mockup.name = "sidebar-mockup.png".into();
+    let mut dark = Upload::from_image(
+        "u-mockup-dark",
+        attachments::png(include_bytes!("../assets/preview/mockup-dark.png")),
+    )
+    .ready(47_104);
+    dark.name = "sidebar-mockup-dark.png".into();
     let uploads = vec![
         mockup,
+        dark,
         Upload {
             id: "u-notes".into(),
             name: "release-notes.pdf".into(),
@@ -2676,7 +2683,7 @@ mod tests {
             .flat_map(|category| category.rows.iter().map(|row| row.id.clone()))
             .collect();
         assert!(!ids.is_empty());
-        assert_eq!(uploads().len(), 3);
+        assert_eq!(uploads().len(), 4);
         let directory = directory();
         assert_eq!(directory.iter().filter(|c| !c.joined).count(), 5);
         for entry in directory.iter().filter(|c| c.joined) {
