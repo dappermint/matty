@@ -17,6 +17,7 @@ publish = false
 # move together; see docs/PINS.md before changing any of them.
 [workspace.dependencies]
 gpui-av-platform = { git = "https://github.com/karyalabs/gpui-av", rev = "b4f2eb595216e31f998bd40009023c0a3289340d" }
+gpui-av-player = { git = "https://github.com/karyalabs/gpui-av", rev = "b4f2eb595216e31f998bd40009023c0a3289340d" }
 gpuicn = "=0.14.3"
 gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "x11", "component"] }
 # Compiles matty.exe's icon and version resource (crates/matty/build.rs).
