@@ -12,7 +12,7 @@ silently**: a pin change is its own pull request that updates this table.
 | GPUI Kit | `gpui-kit =0.13.0` (`24bbe05`), features `gpui-pre`, `x11` and `component` | gpuicn `release-pins.toml` `[gpui_kit]` | 2026-12-09, Claude for Arya |
 | GPUI runtime | `gpui-pre-platform =0.3.16` (`gpui-pre` `344bcda`) | gpuicn `release-pins.toml` `[gpui]` | 2026-12-09, Claude for Arya |
 | GPUI fork | `gpui-pre`, `gpui-pre-apple`, `gpui-pre-macos` and `gpui-pre-wgpu` from `karyalabs/zed` branch `crates/gpui-pre-0.3.16-perf` (`ccda7dc`, from `7714165`), through `[patch.crates-io]` in `Cargo.toml` | `karyalabs/zed` `karya/README.md`; gpui-av `docs/spec.md` 4.3 | 2026-12-09, Claude for Arya |
-| Desktop media | `gpui-av-player` and `gpui-av-platform` at `15a4287` (0.1.0 candidate) | [gpui-av revision](https://github.com/karyalabs/gpui-av/commit/15a4287da911337ea2455ab30ba39d93da76333e) | 2026-12-14, Codex |
+| Desktop media | `gpui-av-player` and `gpui-av-platform` at `bcecad5` (0.1.0 candidate) | [gpui-av revision](https://github.com/karyalabs/gpui-av/commit/bcecad5ad7b5cb07a1a66e9c6e58acdd1213cd06) | 2026-12-14, Codex |
 | gpui-icons | `=0.10.0` (Lucide 1.89.0) | gpuicn `release-pins.toml` `[gpui_icons]` | 2026-12-09, Claude for Arya |
 | IBM Plex Sans and Mono fonts | Google Fonts static instances (Plex Sans v23, Plex Mono v20; Mono Medium given the typographic family name "IBM Plex Mono" so it joins its family), `crates/matty-app/assets/fonts` | Google Fonts API, OFL | 2026-11-07, Claude for Arya |
 | Web toolchain | `nightly-2026-11-28` with `rust-src` (atomics, `-Z build-std`), wasm-bindgen CLI = Cargo.lock's `wasm-bindgen`, binaryen 132 | gpuicn `release-pins.toml` `[wasm]`; `scripts/web` | 2026-12-09, Claude for Arya |
