@@ -85,7 +85,7 @@ export MATTY_AUDIO_CLIP="$(mktemp -d)/voice.wav"
 ffmpeg -v error -i "$MATTY_VIDEO_CLIP" -map 0:a:0 -t 8 -ac 1 -ar 44100 -c:a pcm_s16le "$MATTY_AUDIO_CLIP"
 cargo test --locked -p matty-app --test media_attachments
 cargo test --locked -p matty-app --test media_device -- --play
-cargo test --locked -p matty-app --lib -- file_preview::tests changing_channel_or_server --include-ignored --test-threads=1
+cargo test --locked -p matty-app --lib -- file_preview::tests changing_channel_or_server --test-threads=1
 ```
 
 This uses [Big Buck Bunny](https://www.bigbuckbunny.org/) © 2008 Blender
@@ -95,8 +95,10 @@ is distributed. The muted test checks transport and cleanup without a
 view. The device target runs on the process main thread and services
 the macOS run loop between polls so AVFoundation can finish opening
 and seeking. It only plays fixtures with the explicit `--play` argument.
-The preview test keeps both player handles across a switch and
-dismissal and checks that each closed.
+The device test also switches a live AttachmentPlayer from the saved
+video to the WAV and checks retained handles after replacement and close.
+The dialog and channel tests run in ordinary CI with temporary files and
+a test backend. This keeps native decoders off Rust test worker threads.
 
 For a manual check, add both files to a channel or thread composer.
 Open the MP4, seek, dismiss with Escape and play the WAV. Close it and

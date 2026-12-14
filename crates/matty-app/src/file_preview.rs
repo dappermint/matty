@@ -690,6 +690,46 @@ impl Render for FilePreviewView {
     }
 }
 
+// Rust runs unit tests on worker threads. Exercise real GPUI preview ownership
+// here and leave native playback to the main-thread media_device harness.
+#[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn preview_files(cx: &mut gpui_kit::TestAppContext) -> tempfile::TempDir {
+    use gpui_av_platform::{
+        Backend, Error, EventSink, Placement, Session, Source, set_default_backend,
+    };
+    use gpui_kit::App;
+    use std::time::Duration;
+
+    struct Fixture;
+    impl Backend for Fixture {
+        fn name(&self) -> &'static str {
+            "fixture"
+        }
+        fn open(&self, _: Source, _: EventSink, _: &mut App) -> Result<Box<dyn Session>, Error> {
+            Ok(Box::new(Fixture))
+        }
+    }
+    impl Session for Fixture {
+        fn play(&mut self) {}
+        fn pause(&mut self) {}
+        fn seek(&mut self, _: Duration) {}
+        fn set_volume(&mut self, _: f32) {}
+        fn set_muted(&mut self, _: bool) {}
+        fn set_looping(&mut self, _: bool) {}
+        fn position(&self) -> Duration {
+            Duration::ZERO
+        }
+        fn paint(&mut self, _: Placement, _: &mut Window, _: &mut App) {}
+    }
+    cx.update(|cx| set_default_backend(std::rc::Rc::new(Fixture), cx));
+    let folder = tempfile::tempdir().expect("preview folder");
+    for name in ["clip.mp4", "voice.wav"] {
+        std::fs::File::create(folder.path().join(name)).expect("preview file");
+    }
+    folder
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -712,14 +752,13 @@ mod tests {
 
     #[cfg(not(target_family = "wasm"))]
     #[gpui_kit::test]
-    #[ignore = "needs MATTY_VIDEO_CLIP and MATTY_AUDIO_CLIP with a desktop decoder"]
     fn switching_and_dismissing_release_retained_players(cx: &mut gpui_kit::TestAppContext) {
         use gpui_av_player::PlaybackState;
         use gpui_kit::AppContext as _;
-        cx.executor().allow_parking();
+        let files = preview_files(cx);
         let preview = cx.new(|_| FilePreviewView::new());
         let open = |name: &str, cx: &mut gpui_kit::TestAppContext| {
-            let path = std::path::PathBuf::from(std::env::var_os(name).expect(name));
+            let path = files.path().join(name);
             preview.update(cx, |view, cx| {
                 assert!(view.show_media(&path, cx));
                 view.media
@@ -730,11 +769,11 @@ mod tests {
                     .clone()
             })
         };
-        let first = open("MATTY_VIDEO_CLIP", cx);
-        let video = open("MATTY_VIDEO_CLIP", cx);
+        let first = open("clip.mp4", cx);
+        let video = open("clip.mp4", cx);
         first.read_with(cx, |p, _| assert_eq!(p.state(), &PlaybackState::Closed));
         video.read_with(cx, |p, _| assert!(!p.is_audio_only()));
-        let audio = open("MATTY_AUDIO_CLIP", cx);
+        let audio = open("voice.wav", cx);
         video.read_with(cx, |p, _| assert_eq!(p.state(), &PlaybackState::Closed));
         audio.read_with(cx, |p, _| assert!(p.is_audio_only()));
         cx.add_empty_window().update(|window, cx| {

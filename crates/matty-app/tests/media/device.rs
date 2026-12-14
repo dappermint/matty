@@ -30,7 +30,7 @@ mod desktop {
 
     pub(super) fn run() {
         play_saved_attachments(&mut TestAppContext::single());
-        eprintln!("video and standalone audio passed attachment playback and cleanup");
+        eprintln!("video and standalone audio passed attachment playback, switching and cleanup");
     }
 
     // Only opt into writes on a disposable, seeded loopback server. A normal
@@ -146,6 +146,7 @@ mod desktop {
             .enable_all()
             .build()
             .unwrap();
+        let mut saved = Vec::new();
         for (variable, name, voice) in [
             ("MATTY_VIDEO_CLIP", "clip.mp4", false),
             ("MATTY_AUDIO_CLIP", "voice.wav", true),
@@ -160,7 +161,7 @@ mod desktop {
                 )),
                 Err(_) => runtime.block_on(saved_attachment(folder.path(), name, bytes)),
             };
-            let source = Source::file(path);
+            let source = Source::file(&path);
             let player = cx.update(|cx| {
                 if voice {
                     audio_player(source, cx)
@@ -212,6 +213,34 @@ mod desktop {
             drop(player);
             cx.run_until_parked();
             assert!(weak.upgrade().is_none());
+
+            saved.push((path, voice));
         }
+
+        // Keep the old handle alive until the next attachment starts.
+        let mut attachments = gpui_av_player::AttachmentPlayer::default().release_on_close();
+        let mut retained: Option<Entity<VideoPlayer>> = None;
+        for (path, voice) in saved {
+            let next = cx.update(|cx| {
+                let source = Source::file(path);
+                attachments.open((), if voice { source.audio_only() } else { source }, cx);
+                let view = attachments.view_for(&()).expect("active preview");
+                let player = view.read(cx).player().clone();
+                player.update(cx, |p, cx| p.set_muted(true, cx));
+                player
+            });
+            if let Some(previous) = retained.replace(next.clone()) {
+                previous.read_with(cx, |p, _| assert_eq!(p.state(), &PlaybackState::Closed));
+            }
+            wait_for(&next, cx, |p| {
+                p.is_audio_only() == voice
+                    && p.state() == &PlaybackState::Playing
+                    && p.position() > Duration::from_millis(150)
+            });
+        }
+        cx.update(|cx| attachments.close(cx));
+        retained
+            .expect("voice handle")
+            .read_with(cx, |p, _| assert_eq!(p.state(), &PlaybackState::Closed));
     }
 }

@@ -553,15 +553,14 @@ mod tests {
 
     #[cfg(not(target_family = "wasm"))]
     #[gpui_kit::test]
-    #[ignore = "needs MATTY_VIDEO_CLIP and MATTY_AUDIO_CLIP with a desktop decoder"]
     fn changing_channel_or_server_closes_media_and_cancels_a_pending_open(
         cx: &mut gpui_kit::TestAppContext,
     ) {
-        cx.executor().allow_parking();
+        let files = crate::file_preview::preview_files(cx);
         let (view, window) = launch(signed_in(), cx);
         view.update_in(window, |this, window, cx| {
-            for (name, server) in [("MATTY_VIDEO_CLIP", false), ("MATTY_AUDIO_CLIP", true)] {
-                let path = std::path::PathBuf::from(std::env::var_os(name).expect(name));
+            for (name, server) in [("clip.mp4", false), ("voice.wav", true)] {
+                let path = files.path().join(name);
                 this.open_saved(path, cx);
                 this.file_preview.update(cx, |preview, cx| {
                     preview.open_pending(window, cx);
