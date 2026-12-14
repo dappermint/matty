@@ -730,7 +730,9 @@ mod tests {
                     .clone()
             })
         };
+        let first = open("MATTY_VIDEO_CLIP", cx);
         let video = open("MATTY_VIDEO_CLIP", cx);
+        first.read_with(cx, |p, _| assert_eq!(p.state(), &PlaybackState::Closed));
         video.read_with(cx, |p, _| assert!(!p.is_audio_only()));
         let audio = open("MATTY_AUDIO_CLIP", cx);
         video.read_with(cx, |p, _| assert_eq!(p.state(), &PlaybackState::Closed));

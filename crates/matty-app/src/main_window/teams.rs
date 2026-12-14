@@ -551,6 +551,37 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    #[gpui_kit::test]
+    #[ignore = "needs MATTY_VIDEO_CLIP and MATTY_AUDIO_CLIP with a desktop decoder"]
+    fn changing_channel_or_server_closes_media_and_cancels_a_pending_open(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (view, window) = launch(signed_in(), cx);
+        view.update_in(window, |this, window, cx| {
+            for (name, server) in [("MATTY_VIDEO_CLIP", false), ("MATTY_AUDIO_CLIP", true)] {
+                let path = std::path::PathBuf::from(std::env::var_os(name).expect(name));
+                this.open_saved(path, cx);
+                this.file_preview.update(cx, |preview, cx| {
+                    preview.open_pending(window, cx);
+                    assert!(preview.handle().is_open());
+                    preview.expect_download("late".into());
+                });
+                if server {
+                    this.leave_server(window, cx);
+                } else {
+                    this.open_channel("general".into(), window, cx);
+                }
+                this.file_preview.update(cx, |preview, cx| {
+                    preview.open_pending(window, cx);
+                    assert!(!preview.handle().is_open());
+                    assert!(!preview.accept_download(&"late".into()));
+                });
+            }
+        });
+    }
+
     /// The next launch opens on the team and channel on screen when Matty
     /// closed, and each other team where the user last was in it.
     #[gpui_kit::test]
