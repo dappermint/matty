@@ -119,6 +119,15 @@ gpui-av-platform.workspace = true
 tokio.workspace = true
 wiremock.workspace = true
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { workspace = true, features = ["NSRunLoop", "NSDate"] }
+
+[[test]]
+name = "media_device"
+path = "tests/media/device.rs"
+harness = false
+test = false
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 gpuicn = { workspace = true, features = ["test-support"] }

@@ -1,0 +1,217 @@
+//! Explicit desktop decoder check. Rust's default test harness runs
+//! tests on worker threads, but AVFoundation requires the main thread.
+#![allow(clippy::unwrap_used)]
+
+fn main() {
+    // Even cargo test --all-targets must never upload local fixtures.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--play")) {
+        #[cfg(not(target_family = "wasm"))]
+        desktop::run();
+        #[cfg(target_family = "wasm")]
+        panic!("attachment playback check requires a desktop");
+    } else {
+        eprintln!("skipped media_device (pass --play to run the desktop decoder check)");
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+mod download;
+
+#[cfg(not(target_family = "wasm"))]
+mod desktop {
+    use super::download::{common, download, saved_attachment};
+    use gpui_av_platform::{
+        PlaybackState, PlayerEvent, Source, VideoPlayer, audio_player, media_player,
+    };
+    use gpui_kit::{Entity, TestAppContext};
+    use matty_sync::{ChangeSet, Command};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    pub(super) fn run() {
+        play_saved_attachments(&mut TestAppContext::single());
+        eprintln!("video and standalone audio passed attachment playback and cleanup");
+    }
+
+    // Only opt into writes on a disposable, seeded loopback server. A normal
+    // MATTY_TEST_SERVER setting must never post the developer's media files.
+    async fn posted_attachment(port: u16, folder: &Path, name: &str, bytes: Vec<u8>) -> PathBuf {
+        use matty_api::{Client, Credentials, NewPost, Upload};
+        use matty_sync::Connection;
+        use std::sync::Arc;
+
+        let anonymous = Client::new(format!("http://127.0.0.1:{port}")).unwrap();
+        let client = anonymous
+            .login(&Credentials {
+                login_id: "tester".into(),
+                password: std::env::var("MATTY_TEST_PASSWORD").expect("seed password"),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .client;
+        let team = client.my_teams().await.unwrap().remove(0);
+        let channel = client
+            .my_channels(&team.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|channel| channel.kind == "O")
+            .unwrap();
+        let uploaded = client
+            .upload_file(
+                Upload {
+                    channel_id: channel.id.clone(),
+                    client_id: "media-check".into(),
+                    file_name: name.into(),
+                    bytes: bytes.clone(),
+                },
+                Arc::new(|_, _| {}),
+            )
+            .await
+            .unwrap();
+        let file = &uploaded.file_infos[0];
+        let post = client
+            .create_post(&NewPost {
+                channel_id: channel.id.clone(),
+                message: "Matty desktop playback test".into(),
+                file_ids: vec![file.id.clone()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let id = &post.file_ids[0];
+        assert!(matches!(
+            anonymous.file(id, None).await,
+            Err(matty_api::ApiError::Server {
+                status: 401 | 403,
+                ..
+            })
+        ));
+
+        let sync = matty_sync::spawn(matty_store::Store::open_in_memory().unwrap()).unwrap();
+        let changes = sync.subscribe();
+        sync.send(Command::OpenChannel {
+            channel_id: channel.id,
+        });
+        sync.send(Command::Connect {
+            client: client.clone(),
+        });
+        common::next(&changes, |change| {
+            matches!(change, ChangeSet::Connection(Connection::Loaded))
+        })
+        .await;
+        let saved = download(&sync, &changes, id, folder, &file.name).await;
+        drop(sync);
+        client.delete_post(&post.id).await.unwrap();
+        client.logout().await.unwrap();
+        assert_eq!(std::fs::read(&saved).unwrap(), bytes);
+        saved
+    }
+
+    fn wait_for(
+        player: &Entity<VideoPlayer>,
+        cx: &TestAppContext,
+        ready: impl Fn(&VideoPlayer) -> bool,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            cx.executor().advance_clock(Duration::from_millis(10));
+            cx.run_until_parked();
+            if player.read_with(cx, |p, _| {
+                assert!(
+                    Instant::now() < deadline && !matches!(p.state(), PlaybackState::Failed(_)),
+                    "state {:?} at {:?}",
+                    p.state(),
+                    p.position()
+                );
+                ready(p)
+            }) {
+                return;
+            }
+            // AVFoundation delivers callbacks through the main run loop.
+            #[cfg(target_os = "macos")]
+            objc2_foundation::NSRunLoop::currentRunLoop().runUntilDate(
+                &objc2_foundation::NSDate::dateWithTimeIntervalSinceNow(0.01),
+            );
+            #[cfg(not(target_os = "macos"))]
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn play_saved_attachments(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let folder = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        for (variable, name, voice) in [
+            ("MATTY_VIDEO_CLIP", "clip.mp4", false),
+            ("MATTY_AUDIO_CLIP", "voice.wav", true),
+        ] {
+            let bytes = std::fs::read(std::env::var_os(variable).expect(variable)).unwrap();
+            let path = match std::env::var("MATTY_MEDIA_TEST_PORT") {
+                Ok(port) => runtime.block_on(posted_attachment(
+                    port.parse().expect("loopback port"),
+                    folder.path(),
+                    name,
+                    bytes,
+                )),
+                Err(_) => runtime.block_on(saved_attachment(folder.path(), name, bytes)),
+            };
+            let source = Source::file(path);
+            let player = cx.update(|cx| {
+                if voice {
+                    audio_player(source, cx)
+                } else {
+                    media_player(source, cx)
+                }
+            });
+            player.update(cx, |p, cx| {
+                p.set_muted(true, cx);
+                p.play();
+            });
+            wait_for(&player, cx, |p| {
+                p.state() == &PlaybackState::Playing && p.position() > Duration::from_millis(150)
+            });
+            player.update(cx, |p, _| {
+                assert_eq!(p.is_audio_only(), voice);
+                assert_eq!(p.info().has_video, !voice);
+                assert_eq!(p.info().has_audio, Some(true));
+                p.pause();
+            });
+            wait_for(&player, cx, |p| p.state() == &PlaybackState::Paused);
+            // Position may report the requested target before the seek finishes.
+            let seeked = std::rc::Rc::new(std::cell::Cell::new(None));
+            let _events = cx.update(|cx| {
+                let seeked = seeked.clone();
+                cx.subscribe(&player, move |_, event, _| {
+                    if let PlayerEvent::Seeked(at) = event {
+                        seeked.set(Some(*at));
+                    }
+                })
+            });
+            let target = Duration::from_secs(3);
+            player.update(cx, |p, _| p.seek(target));
+            wait_for(&player, cx, |p| {
+                seeked
+                    .get()
+                    .is_some_and(|at| at.abs_diff(target) < Duration::from_millis(100))
+                    && p.position().abs_diff(target) < Duration::from_millis(100)
+            });
+            player.update(cx, |p, _| p.play());
+            wait_for(&player, cx, |p| {
+                p.state() == &PlaybackState::Playing && p.position() > Duration::from_millis(3200)
+            });
+            let weak = player.downgrade();
+            player.update(cx, |p, cx| {
+                p.close(cx);
+                assert_eq!(p.state(), &PlaybackState::Closed);
+            });
+            drop(player);
+            cx.run_until_parked();
+            assert!(weak.upgrade().is_none());
+        }
+    }
+}

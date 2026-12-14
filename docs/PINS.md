@@ -83,7 +83,8 @@ run the following from the Matty root.
 export MATTY_VIDEO_CLIP="$PWD/../gpui-av/clips/real/Big Buck Bunny.mp4"
 export MATTY_AUDIO_CLIP="$(mktemp -d)/voice.wav"
 ffmpeg -v error -i "$MATTY_VIDEO_CLIP" -map 0:a:0 -t 8 -ac 1 -ar 44100 -c:a pcm_s16le "$MATTY_AUDIO_CLIP"
-cargo test --locked -p matty-app --test media_attachments -- --include-ignored --test-threads=1
+cargo test --locked -p matty-app --test media_attachments
+cargo test --locked -p matty-app --test media_device -- --play
 cargo test --locked -p matty-app --lib -- file_preview::tests changing_channel_or_server --include-ignored --test-threads=1
 ```
 
@@ -91,7 +92,10 @@ This uses [Big Buck Bunny](https://www.bigbuckbunny.org/) © 2008 Blender
 Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/),
 and a local eight-second mono conversion of its soundtrack. Neither file
 is distributed. The muted test checks transport and cleanup without a
-view. The preview test keeps both player handles across a switch and
+view. The device target runs on the process main thread and services
+the macOS run loop between polls so AVFoundation can finish opening
+and seeking. It only plays fixtures with the explicit `--play` argument.
+The preview test keeps both player handles across a switch and
 dismissal and checks that each closed.
 
 For a manual check, add both files to a channel or thread composer.
@@ -118,7 +122,7 @@ With the clip variables above, the seed password in
 
 ```sh
 MATTY_MEDIA_TEST_PORT="${MATTY_MM_PORT:-8065}" cargo test --locked -p matty-app \
-  --test media_attachments -- --include-ignored --test-threads=1
+  --test media_device -- --play
 ```
 
 The port selects a server on 127.0.0.1 only. With the variable unset,
