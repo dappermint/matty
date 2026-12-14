@@ -115,8 +115,10 @@ their existing previews.
 Only use a disposable [seeded development server](dev-server.md).
 This opt-in test signs in as the seed's tester, uploads each clip, creates
 a post in a public test channel, verifies that anonymous download fails,
-and saves the file using the sync engine. It checks the bytes, deletes
-the test post, signs out, then plays the local file. The server can
+and downloads with a second session through the sync engine. After
+logout that session must get HTTP 401 for the same file while the
+publishing session can still fetch the original bytes. The test deletes
+the post, signs out the publisher and plays the saved file. The server can
 retain uploads and deleted posts until its data is removed.
 
 With the clip variables above, the seed password in

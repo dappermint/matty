@@ -41,24 +41,21 @@ mod desktop {
         use std::sync::Arc;
 
         let anonymous = Client::new(format!("http://127.0.0.1:{port}")).unwrap();
-        let client = anonymous
-            .login(&Credentials {
-                login_id: "tester".into(),
-                password: std::env::var("MATTY_TEST_PASSWORD").expect("seed password"),
-                ..Default::default()
-            })
-            .await
-            .unwrap()
-            .client;
-        let team = client.my_teams().await.unwrap().remove(0);
-        let channel = client
+        let credentials = Credentials {
+            login_id: "tester".into(),
+            password: std::env::var("MATTY_TEST_PASSWORD").expect("seed password"),
+            ..Default::default()
+        };
+        let publisher = anonymous.login(&credentials).await.unwrap().client;
+        let team = publisher.my_teams().await.unwrap().remove(0);
+        let channel = publisher
             .my_channels(&team.id)
             .await
             .unwrap()
             .into_iter()
             .find(|channel| channel.kind == "O")
             .unwrap();
-        let uploaded = client
+        let uploaded = publisher
             .upload_file(
                 Upload {
                     channel_id: channel.id.clone(),
@@ -71,7 +68,7 @@ mod desktop {
             .await
             .unwrap();
         let file = &uploaded.file_infos[0];
-        let post = client
+        let post = publisher
             .create_post(&NewPost {
                 channel_id: channel.id.clone(),
                 message: "Matty desktop playback test".into(),
@@ -89,6 +86,8 @@ mod desktop {
             })
         ));
 
+        // Keep the post available while we revoke the download session.
+        let client = anonymous.login(&credentials).await.unwrap().client;
         let sync = matty_sync::spawn(matty_store::Store::open_in_memory().unwrap()).unwrap();
         let changes = sync.subscribe();
         sync.send(Command::OpenChannel {
@@ -103,8 +102,19 @@ mod desktop {
         .await;
         let saved = download(&sync, &changes, id, folder, &file.name).await;
         drop(sync);
-        client.delete_post(&post.id).await.unwrap();
         client.logout().await.unwrap();
+        let denied = client.file(id, None).await;
+        let available = publisher.file(id, None).await;
+        publisher.delete_post(&post.id).await.unwrap();
+        publisher.logout().await.unwrap();
+        assert!(
+            matches!(denied, Err(matty_api::ApiError::Server { status: 401, .. })),
+            "expected HTTP 401 when reusing the logged-out download session"
+        );
+        assert!(
+            matches!(available, Ok(matty_api::Fetched::Fresh { bytes: body, .. }) if body == bytes),
+            "the publishing session should still have the original attachment"
+        );
         assert_eq!(std::fs::read(&saved).unwrap(), bytes);
         saved
     }
