@@ -2634,7 +2634,7 @@ dependencies = [
 [[package]]
 name = "gpui-av"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 dependencies = [
  "async-channel",
  "gpui-pre",
@@ -2643,7 +2643,7 @@ dependencies = [
 [[package]]
 name = "gpui-av-avfoundation"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -2662,7 +2662,7 @@ dependencies = [
 [[package]]
 name = "gpui-av-gstreamer"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 dependencies = [
  "async-channel",
  "async-io",
@@ -2679,7 +2679,7 @@ dependencies = [
 [[package]]
 name = "gpui-av-mediafoundation"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 dependencies = [
  "async-channel",
  "gpui-av",
@@ -2693,7 +2693,7 @@ dependencies = [
 [[package]]
 name = "gpui-av-platform"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 dependencies = [
  "gpui-av",
  "gpui-av-avfoundation",
@@ -2706,7 +2706,7 @@ dependencies = [
 [[package]]
 name = "gpui-av-player"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 dependencies = [
  "gpui-av",
  "gpui-av-platform",
@@ -2716,12 +2716,12 @@ dependencies = [
 [[package]]
 name = "gpui-av-remux"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 
 [[package]]
 name = "gpui-av-web"
 version = "0.1.0"
-source = "git+https://github.com/karyalabs/gpui-av?rev=cf77f8129eeabc6384a52fef4e63088645a9b92f#cf77f8129eeabc6384a52fef4e63088645a9b92f"
+source = "git+https://github.com/karyalabs/gpui-av?rev=15a4287da911337ea2455ab30ba39d93da76333e#15a4287da911337ea2455ab30ba39d93da76333e"
 dependencies = [
  "gpui-av",
  "gpui-av-remux",

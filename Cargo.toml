@@ -16,8 +16,8 @@ publish = false
 # Every shared dependency version lives here. Upstream UI pins are exact and
 # move together; see docs/PINS.md before changing any of them.
 [workspace.dependencies]
-gpui-av-platform = { git = "https://github.com/karyalabs/gpui-av", rev = "cf77f8129eeabc6384a52fef4e63088645a9b92f" }
-gpui-av-player = { git = "https://github.com/karyalabs/gpui-av", rev = "cf77f8129eeabc6384a52fef4e63088645a9b92f" }
+gpui-av-platform = { git = "https://github.com/karyalabs/gpui-av", rev = "15a4287da911337ea2455ab30ba39d93da76333e" }
+gpui-av-player = { git = "https://github.com/karyalabs/gpui-av", rev = "15a4287da911337ea2455ab30ba39d93da76333e" }
 gpuicn = "=0.14.3"
 gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "x11", "component"] }
 # Compiles matty.exe's icon and version resource (crates/matty/build.rs).
