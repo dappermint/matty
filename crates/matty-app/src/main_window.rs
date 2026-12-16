@@ -4169,6 +4169,17 @@ impl MainWindow {
 
     fn copy_link(&mut self, post_id: &str, cx: &mut Context<Self>) {
         let link = self.permalink(post_id);
+        // A private message's link, to ask before it goes elsewhere (#2035).
+        let private = self.live.as_ref().and_then(|live| {
+            let channel = live
+                .post_channel(post_id)
+                .or_else(|| self.selected_channel.as_ref().map(|id| id.to_string()))?;
+            let name = live.private_channel_name(&channel)?;
+            Some((channel, name))
+        });
+        if let Some((channel, name)) = private {
+            crate::channel::remember_private_link(post_id, channel, name, cx);
+        }
         self.copy_to_clipboard(link, cx);
     }
 
@@ -9620,13 +9631,17 @@ impl MainWindow {
         let header = arrival.header_change
             && arrival.event.author_id != arrival.me
             && crate::channel::watches_header(&arrival.event.channel_id, cx);
-        let next = next || header;
+        // Someone joining a channel the user watches for that (#2036).
+        let joined = arrival.joined
+            && arrival.event.author_id != arrival.me
+            && crate::channel::watches_joins(&arrival.event.channel_id, cx);
+        let next = next || header || joined;
         // Every message from a VIP notifies, unless the channel is muted
         // (#1496).
         let vip_arrival;
         let vip = crate::vip::is_vip(&arrival.event.author_id, cx);
         let arrival = if vip || next {
-            vip_arrival = arrival.raised(next, header);
+            vip_arrival = arrival.raised(next, header || joined);
             &vip_arrival
         } else {
             arrival
@@ -9647,6 +9662,9 @@ impl MainWindow {
         // raise is the reason.
         let post_id = arrival.event.post_id.clone();
         let reason = match arrival.why(app.clone()) {
+            matty_notify::Why::AllActivity | matty_notify::Why::FollowedThread if joined => {
+                crate::why_notified::Reason::Joined
+            }
             matty_notify::Why::AllActivity | matty_notify::Why::FollowedThread if header => {
                 crate::why_notified::Reason::HeaderChange
             }

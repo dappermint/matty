@@ -829,6 +829,8 @@ pub struct Settings {
     /// The unanswered reminder covers direct and group messages too,
     /// until the user writes back there (#1815).
     pub direct_reminder: bool,
+    /// A question the user sends gets the default reply reminder (#2039).
+    pub remind_questions: bool,
     /// Asks before a message that looks like it holds a key or token
     /// goes (#1504).
     pub secret_check: bool,
@@ -984,6 +986,8 @@ pub struct Settings {
     pub keep_unread: Vec<String>,
     /// Channels whose header changes notify, by channel id (#2032).
     pub header_watch: Vec<String>,
+    /// Channels where someone joining notifies, by channel id (#2036).
+    pub join_watch: Vec<String>,
     /// Teams muted for the user, by id (#1855): no unread mark, and only
     /// mentions notify.
     pub muted_teams: Vec<String>,
@@ -1150,6 +1154,7 @@ impl Default for Settings {
             muted_word_hours: 0,
             muted_word_ends: Vec::new(),
             direct_reminder: false,
+            remind_questions: false,
             secret_check: true,
             paused_summary: true,
             away_summary: true,
@@ -1199,6 +1204,7 @@ impl Default for Settings {
             unguarded_channels: Vec::new(),
             keep_unread: Vec::new(),
             header_watch: Vec::new(),
+            join_watch: Vec::new(),
             muted_teams: Vec::new(),
             notify_only: None,
             keywords_ignored: Vec::new(),
@@ -1383,6 +1389,19 @@ impl Settings {
     /// Whether a header change in `channel_id` notifies (#2032).
     pub fn watches_header(&self, channel_id: &str) -> bool {
         self.header_watch.iter().any(|id| id == channel_id)
+    }
+
+    /// Whether someone joining `channel_id` notifies (#2036).
+    pub fn watches_joins(&self, channel_id: &str) -> bool {
+        self.join_watch.iter().any(|id| id == channel_id)
+    }
+
+    /// Notifies about people joining `channel_id`, or stops (#2036).
+    pub fn set_join_watch(&mut self, channel_id: &str, watch: bool) {
+        self.join_watch.retain(|id| id != channel_id);
+        if watch {
+            self.join_watch.push(channel_id.to_owned());
+        }
     }
 
     /// Notifies about header changes in `channel_id`, or stops (#2032).

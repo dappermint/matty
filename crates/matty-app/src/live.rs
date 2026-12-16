@@ -187,6 +187,9 @@ pub struct Live {
     /// was unread then: the "New messages" line goes above the first
     /// message after it, and stays until another channel opens.
     unread_since: Option<i64>,
+    /// When the user last viewed the open channel before opening it,
+    /// read or not (#2038).
+    viewed_before: Option<i64>,
     /// The post the "New messages" line sat above in what was last shown.
     shown_unread: Option<SharedString>,
     /// Ephemeral messages and interactive messages' waiting actions (#211).
@@ -659,6 +662,8 @@ pub struct Arrival {
     pub team_id: String,
     /// Someone changed the channel's header (#2032).
     pub header_change: bool,
+    /// Someone else joined the channel or was added to it (#2036).
+    pub joined: bool,
 }
 
 impl Arrival {
@@ -714,6 +719,10 @@ impl Arrival {
             out_of_office: false,
             team_id: arrived.team_id.clone(),
             header_change: post.kind == "system_header_change",
+            joined: matches!(
+                post.kind.as_str(),
+                "system_join_channel" | "system_add_to_channel"
+            ) && !added(post, me),
         }
     }
 
@@ -1222,6 +1231,7 @@ impl Live {
                 zone: crate::clock::zone(),
                 shown: None,
                 unread_since: None,
+                viewed_before: None,
                 shown_unread: None,
                 interactive: Default::default(),
                 failed: Default::default(),
@@ -1449,13 +1459,16 @@ impl Live {
         self.typing.clear();
         self.ask_bindings(&row.id);
         self.kept_unread = (row.unread || row.mentions > 0).then(|| row.id.clone());
-        self.unread_since = self
+        let opened = self
             .sections
             .values()
             .flat_map(|sections| sections.iter())
             .flat_map(|section| &section.channels)
             .find(|channel| channel.id == row.id.as_ref())
-            .filter(|channel| channel.unreads.is_unread() && channel.last_viewed_at > 0)
+            .filter(|channel| channel.last_viewed_at > 0);
+        self.viewed_before = opened.map(|channel| channel.last_viewed_at);
+        self.unread_since = opened
+            .filter(|channel| channel.unreads.is_unread())
             .map(|channel| channel.last_viewed_at);
         self.shown_unread = None;
         if let Some(early) = early {
@@ -1533,6 +1546,23 @@ impl Live {
             .iter()
             .filter(|post| post.create_at > since && post.user_id != me)
             .find_map(|post| rows.iter().position(|row| row.id.as_ref() == post.id))
+    }
+
+    /// Marks the messages someone else edited after the user last viewed
+    /// the channel, which they had seen before that (#2038).
+    fn mark_edited_since_read(&self, rows: &mut [crate::channel::Post]) {
+        let (Some(since), Some(posts)) = (self.viewed_before, self.posts.as_deref()) else {
+            return;
+        };
+        let me = self.me.0.as_str();
+        for post in posts
+            .iter()
+            .filter(|post| post.edit_at > since && post.create_at <= since && post.user_id != me)
+        {
+            if let Some(row) = rows.iter_mut().find(|row| row.id.as_ref() == post.id) {
+                row.edited_since_read = true;
+            }
+        }
     }
 
     fn channel_update(&mut self) -> Option<ChannelUpdate> {
@@ -1686,6 +1716,7 @@ impl Live {
             |channel| channel.delete_at != 0,
         );
         model.first_unread = self.first_unread(&model.posts);
+        self.mark_edited_since_read(&mut model.posts);
         // Below the line a message starts with its author again.
         if let Some(post) = model
             .first_unread
@@ -5603,6 +5634,18 @@ impl Live {
         Some(self.categories(sections))
     }
 
+    /// The display name of a private channel, direct or group message in
+    /// the sidebar (#2035); `None` for a public channel or one not there.
+    pub fn private_channel_name(&self, channel_id: &str) -> Option<String> {
+        self.sections
+            .values()
+            .flat_map(|sections| sections.iter())
+            .flat_map(|section| section.channels.iter())
+            .find(|channel| channel.id == channel_id)
+            .filter(|channel| matches!(channel.kind.as_str(), "P" | "D" | "G"))
+            .map(|channel| channel.display_name.clone())
+    }
+
     /// The link to a post, `{server}/{team}/pl/{post_id}` (#133). The team
     /// is the one whose sidebar holds the channel; direct and group
     /// messages, which belong to no team, use the team on screen, as the
@@ -7752,6 +7795,7 @@ pub(crate) mod tests {
             mentions_me: false,
             own_mentions: Default::default(),
             edited: false,
+            edited_since_read: false,
             continues: false,
             mine: false,
             saved: false,
@@ -8700,6 +8744,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_join_counts_unless_it_adds_the_user() {
+        let arrived = |kind: &str, added: &str| matty_sync::Arrived {
+            post: matty_api::models::Post {
+                id: "p1".into(),
+                channel_id: "c1".into(),
+                user_id: "bob".into(),
+                kind: kind.into(),
+                props: serde_json::from_str(&format!(r#"{{"addedUserId":"{added}"}}"#))
+                    .unwrap_or_default(),
+                ..Default::default()
+            },
+            channel_type: "O".into(),
+            channel_display_name: "Ops".into(),
+            sender_name: "@bob".into(),
+            team_display_name: String::new(),
+            team_id: String::new(),
+            mentioned: false,
+            followed: false,
+            channel_props: Default::default(),
+            collapsed_threads: false,
+        };
+        let user = matty_notify::UserPrefs::from_props("me", "", &HashMap::new());
+        let joined =
+            |kind: &str, added: &str| Arrival::new(&arrived(kind, added), "me", &user).joined;
+        assert!(joined("system_join_channel", ""));
+        assert!(joined("system_add_to_channel", "carol"));
+        assert!(!joined("system_add_to_channel", "me"));
+        assert!(!joined("system_leave_channel", ""));
+        assert!(!joined("", ""));
+    }
+
+    #[test]
     fn typing_shows_names_and_runs_out() {
         let mut live = live();
         opened(&mut live);
@@ -8885,6 +8961,43 @@ pub(crate) mod tests {
         assert_eq!(names, ["ada", "me", "zed"]);
         // The user can message themselves, named as the web app names them.
         assert_eq!(people[1].display_name.as_ref(), "me (you)");
+    }
+
+    #[test]
+    fn a_message_edited_after_the_last_visit_says_so() {
+        let mut live = live();
+        live.open(ChannelRow::new("c1", "town", ChannelKind::Public));
+        live.viewed_before = Some(25);
+        let post = |id: &str, user: &str, at: i64, edited: i64| matty_api::models::Post {
+            id: id.into(),
+            channel_id: "c1".into(),
+            user_id: user.into(),
+            message: id.into(),
+            create_at: at,
+            edit_at: edited,
+            ..Default::default()
+        };
+        let Some(ChannelUpdate::Replace(model)) = live
+            .apply(&ChangeSet::Posts {
+                channel_id: "c1".into(),
+                posts: Arc::from(vec![
+                    post("seen-then-edited", "bob", 10, 30),
+                    post("edited-before", "bob", 11, 20),
+                    post("new", "bob", 30, 40),
+                    post("mine", live.me.0.as_str(), 12, 30),
+                ]),
+            })
+            .channel
+        else {
+            panic!("the channel shows");
+        };
+        let marked: Vec<&str> = model
+            .posts
+            .iter()
+            .filter(|post| post.edited_since_read)
+            .map(|post| post.id.as_ref())
+            .collect();
+        assert_eq!(marked, ["seen-then-edited"]);
     }
 
     /// Marked unread while open, here or on another device: the line moves
