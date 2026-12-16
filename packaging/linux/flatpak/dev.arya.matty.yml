@@ -27,12 +27,12 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   # Saved sign-ins, through the Secret portal or the Secret Service.
   - --talk-name=org.freedesktop.secrets
-  # The idle time for the automatic Away under GNOME on Wayland; under X11 it
-  # comes from the X server, through the X11 socket. The grant lets Matty talk
-  # to that bus name at all, which also offers idle watches (AddIdleWatch,
-  # AddUserActiveWatch); Matty only calls GetIdletime (idle/linux.rs). KDE
-  # Plasma's org.freedesktop.ScreenSaver answers GetSessionIdleTime with
-  # NotSupported under Wayland, so it gets no grant.
+  # The idle time for the automatic Away needs no grant under X11 (the X
+  # server) or on Wayland desktops with ext-idle-notify-v1 (KDE Plasma,
+  # wlroots): it comes over the display socket above, and the compositor only
+  # says when there has been no input for a minute and when input is back.
+  # GNOME exposes idle time over D-Bus. This grant also allows idle watches,
+  # but Matty calls only GetIdletime.
   - --talk-name=org.gnome.Mutter.IdleMonitor
   # Downloads land in the user's Downloads folder.
   - --filesystem=xdg-download
