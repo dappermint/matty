@@ -140,6 +140,7 @@ impl Live {
             team_admins: self.team_admins.clone(),
             names: self.names,
             date_style: self.date_style,
+            count_muted_wide: self.count_muted_wide,
             channel_words: self.channel_words.clone(),
             offline: self.offline,
             zone: self.zone.clone(),

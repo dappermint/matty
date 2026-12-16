@@ -173,6 +173,9 @@ pub struct Live {
     names: crate::settings::NameFormat,
     /// How dates read (#2042), as the transcript last wrote them.
     date_style: crate::clock::DateStyle,
+    /// The rail counts `@channel`, `@all` and `@here` in muted channels,
+    /// from settings.
+    count_muted_wide: bool,
     /// Words that notify in one channel only (#1769), highlighted in that
     /// channel's messages and threads (#1770); from settings.
     channel_words: Vec<(String, Vec<String>)>,
@@ -1239,6 +1242,7 @@ impl Live {
                 team_admins: HashMap::new(),
                 names: crate::settings::NameFormat::default(),
                 date_style: crate::clock::date_style(),
+                count_muted_wide: false,
                 channel_words: Vec::new(),
                 offline: crate::offline(),
                 zone: crate::clock::zone(),
@@ -3036,6 +3040,17 @@ impl Live {
         }
     }
 
+    /// Whether the team rail counts `@channel`, `@all` and `@here` in
+    /// muted channels, as the app icon does.
+    pub fn set_count_muted_wide(&mut self, count: bool) -> Update {
+        let mut update = Update::default();
+        if count != self.count_muted_wide {
+            self.count_muted_wide = count;
+            update.teams = Some(self.rail_teams());
+        }
+        update
+    }
+
     pub fn set_names(&mut self, names: crate::settings::NameFormat) -> Update {
         if names == self.names {
             return Update::default();
@@ -3942,6 +3957,17 @@ impl Live {
             .into_iter()
             .flat_map(|category| category.rows)
             .find(|row| row.id.as_ref() == channel_id)
+    }
+
+    /// Whether each channel in the teams' sidebars has unread messages or
+    /// mentions, for withdrawing notifications once it is read.
+    pub fn channel_unreads(&self) -> HashMap<String, bool> {
+        self.sections
+            .values()
+            .flat_map(|sections| sections.iter())
+            .flat_map(|section| section.channels.iter())
+            .map(|channel| (channel.id.clone(), channel.unreads.is_unread()))
+            .collect()
     }
 
     /// The sidebar row for `channel_id` on any team, the shown one first;
@@ -5856,6 +5882,8 @@ impl Live {
                         row.unread_count = usize::try_from(channel.unreads.messages).unwrap_or(0);
                         let mentions = usize::try_from(channel.unreads.mentions).unwrap_or(0);
                         row = row.mentions(mentions);
+                        row.wide_mentions =
+                            usize::try_from(channel.unreads.wide_mentions).unwrap_or(0);
                         row.urgent = mentions > 0 && channel.unreads.urgent_mentions > 0;
                         if channel.muted {
                             row = row.muted();
@@ -6766,6 +6794,7 @@ pub(crate) mod tests {
             has_unreads: false,
             mentions: 0,
             icon: 0,
+            wide_mentions: 0,
             group_constrained: false,
         }
     }
@@ -7406,6 +7435,7 @@ pub(crate) mod tests {
             has_unreads: false,
             mentions: 0,
             icon: 0,
+            wide_mentions: 0,
             group_constrained: false,
         };
         live.teams = vec![team("t1", "core"), team("t2", "design")];
