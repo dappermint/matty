@@ -22,7 +22,7 @@ name: CI
 # on Karya's self-hosted runners when the organization variables
 # KARYA_LINUX_RUNNER and KARYA_MACOS_RUNNER (or the older repository
 # variables MATTY_*_RUNNER) name them. Windows uses MATTY_WINDOWS_RUNNER
-# only on master after merge, on a schedule or by hand. See docs/CI.md.
+# on master and maintainer PRs to master. See docs/CI.md.
 on:
   pull_request:
     # Not ready_for_review: a draft's pushes already ran CI on the same commit.
@@ -95,7 +95,6 @@ jobs:
           LINUX_PR: ${{ vars.MATTY_LINUX_PR_RUNNER }}
           MACOS_PR: ${{ vars.MATTY_MACOS_PR_RUNNER }}
           WINDOWS: ${{ vars.MATTY_WINDOWS_RUNNER }}
-          GH_TOKEN: ${{ github.token }}
           OWNER_PR: ${{ github.event.pull_request.user.id == 99560530 && github.event.pull_request.base.ref == 'master' }}
           TRUSTED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
@@ -107,34 +106,10 @@ jobs:
             # A JSON list or string stays as it is; a bare label is quoted.
             jq -ce . <<<"$value" 2>/dev/null || jq -cn --arg v "$value" '$v'
           }
-          # A queue build includes earlier entries. Fall back to hosted
-          # Windows if the snapshot is stale, incomplete or unavailable.
-          trusted_queue() {
-            local snapshot
-            snapshot=$(gh api graphql -f query='{
-              repository(owner:"karyalabs", name:"matty") {
-                mergeQueue(branch:"master") {
-                  entries(first:100) {
-                    nodes { position headCommit { oid }
-                      pullRequest { isCrossRepository author { ... on User { databaseId } } }
-                    }
-                  }
-                }
-              }
-            }') || return 1
-            jq -e --arg sha "$GITHUB_SHA" '
-              .data.repository.mergeQueue.entries.nodes | sort_by(.position)
-              | (map(.headCommit.oid) | index($sha)) as $i
-              | $i != null and .[$i].position == ($i + 1)
-                and all(.[:($i + 1)][].pullRequest;
-                  .isCrossRepository == false and .author.databaseId == 99560530)
-            ' <<<"$snapshot" >/dev/null
-          }
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
             push:refs/heads/master|schedule:refs/heads/master|workflow_dispatch:refs/heads/master) ;;
             pull_request:refs/pull/*/merge) [[ "$OWNER_PR" == true ]] || WINDOWS="" ;;
-            merge_group:refs/heads/gh-readonly-queue/master/*)
-              if [[ -n "$WINDOWS" ]] && ! trusted_queue; then WINDOWS=""; fi ;;
+            # Queue builds need parallel Cargo jobs and an interactive desktop.
             *) WINDOWS="" ;;
           esac
           {
@@ -260,6 +235,8 @@ jobs:
           ref: ${{ github.event.merge_group.head_sha }}
           filters: |
             deps:
+              - 'patches/gpui/**'
+              - 'scripts/prepare-gpui.py'
               - '**/Cargo.toml'
               - 'Cargo.lock'
               - 'deny.toml'
@@ -291,6 +268,8 @@ jobs:
               - 'scripts/dev-server'
               - 'scripts/seed.py'
             packaging:
+              - 'patches/gpui/**'
+              - 'scripts/prepare-gpui.py'
               - 'packaging/**'
               - 'scripts/*-package'
               - 'scripts/release-*'
@@ -299,6 +278,8 @@ jobs:
               - 'rust-toolchain.toml'
               - '.github/workflows/ci.yml'
             windows:
+              - 'patches/gpui/**'
+              - 'scripts/prepare-gpui.py'
               - 'crates/matty-notify/**'
               - 'crates/matty-app/src/logging.rs'
               - 'crates/matty-app/src/actions.rs'
@@ -488,6 +469,7 @@ jobs:
         uses: karyalabs/.github/actions/gpui-deps@v1
         with:
           extra: dbus-daemon
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
       # Self-hosted runners keep target/ instead.
       - if: runner.environment == 'github-hosted'
@@ -510,7 +492,8 @@ jobs:
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ${{ fromJSON(needs.changes.outputs.linux-runner) }}
+    # Leave the two Linux slots for workspace tests and packaging when both run.
+    runs-on: ${{ github.event_name == 'merge_group' && needs.changes.outputs.linux-package == 'true' && 'ubuntu-latest' || fromJSON(needs.changes.outputs.linux-runner) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -519,6 +502,7 @@ jobs:
           # step clears the rest.
           clean: ${{ runner.environment != 'self-hosted' }}
       - uses: karyalabs/.github/actions/self-hosted-prep@v1
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
         with:
           toolchain: nightly-2026-11-28
@@ -560,6 +544,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check advisories bans licenses sources
@@ -594,6 +579,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.rustup-matty/$RUNNER_NAME"
           echo "RUSTUP_HOME=$HOME/.rustup-matty/$RUNNER_NAME" >> "$GITHUB_ENV"
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
       # Self-hosted runners keep target/ instead.
       - if: runner.environment == 'github-hosted'
@@ -674,6 +660,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.rustup-matty/$RUNNER_NAME"
           echo "RUSTUP_HOME=$HOME/.rustup-matty/$RUNNER_NAME" >> "$GITHUB_ENV"
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
@@ -723,6 +710,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
       - uses: Swatinem/rust-cache@v2
         with:
@@ -757,6 +745,7 @@ jobs:
         env:
           # Git Bash must pass the literal /target/ exclusion to git clean.
           MSYS2_ARG_CONV_EXCL: /target/
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
       # Self-hosted runners keep target/ instead.
       - if: runner.environment == 'github-hosted'
@@ -835,6 +824,7 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/appimage-runtime-x86_64" \
             https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
           echo "MATTY_APPIMAGE_RUNTIME=$RUNNER_TEMP/appimage-runtime-x86_64" >> "$GITHUB_ENV"
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
       # Self-hosted runners keep target/ instead.
       - if: runner.environment == 'github-hosted'
@@ -891,6 +881,7 @@ jobs:
         env:
           # Git Bash must pass the literal /target/ exclusion to git clean.
           MSYS2_ARG_CONV_EXCL: /target/
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
       # Self-hosted runners keep target/ instead.
       - if: runner.environment == 'github-hosted'
@@ -987,6 +978,7 @@ jobs:
           port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
           echo "MATTY_MM_PORT=$port" >>"$GITHUB_ENV"
           echo "MATTY_TEST_SERVER=http://localhost:$port" >>"$GITHUB_ENV"
+      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
       - uses: karyalabs/.github/actions/rust-toolchain@v1
       # Self-hosted runners keep target/ instead.
       - if: runner.environment == 'github-hosted'
