@@ -171,6 +171,8 @@ pub struct Live {
     team_admins: HashMap<String, std::collections::HashSet<String>>,
     /// How people's names read (#156), from settings.
     names: crate::settings::NameFormat,
+    /// How dates read (#2042), as the transcript last wrote them.
+    date_style: crate::clock::DateStyle,
     /// Words that notify in one channel only (#1769), highlighted in that
     /// channel's messages and threads (#1770); from settings.
     channel_words: Vec<(String, Vec<String>)>,
@@ -664,6 +666,9 @@ pub struct Arrival {
     pub header_change: bool,
     /// Someone else joined the channel or was added to it (#2036).
     pub joined: bool,
+    /// An automatic answer, Matty's (#2041) or the server's out of office
+    /// one: never answered automatically.
+    pub auto_reply: bool,
 }
 
 impl Arrival {
@@ -723,6 +728,9 @@ impl Arrival {
                 post.kind.as_str(),
                 "system_join_channel" | "system_add_to_channel"
             ) && !added(post, me),
+            auto_reply: post.kind == "system_auto_responder"
+                || post.props.contains_key(crate::dnd::AUTO_REPLY_PROP)
+                || post.props.get("from_auto_responder").is_some_and(truthy),
         }
     }
 
@@ -1226,6 +1234,7 @@ impl Live {
                 guest_tags: true,
                 team_admins: HashMap::new(),
                 names: crate::settings::NameFormat::default(),
+                date_style: crate::clock::date_style(),
                 channel_words: Vec::new(),
                 offline: crate::offline(),
                 zone: crate::clock::zone(),
@@ -1912,8 +1921,8 @@ impl Live {
             .ok()
             .filter(|_| channel.create_at > 0)?
             .to_zoned(self.zone.clone())
-            .strftime("%B %-d, %Y")
-            .to_string();
+            .date();
+        let date = crate::clock::long_date(date, false, true);
         let creator = self
             .users
             .get(&channel.creator_id)
@@ -3021,13 +3030,31 @@ impl Live {
     }
 
     pub fn set_names(&mut self, names: crate::settings::NameFormat) -> Update {
-        let mut update = Update::default();
         if names == self.names {
-            return update;
+            return Update::default();
         }
         self.names = names;
+        self.rebuild_shown()
+    }
+
+    /// Writes every shown date again after the user picked another way
+    /// of writing them (#2042): posts keep their day lines as text.
+    pub fn set_date_style(&mut self, style: crate::clock::DateStyle) -> Update {
+        if style == self.date_style {
+            return Update::default();
+        }
+        self.date_style = style;
+        self.rebuild_shown()
+    }
+
+    /// Everything on screen built again, for a change in how names or
+    /// dates are written.
+    fn rebuild_shown(&mut self) -> Update {
         // A direct message's header takes the new format with its row.
-        update.categories = self.shown_categories();
+        let mut update = Update {
+            categories: self.shown_categories(),
+            ..Update::default()
+        };
         self.follow_open_name(&mut update);
         if self.posts.is_some() {
             update.channel = self.channel_update();
@@ -8741,6 +8768,43 @@ pub(crate) mod tests {
         assert!(arrival.raised(true, false).decide(app.clone()).is_none());
         let shown = arrival.raised(true, true).decide(app);
         assert!(shown.is_some_and(|shown| shown.body.contains("On call: Ada")));
+    }
+
+    #[test]
+    fn dnd_answers_each_person_once_and_never_an_automatic_answer() {
+        let arrived = |user: &str, kind: &str, props: &str| matty_sync::Arrived {
+            post: matty_api::models::Post {
+                id: "p1".into(),
+                channel_id: "dm".into(),
+                user_id: user.into(),
+                kind: kind.into(),
+                props: serde_json::from_str(props).unwrap_or_default(),
+                ..Default::default()
+            },
+            channel_type: "D".into(),
+            channel_display_name: String::new(),
+            sender_name: format!("@{user}"),
+            team_display_name: String::new(),
+            team_id: String::new(),
+            mentioned: false,
+            followed: false,
+            channel_props: Default::default(),
+            collapsed_threads: false,
+        };
+        let user = matty_notify::UserPrefs::from_props("me", "", &HashMap::new());
+        let mut answered = std::collections::HashSet::new();
+        let mut answers = |user_id: &str, kind: &str, props: &str, period: Option<i64>| {
+            let arrival = Arrival::new(&arrived(user_id, kind, props), "me", &user);
+            crate::dnd::answers(&arrival, period, &mut answered)
+        };
+        assert!(answers("bob", "", "{}", Some(1)));
+        assert!(!answers("bob", "", "{}", Some(1)), "once a period");
+        assert!(answers("bob", "", "{}", Some(2)), "again in the next");
+        assert!(!answers("me", "", "{}", None));
+        assert!(!answers("carol", "", r#"{"matty_auto_reply":true}"#, None));
+        assert!(!answers("carol", "", r#"{"from_bot":"true"}"#, None));
+        assert!(!answers("carol", "system_auto_responder", "{}", None));
+        assert!(answers("carol", "", "{}", None));
     }
 
     #[test]

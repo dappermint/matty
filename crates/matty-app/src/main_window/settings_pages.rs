@@ -20,6 +20,7 @@ use matty_api::models::Preference;
 use super::settings_view::PageSelects;
 use super::{MainWindow, TEXT_SIZES};
 use crate::actions::{self, Platform};
+use crate::clock::DateStyle;
 use crate::dnd;
 use crate::mattermost_theme::ServerThemes;
 use crate::settings::{
@@ -2196,6 +2197,36 @@ impl MainWindow {
                 }
             },
         );
+        let date_style = choices(
+            "preferences.date-style",
+            t!("prefs-date-style"),
+            match settings.date_style {
+                DateStyle::MonthFirst => "month",
+                DateStyle::DayFirst => "day",
+                DateStyle::Iso => "iso",
+            },
+            &[
+                ("month", t!("prefs-date-style-month")),
+                ("day", t!("prefs-date-style-day")),
+                ("iso", t!("prefs-date-style-iso")),
+            ],
+            {
+                let view = view.clone();
+                move |value, cx| {
+                    let style = match value {
+                        "day" => DateStyle::DayFirst,
+                        "iso" => DateStyle::Iso,
+                        _ => DateStyle::MonthFirst,
+                    };
+                    view.update(cx, |this, cx| {
+                        this.settings
+                            .update(cx, |store, cx| store.update(cx, |s| s.date_style = style));
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            },
+        );
         let week_start = choices(
             "preferences.week-start",
             t!("prefs-week-start"),
@@ -2515,6 +2546,11 @@ impl MainWindow {
                     .control(select(&width, t!("prefs-width"), &theme)),
             )
             .row(Row::new("preferences.clock", t!("prefs-clock")).control(clock))
+            .row(
+                Row::new("preferences.date-style", t!("prefs-date-style"))
+                    .description(t!("prefs-date-style-detail"))
+                    .control(date_style),
+            )
             .row(
                 Row::new("preferences.relative-times", t!("prefs-relative-times"))
                     .description(t!("prefs-relative-times-detail"))
@@ -3810,6 +3846,19 @@ impl MainWindow {
         let status = Group::new("preferences.status", t!("prefs-status"))
             .synced()
             .row(self.dnd_row(cx));
+        let answer = t!("prefs-dnd-reply");
+        let dnd_reply = Group::new("preferences.dnd-reply", t!("prefs-dnd-reply-group"))
+            .note(t!("prefs-this-computer"))
+            .row(
+                Row::new("preferences.dnd-reply.row", answer.clone())
+                    .description(t!("prefs-dnd-reply-detail"))
+                    .control(self.local_switch(
+                        "preferences.dnd-reply.switch",
+                        answer,
+                        self.settings.read(cx).get().dnd_reply,
+                        |s, v| s.dnd_reply = v,
+                    )),
+            );
         let Some(props) = self.notify_props.clone() else {
             let offline = Group::new("preferences.desktop", t!("prefs-desktop"));
             let offline = match self.browser_permission_row(cx) {
@@ -3820,7 +3869,7 @@ impl MainWindow {
                 "preferences.desktop.offline",
                 t!("prefs-notifications-offline"),
             ));
-            return vec![status, offline];
+            return vec![status, dnd_reply, offline];
         };
         let user = matty_notify::UserPrefs::from_props(&self.username(cx), "", &props);
         let level = match user.desktop {
@@ -4060,7 +4109,15 @@ impl MainWindow {
                     .description(t!("prefs-vip-sound-detail"))
                     .control(sound_select(&vip_sound, t!("prefs-vip-sound"))),
             );
-        let mut groups = vec![status, desktop_group, sounds, privacy, bots, mentions];
+        let mut groups = vec![
+            status,
+            dnd_reply,
+            desktop_group,
+            sounds,
+            privacy,
+            bots,
+            mentions,
+        ];
         if features.push {
             let push = selects.get(
                 "preferences.push",
@@ -5179,7 +5236,11 @@ fn muted_word_ends_label(ends: &[(String, i64)], cx: &App) -> Option<SharedStrin
                 .ok()?
                 .to_zoned(now.time_zone().clone());
             let time = clock.format(end.hour() as u16 * 60 + end.minute() as u16);
-            let day = end.strftime("%a %-d %b").to_string();
+            let day = format!(
+                "{} {}",
+                end.strftime("%a"),
+                crate::clock::short_date(end.date())
+            );
             Some(
                 t!(
                     "prefs-muted-words-until",

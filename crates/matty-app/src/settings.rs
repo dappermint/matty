@@ -724,6 +724,12 @@ pub struct Settings {
     pub keep_followed: Vec<String>,
     /// Search results leave out messages from muted channels.
     pub search_hide_muted: bool,
+    /// Search and Recent mentions leave out bots and integrations until
+    /// the user turns it off (#2045).
+    pub search_no_bots: bool,
+    /// Search shows one result per thread until the user turns it off
+    /// (#2045).
+    pub search_per_thread: bool,
     /// Bots and webhooks notify only when they name the user or write to
     /// them directly.
     pub quiet_bots: bool,
@@ -755,6 +761,8 @@ pub struct Settings {
     pub log_level: LogLevel,
     pub load_remote_images: RemoteImages,
     pub clock: ClockFormat,
+    /// How dates read (#2042).
+    pub date_style: crate::clock::DateStyle,
     /// The day weeks start on (#1752).
     pub week_start: WeekStart,
     /// Enter sends by default; Ctrl+Enter for people who write in paragraphs.
@@ -831,6 +839,9 @@ pub struct Settings {
     pub direct_reminder: bool,
     /// A question the user sends gets the default reply reminder (#2039).
     pub remind_questions: bool,
+    /// While on Do not disturb, the first direct message from each
+    /// person gets one automatic answer (#2041).
+    pub dnd_reply: bool,
     /// Asks before a message that looks like it holds a key or token
     /// goes (#1504).
     pub secret_check: bool,
@@ -1109,6 +1120,8 @@ impl Default for Settings {
             quiet_unfollowed_on: String::new(),
             keep_followed: Vec::new(),
             search_hide_muted: false,
+            search_no_bots: false,
+            search_per_thread: false,
             quiet_bots: false,
             paused_servers: std::collections::BTreeMap::new(),
             hover_buttons: HoverButtons::default(),
@@ -1124,6 +1137,7 @@ impl Default for Settings {
             log_level: LogLevel::Info,
             load_remote_images: RemoteImages::Always,
             clock: ClockFormat::TwentyFourHour,
+            date_style: crate::clock::DateStyle::MonthFirst,
             week_start: WeekStart::System,
             send_on: SendKey::Enter,
             format_bar: false,
@@ -1155,6 +1169,7 @@ impl Default for Settings {
             muted_word_ends: Vec::new(),
             direct_reminder: false,
             remind_questions: false,
+            dnd_reply: false,
             secret_check: true,
             paused_summary: true,
             away_summary: true,
@@ -2027,6 +2042,7 @@ impl SettingsStore {
                 kept_places,
             }
         });
+        crate::clock::set_date_style(store.read(cx).settings.date_style);
         cx.set_global(GlobalSettings(store.clone()));
         store
     }
@@ -2074,6 +2090,7 @@ impl SettingsStore {
         }
         let at_once =
             next.account != self.settings.account || next.servers != self.settings.servers;
+        crate::clock::set_date_style(next.date_style);
         self.settings = next;
         let Some(path) = self.path.clone() else {
             return true;
