@@ -294,6 +294,7 @@ pub struct MainWindow {
     /// Focus mode (#1602): whether the sidebar and the right pane were
     /// open before it hid them, to bring them back.
     focus_saved: Option<(bool, bool)>,
+    dialogs: Option<Entity<crate::dialog_layer::DialogLayer<Self>>>,
     /// Settings, while open (#732).
     settings_host: settings_view::SettingsHost,
     /// This window, for what Settings' pages do in it.
@@ -2326,6 +2327,7 @@ impl MainWindow {
             window_title: SharedString::default(),
             sidebar_visible: true,
             focus_saved: None,
+            dialogs: None,
             settings_host: Default::default(),
             window_handle: window.window_handle(),
             cache_limit_sent: None,
@@ -11940,6 +11942,32 @@ enum PeekPart {
     Panel,
 }
 
+impl MainWindow {
+    fn render_dialogs(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        div()
+            .child(self.browse(window, cx))
+            .child(self.team_dialogs(window, cx))
+            .child(self.directory_dialogs(window, cx))
+            .child(self.link_join_dialog(window, cx))
+            .child(self.forward_dialog(window, cx))
+            .child(self.note_dialog(window, cx))
+            .child(self.self_note_dialog(window, cx))
+            .child(self.memo_dialog(window, cx))
+            .child(self.flag_dialog(window, cx))
+            .child(self.burn_dialog(window, cx))
+            .child(self.mark_all_dialog(window, cx))
+            .child(self.close_read_dialog(window, cx))
+            .child(self.reset_status_dialog(window, cx))
+            .child(self.crash_prompt.clone())
+            .child(self.move_thread_dialog(window, cx))
+            .into_any_element()
+    }
+}
+
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::decoded_images::frame_drawn(window, cx);
@@ -12313,21 +12341,11 @@ impl Render for MainWindow {
             .child(self.right_drawer(layout.panel))
             .child(self.sidebar_drawer(layout.sidebar))
             .child(self.settings_dialog(window, cx))
-            .child(self.browse(window, cx))
-            .child(self.team_dialogs(window, cx))
-            .child(self.directory_dialogs(window, cx))
-            .child(self.link_join_dialog(window, cx))
-            .child(self.forward_dialog(window, cx))
-            .child(self.note_dialog(window, cx))
-            .child(self.self_note_dialog(window, cx))
-            .child(self.memo_dialog(window, cx))
-            .child(self.flag_dialog(window, cx))
-            .child(self.burn_dialog(window, cx))
-            .child(self.mark_all_dialog(window, cx))
-            .child(self.close_read_dialog(window, cx))
-            .child(self.reset_status_dialog(window, cx))
-            .child(self.crash_prompt.clone())
-            .child(self.move_thread_dialog(window, cx))
+            .child(crate::dialog_layer::DialogLayer::cached(
+                &mut self.dialogs,
+                cx,
+                Self::render_dialogs,
+            ))
             .child(self.interactive_dialog.clone())
             .child(switcher_element)
             .child(palette_element)

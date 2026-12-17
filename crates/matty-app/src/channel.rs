@@ -3596,6 +3596,7 @@ pub struct ChannelView {
     spotlight: Option<(SharedString, SharedString)>,
     /// Redraws revealed burn-on-read posts' countdowns.
     burn_ticker: crate::burn::Ticker,
+    dialogs: Option<Entity<crate::dialog_layer::DialogLayer<Self>>>,
     /// The messages, drawn as a view of their own so that typing, which
     /// redraws the composer and this view, does not lay them out again.
     /// Made at the first render, when this view's entity exists.
@@ -3812,6 +3813,7 @@ pub struct ChannelView {
     split_controls: bool,
     /// Interactive messages' menus (#211).
     action_menus: crate::interactive::Menus,
+    menus_for: std::rc::Weak<ChannelModel>,
     /// The bookmarks bar under the header, and what Apps add here (#226).
     bookmarks: Entity<crate::bookmarks::BookmarksBar>,
     apps: crate::apps::ChannelApps,
@@ -4592,6 +4594,7 @@ impl ChannelView {
             people: PeopleAsk::default(),
             known_people: std::collections::HashMap::new(),
             tray: UploadTray::new("upload"),
+            dialogs: None,
             transcript: None,
             lightbox: cx.new(|_| LightboxState::new([])),
             _tray_preview: None,
@@ -4641,6 +4644,7 @@ impl ChannelView {
             profile_index: Rc::default(),
             split_controls: false,
             action_menus: Default::default(),
+            menus_for: Default::default(),
             bookmarks,
             apps: Default::default(),
             slash: Default::default(),
@@ -11708,7 +11712,7 @@ impl ChannelView {
     }
 
     fn post_row(
-        post: &Post,
+        (channel, post_index, continuation): (&Rc<ChannelModel>, usize, bool),
         profile: Option<&UserProfile>,
         editor: Option<&crate::post_row::EditBox>,
         highlight: MessageHighlight,
@@ -11734,6 +11738,7 @@ impl ChannelView {
         menus: &crate::interactive::Menus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let post = &channel.posts[post_index];
         let theme = UiTheme::read(cx).clone();
         let id = post.id.clone();
         let view = cx.entity().downgrade();
@@ -11750,7 +11755,7 @@ impl ChannelView {
             RowParts {
                 away,
                 highlight,
-                continuation: post.continues,
+                continuation,
                 avatar,
                 author,
                 editor,
@@ -11813,8 +11818,10 @@ impl ChannelView {
         // No toolbar while picking messages: a click picks (#1499).
         .when(!picking, |row| {
             row.actions_with({
-                let (view, post) = (view.clone(), post.clone());
-                move |_, cx| Self::hover_actions(&view, &post, cx)
+                // Keep the same snapshot as the row, without cloning a post
+                // (including files and reactions) for every layout pass.
+                let (view, channel) = (view.clone(), channel.clone());
+                move |_, cx| Self::hover_actions(&view, &channel.posts[post_index], cx)
             })
         })
         .px(scaled(&theme, metrics::GUTTER));
@@ -12416,23 +12423,14 @@ impl ChannelView {
                         let posts = channel.posts.get(*first..=*last).unwrap_or_default();
                         view.update(cx, |_, cx| Self::fold_row(posts, cx).into_any_element())
                     }
-                    Some(Row::Post(post)) => {
-                        let post = &channel.posts[*post];
+                    Some(Row::Post(post_index)) => {
+                        let post = &channel.posts[*post_index];
                         // The post after a fold heads its own group (#1724).
-                        let unfolded;
-                        let post = if post.continues
-                            && matches!(
+                        let continuation = post.continues
+                            && !matches!(
                                 index.checked_sub(1).and_then(|at| rows.get(at)),
                                 Some(Row::Fold { .. })
-                            ) {
-                            unfolded = Post {
-                                continues: false,
-                                ..post.clone()
-                            };
-                            &unfolded
-                        } else {
-                            post
-                        };
+                            );
                         // A webhook posts under its own name; its card
                         // names the person who made it.
                         let profile = if post.webhook.is_some() {
@@ -12470,7 +12468,7 @@ impl ChannelView {
                                 this.send_grace.slow_through(),
                             );
                             let row = Self::post_row(
-                                post,
+                                (&channel, *post_index, continuation),
                                 profile,
                                 editor.as_ref(),
                                 highlight,
@@ -13281,6 +13279,66 @@ fn empty_text(connected: bool) -> (SharedString, SharedString) {
     }
 }
 
+impl ChannelView {
+    fn render_dialogs(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        div()
+            .child(self.delete_dialog(window, cx))
+            .child(crate::source_view::source_dialog(
+                "channel.source",
+                &self.source,
+                self.source_body.as_ref(),
+                self.source_wide,
+                window,
+                cx,
+            ))
+            .child(self.edit_dialog(window, cx))
+            .child(self.banner_dialog(window, cx))
+            .child(self.notifications_dialog(window, cx))
+            .child(self.add_members_dialog(window, cx))
+            .child(self.leave_dialog(window, cx))
+            .child(self.channel_wide_dialog(window, cx))
+            .child(self.no_attachment_dialog(window, cx))
+            .child(self.duplicate_dialog(window, cx))
+            .child(self.private_link_dialog(window, cx))
+            .child(self.mistyped_dialog(window, cx))
+            .child(self.link_check.dialog(
+                "channel.link-check",
+                cx.entity().downgrade(),
+                |this| &mut this.link_check,
+                Self::open_post_link,
+                window,
+                cx,
+            ))
+            .child(self.secret_dialog(window, cx))
+            .child(self.guard_dialog(window, cx))
+            .child({
+                let handle = self.file_rename.read(cx).handle().clone();
+                let popup = dialog_popup("file-rename.popup", t!("file-rename-title"), cx)
+                    .child(self.file_rename.clone());
+                crate::ui::dialog::dialog("file-rename", &handle, popup, window, cx)
+            })
+            .child({
+                let handle = self.reply_editor.read(cx).handle().clone();
+                let popup = dialog_popup(
+                    "saved-replies.editor.popup",
+                    t!("saved-replies-edit-title"),
+                    cx,
+                )
+                .child(self.reply_editor.clone());
+                crate::ui::dialog::dialog("saved-replies.editor", &handle, popup, window, cx)
+            })
+            .child(self.persistent_dialog(window, cx))
+            .child(self.archive_dialog(window, cx))
+            .child(self.tick_dialog(window, cx))
+            .child(self.convert_dialog(window, cx))
+            .into_any_element()
+    }
+}
+
 impl Render for ChannelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.composer_cap = style::composer_cap(window, self.previewing);
@@ -13416,55 +13474,11 @@ impl Render for ChannelView {
                 &self.menu,
                 t!("chan-message-actions"),
             ))
-            .child(self.delete_dialog(window, cx))
-            .child(crate::source_view::source_dialog(
-                "channel.source",
-                &self.source,
-                self.source_body.as_ref(),
-                self.source_wide,
-                window,
+            .child(crate::dialog_layer::DialogLayer::cached(
+                &mut self.dialogs,
                 cx,
+                Self::render_dialogs,
             ))
-            .child(self.edit_dialog(window, cx))
-            .child(self.banner_dialog(window, cx))
-            .child(self.notifications_dialog(window, cx))
-            .child(self.add_members_dialog(window, cx))
-            .child(self.leave_dialog(window, cx))
-            .child(self.channel_wide_dialog(window, cx))
-            .child(self.no_attachment_dialog(window, cx))
-            .child(self.duplicate_dialog(window, cx))
-            .child(self.private_link_dialog(window, cx))
-            .child(self.mistyped_dialog(window, cx))
-            .child(self.link_check.dialog(
-                "channel.link-check",
-                cx.entity().downgrade(),
-                |this| &mut this.link_check,
-                Self::open_post_link,
-                window,
-                cx,
-            ))
-            .child(self.secret_dialog(window, cx))
-            .child(self.guard_dialog(window, cx))
-            .child({
-                let handle = self.file_rename.read(cx).handle().clone();
-                let popup = dialog_popup("file-rename.popup", t!("file-rename-title"), cx)
-                    .child(self.file_rename.clone());
-                crate::ui::dialog::dialog("file-rename", &handle, popup, window, cx)
-            })
-            .child({
-                let handle = self.reply_editor.read(cx).handle().clone();
-                let popup = dialog_popup(
-                    "saved-replies.editor.popup",
-                    t!("saved-replies-edit-title"),
-                    cx,
-                )
-                .child(self.reply_editor.clone());
-                crate::ui::dialog::dialog("saved-replies.editor", &handle, popup, window, cx)
-            })
-            .child(self.persistent_dialog(window, cx))
-            .child(self.archive_dialog(window, cx))
-            .child(self.tick_dialog(window, cx))
-            .child(self.convert_dialog(window, cx))
             .child(self.lightbox(window, cx))
             .child(self.schedule_dialog.clone())
             .child(self.jump_date.clone())
@@ -13618,10 +13632,16 @@ impl ChannelView {
         let Some(channel) = self.model.clone() else {
             return div().into_any_element();
         };
-        self.action_menus
-            .sync(&channel.posts, window, cx, |_, choice, cx| {
-                cx.emit(ChannelEvent::PostAction(choice))
-            });
+        // Scrolling redraws this view without changing the posts. Rc::make_mut
+        // detaches weak pointers even for an edit with no other strong owner.
+        // A weak key also avoids forcing a clone of the entire channel on edit.
+        if !std::ptr::eq(self.menus_for.as_ptr(), Rc::as_ptr(&channel)) {
+            self.action_menus
+                .sync(&channel.posts, window, cx, |_, choice, cx| {
+                    cx.emit(ChannelEvent::PostAction(choice))
+                });
+            self.menus_for = Rc::downgrade(&channel);
+        }
         // Back at the end, everything has been seen.
         if self.unseen > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unseen = 0;
