@@ -3140,6 +3140,15 @@ pub enum ChannelEvent {
     SaveFile(SharedString),
     /// The user asked for a file's public link, to copy.
     CopyPublicLink(SharedString),
+    /// Copy image for a file: its original, full resolution, which may
+    /// have to be fetched; `preview` is the picture on screen, for the
+    /// preview data, which has no server to fetch from.
+    CopyImage {
+        file: SharedString,
+        preview: Option<Arc<gpui_kit::Image>>,
+    },
+    /// Copy image for a picture already here whole, such as a linked one.
+    CopyLoadedImage(Arc<gpui_kit::Image>),
     /// The lightbox opened on these image files; sync fetches their full
     /// size and the window hands them back through `set_full_image`.
     ViewImages(Vec<SharedString>),
@@ -3962,6 +3971,23 @@ impl PostHost for ChannelView {
         cx.emit(ChannelEvent::CopyPublicLink(file));
     }
 
+    fn copy_post_image(&mut self, file: SharedString, cx: &mut Context<Self>) {
+        let preview = self
+            .model
+            .iter()
+            .flat_map(|model| model.posts.iter())
+            .find_map(|post| {
+                post.files
+                    .iter()
+                    .find(|shown| shown.id == file)
+                    .and_then(|shown| match &shown.preview {
+                        Some(crate::attachments::UploadSource::Image(image)) => Some(image.clone()),
+                        _ => None,
+                    })
+            });
+        cx.emit(ChannelEvent::CopyImage { file, preview });
+    }
+
     fn open_file_menu(
         &mut self,
         id: SharedString,
@@ -4593,7 +4619,7 @@ impl ChannelView {
             tray: UploadTray::new("upload"),
             dialogs: None,
             transcript: None,
-            lightbox: cx.new(|_| LightboxState::new([])),
+            lightbox: Self::new_lightbox(cx),
             _tray_preview: None,
             lightbox_handle: DialogHandle::new(false),
             lightbox_items: Vec::new(),
@@ -6575,6 +6601,80 @@ impl ChannelView {
         // Slash commands and the channel-wide question were settled before
         // the send waited.
         self.send_confirmed(text, window, cx);
+    }
+
+    /// The image viewer, with a right-click menu for the image it shows.
+    fn new_lightbox(cx: &mut Context<Self>) -> Entity<LightboxState> {
+        let view = cx.weak_entity();
+        cx.new(|cx| {
+            let mut lightbox = LightboxState::new([]);
+            lightbox.set_context_menu(
+                move |index, _, _, cx| {
+                    view.upgrade()
+                        .map(|this| this.read(cx).lightbox_menu(&view, index, cx))
+                        .unwrap_or_default()
+                },
+                cx,
+            );
+            lightbox
+        })
+    }
+
+    /// A right-click on the lightbox's image `index`: Copy image (a file's
+    /// original, fetched if need be; a linked image as loaded), then what
+    /// the file or link offers.
+    fn lightbox_menu(
+        &self,
+        view: &gpui_kit::WeakEntity<Self>,
+        index: usize,
+        cx: &App,
+    ) -> Vec<crate::ui::menu::MenuItem> {
+        let post = self
+            .lightbox_post
+            .as_ref()
+            .and_then(|id| self.shown_post(id));
+        let menu = match self.lightbox_items.get(index) {
+            Some(LightboxItem::File(file)) => {
+                let action = |run: fn(&mut Self, SharedString, &mut Context<Self>)| {
+                    let (view, file) = (view.clone(), file.clone());
+                    Rc::new(move |cx: &mut App| {
+                        view.update(cx, |this, cx| run(this, file.clone(), cx)).ok();
+                    }) as crate::post_row::MenuAction
+                };
+                crate::post_row::LightboxMenu {
+                    copy: Some(action(Self::copy_post_image)),
+                    download: Some(action(Self::open_post_file)),
+                    public_link: crate::priority::Features::read(cx)
+                        .public_links
+                        .then(|| action(Self::copy_post_file_link)),
+                    address: None,
+                }
+            }
+            Some(LightboxItem::Link(url)) => crate::post_row::LightboxMenu {
+                copy: post
+                    .and_then(|post| {
+                        post.embeds.iter().find_map(|embed| match embed {
+                            crate::embeds::Embed::Image(image) if image.url == *url => {
+                                image.loaded.clone()
+                            }
+                            _ => None,
+                        })
+                    })
+                    .map(|image| {
+                        let view = view.clone();
+                        Rc::new(move |cx: &mut App| {
+                            let image = image.clone();
+                            view.update(cx, |_, cx| cx.emit(ChannelEvent::CopyLoadedImage(image)))
+                                .ok();
+                        }) as crate::post_row::MenuAction
+                    }),
+                download: None,
+                public_link: None,
+                address: Some(url.clone()),
+            },
+            Some(LightboxItem::Upload(_)) | None => return Vec::new(),
+        };
+        menu.items("post")
     }
 
     /// Opens the lightbox over the images of `post`, at image `index`:
