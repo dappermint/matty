@@ -11,7 +11,7 @@ silently**: a pin change is its own pull request that updates this table.
 | gpuicn | `=0.15.5` (tag `v0.15.5`), crate mode, `syntect` on native | crates.io `gpuicn` | 2026-12-19, release automation |
 | GPUI Kit | `gpui-kit =1.0.0` (`9c586e3`), features `gpui-pre` (Kit's name for "use GPUI"; it pulls the official crates), `x11` and `component` | gpuicn `release-pins.toml` `[gpui_kit]` | 2026-12-16, Claude for Arya |
 | GPUI runtime | `gpui_platform =0.3.0` (official GPUI, zed-industries/gpui tag `v0.3.0`, `531fd5d`) | gpuicn `release-pins.toml` `[gpui]` | 2026-12-16, Claude for Arya |
-| GPUI patches | Upstream v0.3.0 with Matty’s nine local patches | [Pinned commit, order and expected tree](../patches/gpui/series.json) | 2026-12-19, Claude for Arya |
+| GPUI patches | Upstream v0.3.0 with Matty’s eleven local patches | [Pinned commit, order and expected tree](../patches/gpui/series.json) | 2026-12-19, Claude for Arya |
 | gpui-icons | `=0.11.0` (Lucide 1.89.0) | gpuicn `release-pins.toml` `[gpui_icons]` | 2026-12-16, Claude for Arya |
 | IBM Plex Sans and Mono fonts | Google Fonts static instances (Plex Sans v23, Plex Mono v20; Mono Medium given the typographic family name "IBM Plex Mono" so it joins its family), `crates/matty-app/assets/fonts` | Google Fonts API, OFL | 2026-11-07, Claude for Arya |
 | Web toolchain | `nightly-2026-11-28` with `rust-src` (atomics, `-Z build-std`), wasm-bindgen CLI = Cargo.lock's `wasm-bindgen`, binaryen 132 | gpuicn `release-pins.toml` `[wasm]`; `scripts/web` | 2026-12-09, Claude for Arya |
@@ -56,7 +56,14 @@ modality changes, and `InteractiveText` listens for mouse moves only when
 it has a hover listener or clickable ranges. The ninth keeps shaped lines
 for up to 4096 lines across frames, schedules an animated image's next
 frame on a timer instead of redrawing every frame, and shapes ASCII runs
-the primary font covers as one span. Cargo points all 19 GPUI packages at the
+the primary font covers as one span. The tenth makes view caching hold
+for views nested inside a reused one, forgets a view's focus and modality
+dependencies when it renders again, and keeps an element's hover state
+right on its first paint. The eleventh keeps unrequested layout nodes for
+up to 64 frames (8,192 nodes), builds the tab-stop map only when asked,
+records each element state once per frame, caches an element's
+interactivity style across layout, prepaint and paint, and dispatches
+mouse moves only to the listeners that want them. Cargo points all 19 GPUI packages at the
 same workspace because sibling crates use path dependencies. Mixing sources
 would give the same GPUI types separate identities. gpuicn builds against
 upstream GPUI independently.
