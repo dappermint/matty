@@ -626,7 +626,7 @@ impl MainWindow {
         } else {
             self.right_pane.update(cx, |right, cx| {
                 right.set_content(
-                    thread.map(|thread| RightPaneContent::Thread(Box::new(thread))),
+                    thread.map(|thread| RightPaneContent::Thread(std::rc::Rc::new(thread))),
                     cx,
                 );
             });

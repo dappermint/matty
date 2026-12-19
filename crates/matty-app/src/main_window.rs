@@ -585,6 +585,8 @@ pub struct MainWindow {
     sso: Option<sso::PendingSso>,
     /// Split view's second pane and which pane has focus (#222).
     split: split::Split,
+    /// Guards the sidebar observer so hover/scroll notifies skip TalkedAt and next_unread.
+    last_sidebar_version: u64,
     /// The link sync is finding, with the permalink's post (#85, #103).
     link_asked: Option<(matty_sync::LinkQuery, Option<SharedString>)>,
     /// The team whose public channels `~` asked for (Browse's list).
@@ -2579,6 +2581,7 @@ impl MainWindow {
             sso: None,
             sidebar_shown: false,
             split: split::Split::new(window, cx),
+            last_sidebar_version: u64::MAX,
             interactive_dialog: cx.new(|_| crate::interactive_dialog::InteractiveDialogView::new()),
         };
         this.notifier
@@ -2600,6 +2603,11 @@ impl MainWindow {
         )
         .detach();
         cx.observe(&this.sidebar, |this, _, cx| {
+            let version = this.sidebar.read(cx).model_version();
+            if version == this.last_sidebar_version {
+                return;
+            }
+            this.last_sidebar_version = version;
             this.update_badge(cx);
             // The profile card says when a direct message last moved
             // (#1860).
@@ -3145,9 +3153,19 @@ impl MainWindow {
             )
         });
         self._live_task = Some(cx.spawn_in(window, async move |this, cx| {
-            while let Ok(change) = changes.recv().await {
-                let applied =
-                    this.update_in(cx, |this, window, cx| this.apply(&change, window, cx));
+            while let Ok(first) = changes.recv().await {
+                let mut batch = Vec::with_capacity(1);
+                batch.push(first);
+                while batch.len() < 64
+                    && let Ok(next) = changes.try_recv()
+                {
+                    batch.push(next);
+                }
+                let applied = this.update_in(cx, |this, window, cx| {
+                    for change in &batch {
+                        this.apply(change, window, cx);
+                    }
+                });
                 if applied.is_err() {
                     break;
                 }
@@ -5704,6 +5722,9 @@ impl MainWindow {
             self.link_resolved(query, answer, window, cx);
         }
         if update.avatars {
+            // Pictures show in views MainWindow doesn't own (the Threads
+            // detail pane, open dialogs, pop-outs), and arrive rarely, so
+            // every window redraws.
             cx.refresh_windows();
         }
         if let Some(held) = update.deleting
@@ -7257,7 +7278,7 @@ impl MainWindow {
             let kept = live.open_thread(&post_id);
             self.right_pane.update(cx, |pane, cx| {
                 pane.set_content(
-                    kept.map(|thread| RightPaneContent::Thread(Box::new(thread))),
+                    kept.map(|thread| RightPaneContent::Thread(std::rc::Rc::new(thread))),
                     cx,
                 )
             });
@@ -7272,7 +7293,7 @@ impl MainWindow {
             .and_then(|model| crate::preview::thread_in(model, &post_id));
         self.right_pane.update(cx, |pane, cx| {
             pane.set_content(
-                thread.map(|thread| RightPaneContent::Thread(Box::new(thread))),
+                thread.map(|thread| RightPaneContent::Thread(std::rc::Rc::new(thread))),
                 cx,
             );
             if crate::preview::enabled() {
@@ -12282,6 +12303,35 @@ enum PeekPart {
 }
 
 impl MainWindow {
+    fn any_dialog_open(&self, cx: &gpui_kit::App) -> bool {
+        self.browse.read(cx).handle().is_open()
+            || self.join_team_view.read(cx).handle().is_open()
+            || self.user_groups.read(cx).handle().is_open()
+            || self.group_editor.read(cx).handle().is_open()
+            || self.integrations.read(cx).handle().is_open()
+            || self.team_members.read(cx).handle().is_open()
+            || self.about.read(cx).handle().is_open()
+            || self.welcome.read(cx).handle().is_open()
+            || self.messaging_help.read(cx).handle().is_open()
+            || self.file_preview.read(cx).handle().is_open()
+            || self.team_settings.read(cx).handle().is_open()
+            || self.team_invite_view.read(cx).handle().is_open()
+            || self.leave_team_dialog.is_open()
+            || self.new_message.read(cx).handle().is_open()
+            || self.create_channel.read(cx).handle().is_open()
+            || self.link_join.is_open()
+            || self.forward.read(cx).handle().is_open()
+            || self.note_editor.read(cx).handle().is_open()
+            || self.self_note.read(cx).handle().is_open()
+            || self.memo.read(cx).handle().is_open()
+            || self.flag.read(cx).handle().is_open()
+            || self.burn_dialog.is_open()
+            || self.mark_all_dialog.is_open()
+            || self.close_read_dialog.is_open()
+            || self.reset_dialog.is_open()
+            || self.move_thread_dialog.is_open()
+    }
+
     fn render_dialogs(
         &mut self,
         window: &mut Window,
@@ -12679,11 +12729,16 @@ impl Render for MainWindow {
             .child(self.right_drawer(layout.panel))
             .child(self.sidebar_drawer(layout.sidebar))
             .child(self.settings_dialog(window, cx))
-            .child(crate::dialog_layer::DialogLayer::cached(
-                &mut self.dialogs,
-                cx,
-                Self::render_dialogs,
-            ))
+            .child({
+                let was_open = self.any_dialog_open(cx);
+                crate::dialog_layer::DialogLayer::cached(
+                    &mut self.dialogs,
+                    cx,
+                    was_open,
+                    Self::any_dialog_open,
+                    Self::render_dialogs,
+                )
+            })
             .child(self.interactive_dialog.clone())
             .child(switcher_element)
             .child(palette_element)

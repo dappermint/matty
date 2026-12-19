@@ -524,7 +524,7 @@ fn first_content(target: &Target, preview: bool, live: Option<&Live>) -> Option<
     match target {
         Target::Thread { root, channel } => crate::preview::thread(channel, root)
             .filter(|_| preview)
-            .map(|thread| RightPaneContent::Thread(Box::new(thread))),
+            .map(|thread| RightPaneContent::Thread(std::rc::Rc::new(thread))),
         Target::Listing(PoppedListing::Saved) => {
             Some(RightPaneContent::Saved(listed(crate::preview::saved)))
         }
@@ -2428,8 +2428,8 @@ impl Render for PopOutView {
         if self.host == Host::Split {
             // The main window's selection root and toasts are around it.
             let content = match &self.content {
-                Content::Channel(view) => view.clone().into_any_element(),
-                Content::Thread(pane) => pane.clone().into_any_element(),
+                Content::Channel(view) => crate::main_window::channel_pane(view),
+                Content::Thread(pane) => crate::main_window::cached_pane(pane),
             };
             return div()
                 .key_context(actions::SPLIT_PANE)
@@ -2448,8 +2448,8 @@ impl Render for PopOutView {
         let title = self.title(cx);
         let view = cx.weak_entity();
         let content = match &self.content {
-            Content::Channel(view) => view.clone().into_any_element(),
-            Content::Thread(pane) => pane.clone().into_any_element(),
+            Content::Channel(view) => crate::main_window::channel_pane(view),
+            Content::Thread(pane) => crate::main_window::cached_pane(pane),
         };
         let root = div()
             .key_context(actions::POP_OUT)
