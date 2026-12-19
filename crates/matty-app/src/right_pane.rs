@@ -11474,16 +11474,27 @@ impl Render for RightPaneView {
             .bg(theme.colors.background);
         self.watch_sends(cx);
         if let Some(RightPaneContent::Thread(thread)) = &self.content {
-            let posts: Vec<Post> = std::iter::once(&thread.root)
+            let has_embeds = std::iter::once(&thread.root)
                 .chain(&thread.replies)
-                .filter(|post| !post.embeds.is_empty())
-                .cloned()
-                .collect();
-            self.action_menus
-                .borrow_mut()
-                .sync(&posts, window, cx, |this, choice, cx| {
-                    this.run_action(choice, cx)
-                });
+                .any(|post| !post.embeds.is_empty());
+            if has_embeds {
+                let posts: Vec<Post> = std::iter::once(&thread.root)
+                    .chain(&thread.replies)
+                    .filter(|post| !post.embeds.is_empty())
+                    .cloned()
+                    .collect();
+                self.action_menus
+                    .borrow_mut()
+                    .sync(&posts, window, cx, |this, choice, cx| {
+                        this.run_action(choice, cx)
+                    });
+            } else {
+                self.action_menus
+                    .borrow_mut()
+                    .sync(&[], window, cx, |this, choice, cx| {
+                        this.run_action(choice, cx)
+                    });
+            }
         }
         match self.content.clone() {
             Some(RightPaneContent::Thread(thread))

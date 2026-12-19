@@ -3360,10 +3360,12 @@ impl Live {
             join_leave: self.join_leave,
             guest_tags: self.guest_tags,
         };
+        let roots_by_id: HashMap<&str, &matty_api::models::Post> =
+            roots.iter().map(|root| (root.id.as_str(), root)).collect();
         let rows = threads
             .iter()
             .filter_map(|thread| {
-                let root = roots.iter().find(|root| root.id == thread.id)?;
+                let root = *roots_by_id.get(thread.id.as_str())?;
                 let channel = self.channel_name(&root.channel_id).unwrap_or_default();
                 let mut row =
                     crate::transcript::thread_row(thread, root, channel, &self.users, &viewer);
@@ -4365,7 +4367,8 @@ impl Live {
                 // "Not opened lately" (#1514).
                 let viewed: std::collections::HashMap<&str, (i64, bool)> = self
                     .sections
-                    .values()
+                    .get(team_id)
+                    .into_iter()
                     .flat_map(|sections| sections.iter())
                     .flat_map(|section| &section.channels)
                     .map(|channel| (channel.id.as_str(), (channel.last_viewed_at, channel.muted)))
@@ -4391,7 +4394,7 @@ impl Live {
                             .get(&channel.id)
                             .and_then(|count| usize::try_from(*count).ok())
                             .unwrap_or(0),
-                        joined: channel.delete_at == 0 && self.row(&channel.id).is_some(),
+                        joined: channel.delete_at == 0 && viewed.contains_key(channel.id.as_str()),
                         handle: channel.name.clone().into(),
                         archived: channel.delete_at != 0,
                         private: channel.kind == "P",
@@ -5483,8 +5486,14 @@ impl Live {
                         update.typing = Some(self.typing_names());
                     }
                     self.posts = Some(posts.clone());
-                    update.channel = self.channel_update();
-                    update.profiles = self.shown.is_some().then(|| self.profiles());
+                    let had_shown = self.shown.is_some();
+                    let channel_update = self.channel_update();
+                    update.profiles = match &channel_update {
+                        Some(ChannelUpdate::Replace(model)) => Some(model.profiles.clone()),
+                        _ if had_shown && self.members.is_none() => Some(self.profiles()),
+                        _ => None,
+                    };
+                    update.channel = channel_update;
                 }
             }
             ChangeSet::Arrived(arrived) => {
@@ -6027,7 +6036,7 @@ impl Live {
         let mut categories = self.server_categories(sections, open);
         if self.unread_section {
             let kept = self.kept_unread.as_deref().filter(|id| open == Some(*id));
-            if let Some(unreads) = unreads_section(&mut categories, sections, kept) {
+            if let Some(unreads) = unreads_section(&mut categories, kept) {
                 categories.insert(0, unreads);
             }
         }
@@ -6134,18 +6143,7 @@ impl Live {
 /// Takes the unread rows, and `kept`, out of `categories` into an Unreads
 /// category, most recently active first (#966); `None` when there are none.
 /// A favorite keeps its star there.
-fn unreads_section(
-    categories: &mut [Category],
-    sections: &[SidebarSection],
-    kept: Option<&str>,
-) -> Option<Category> {
-    let active_at = |id: &str| {
-        sections
-            .iter()
-            .flat_map(|section| section.channels.iter())
-            .find(|channel| channel.id == id)
-            .map_or(0, |channel| channel.active_at)
-    };
+fn unreads_section(categories: &mut [Category], kept: Option<&str>) -> Option<Category> {
     let mut rows = Vec::new();
     for category in categories.iter_mut() {
         let favorites = category.kind == crate::sidebar::CategoryKind::Favorites;
@@ -6161,7 +6159,7 @@ fn unreads_section(
     if rows.is_empty() {
         return None;
     }
-    rows.sort_by_key(|row| std::cmp::Reverse(active_at(&row.id)));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.active_at));
     let mut unreads = Category::new(UNREADS_ID, crate::t!("sidebar-unreads"), rows);
     unreads.kind = crate::sidebar::CategoryKind::Unreads;
     Some(unreads)
