@@ -1533,16 +1533,19 @@ impl SidebarView {
                 SidebarEvent::AddMembers(row.id.clone()),
             ));
         }
-        items.push(emit(
-            "sidebar.row.split",
-            t!("sidebar-open-split"),
-            SidebarEvent::OpenInSplit(row.id.clone()),
-        ));
-        items.push(emit(
-            "sidebar.row.pop-out",
-            t!("sidebar-open-window"),
-            SidebarEvent::PopOut(row.id.clone()),
-        ));
+        // A phone has one window and no room to split it.
+        if !gpui_kit::is_mobile() {
+            items.push(emit(
+                "sidebar.row.split",
+                t!("sidebar-open-split"),
+                SidebarEvent::OpenInSplit(row.id.clone()),
+            ));
+            items.push(emit(
+                "sidebar.row.pop-out",
+                t!("sidebar-open-window"),
+                SidebarEvent::PopOut(row.id.clone()),
+            ));
+        }
         if direct {
             items.push(MenuItem::separator());
             items.push(emit(
@@ -2375,7 +2378,7 @@ impl SidebarView {
                     .text_left()
                     .child(t!("sidebar-jump")),
             )
-            .when(show_shortcut, |button| {
+            .when(show_shortcut && !gpui_kit::is_mobile(), |button| {
                 button.child(
                     crate::ui::kbd::Kbd::new(match platform {
                         crate::actions::Platform::MacOs => "⌘K",     // i18n-ignore

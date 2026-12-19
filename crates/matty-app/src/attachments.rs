@@ -98,21 +98,35 @@ impl UploadSource {
     }
 }
 
+/// The pickers that hand files over themselves: the browser's, and the
+/// system's on iOS, where GPUI has none.
+#[cfg(any(target_family = "wasm", target_os = "ios"))]
+fn pick_sources(multiple: bool) -> async_channel::Receiver<Vec<UploadSource>> {
+    #[cfg(target_family = "wasm")]
+    let picked = crate::web_files::pick(multiple);
+    #[cfg(target_os = "ios")]
+    let picked = crate::ios_files::pick(multiple);
+    picked
+}
+
 /// Asks the user for files: the system's file dialog on the desktop, the
 /// browser's file chooser on the web, where a file comes as its bytes
 /// (#1116). Resolves to nothing when the user cancels.
-#[cfg_attr(target_family = "wasm", allow(unused_variables))]
+#[cfg_attr(
+    any(target_family = "wasm", target_os = "ios"),
+    allow(unused_variables)
+)]
 pub fn choose_files(
     multiple: bool,
     prompt: Option<SharedString>,
     cx: &mut gpui_kit::App,
 ) -> impl std::future::Future<Output = Vec<UploadSource>> + 'static {
-    #[cfg(target_family = "wasm")]
+    #[cfg(any(target_family = "wasm", target_os = "ios"))]
     {
-        let picked = crate::web_files::pick(multiple);
+        let picked = pick_sources(multiple);
         async move { picked.recv().await.unwrap_or_default() }
     }
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(any(target_family = "wasm", target_os = "ios")))]
     {
         let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
             files: true,
@@ -368,9 +382,9 @@ pub fn pick_files<V: 'static>(
     cx: &mut gpui_kit::Context<V>,
     then: fn(&mut V, Vec<UploadSource>, &mut gpui_kit::Context<V>),
 ) {
-    #[cfg(target_family = "wasm")]
+    #[cfg(any(target_family = "wasm", target_os = "ios"))]
     {
-        let picked = crate::web_files::pick(true);
+        let picked = pick_sources(true);
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(files) = picked.recv().await {
                 this.update(cx, |this, cx| then(this, files, cx)).ok();
@@ -378,7 +392,7 @@ pub fn pick_files<V: 'static>(
         })
         .detach();
     }
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(any(target_family = "wasm", target_os = "ios")))]
     {
         let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
             files: true,
@@ -1095,22 +1109,35 @@ pub fn post_files_with_menu(
     let mut images = Vec::new();
     let mut cards = Vec::new();
     let mut loaded = 0;
+    // A phone's message column is narrower than gpuicn's 360px default box;
+    // the strip would otherwise run off the screen's edge.
+    let phone_box = {
+        let theme = UiTheme::read(cx);
+        (theme.space(64.), theme.space(60.))
+    };
+    let sized = |attachment: Attachment| {
+        if gpui_kit::is_mobile() {
+            attachment.max_size(phone_box.0, phone_box.1)
+        } else {
+            attachment
+        }
+    };
     for file in files {
         let id = ElementId::Name(format!("{prefix}.file.{}", file.id).into());
         match file.shown_as() {
             // Not in the lightbox until its thumbnail arrives, so it takes
             // no lightbox index and opens nothing.
-            Shown::Loading => images.push(
+            Shown::Loading => images.push(sized(
                 Attachment::new(id, file.name.clone())
                     .image(loading_image())
                     .dimensions(file.width, file.height),
-            ),
+            )),
             Shown::Image(image) => {
                 let index = loaded;
                 loaded += 1;
                 let open = on_image.clone();
                 images.push(with_menu(
-                    Attachment::new(id, file.name.clone())
+                    sized(Attachment::new(id, file.name.clone()))
                         .image(image)
                         .dimensions(file.width, file.height)
                         .on_click(move |_, window, cx| {

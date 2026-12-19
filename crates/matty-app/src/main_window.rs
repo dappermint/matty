@@ -48,7 +48,7 @@ use crate::ui::{
     select::SelectState,
     theme::{UiTheme, transition_value},
     title_bar::{TitleBar, traffic_light_inset},
-    toast::{Notice, ToastState},
+    toast::{Notice, ToastPlacement, ToastState},
 };
 use layout::Layout;
 
@@ -171,8 +171,13 @@ fn banner_text(state: &ConnectionState, queued: usize) -> Option<(SharedString, 
             "You're offline. Matty shows what it has and sends when you're back.".into(),
             true,
         ),
-        ConnectionState::Demo => (
+        ConnectionState::Demo if cfg!(target_family = "wasm") => (
             "This is a demo workspace with sample data. Nothing you do here leaves your browser."
+                .into(),
+            false,
+        ),
+        ConnectionState::Demo => (
+            "This is a demo workspace with sample data. Nothing you do here leaves this device."
                 .into(),
             false,
         ),
@@ -1150,7 +1155,17 @@ impl MainWindow {
                 })
             }))
         });
-        let toasts = cx.new(ToastState::new);
+        let toasts = cx.new(|cx| {
+            let mut toasts = ToastState::new(cx);
+            // On a phone the bottom is the composer and the keyboard, so
+            // toasts drop from the top, under the status bar.
+            if gpui_kit::is_mobile() {
+                let space = UiTheme::read(cx).space(2.);
+                toasts.set_placement(ToastPlacement::TopCenter, cx);
+                toasts.set_inset(space * 2., window.insets().effective().top + space, cx);
+            }
+            toasts
+        });
         let updater = crate::updater::UpdatePrompt::start(toasts.clone(), window, cx);
         let updates_itself = !matches!(
             updater.read(cx).status(),
@@ -2494,7 +2509,9 @@ impl MainWindow {
             right_drawer: DrawerHandle::new(false),
             right_drawer_shown: false,
             sidebar_drawer: DrawerHandle::new(false),
-            sidebar_drawer_open: false,
+            // A phone opens on the sidebar, its home screen.
+            sidebar_drawer_open: crate::preview::sidebar_open()
+                || (gpui_kit::is_mobile() && !crate::preview::enabled()),
             sidebar_peek: false,
             peek_hover: PeekHover::default(),
             peek_hide: None,
@@ -2645,7 +2662,8 @@ impl MainWindow {
             .settings
             .update(cx, |settings, cx| settings.launch_server(cx));
         if !crate::preview::enabled()
-            && saved.is_none()
+            // A native --demo run explicitly requests the sample workspace.
+            && (saved.is_none() || !cfg!(target_family = "wasm"))
             && let Some(snapshot) = crate::demo_snapshot()
         {
             this.start_demo(snapshot, window, cx);
@@ -5797,7 +5815,8 @@ impl MainWindow {
     /// unless they picked one by hand, as the official clients do (#1016):
     /// others see the user's local time from it.
     fn send_device_zone(&mut self) {
-        if self.zone_checked {
+        // The demo has no server to tell, and the refusal would toast.
+        if self.zone_checked || crate::demo() {
             return;
         }
         let Some(live) = &self.live else {
@@ -12687,6 +12706,33 @@ impl Render for MainWindow {
             .font_family(theme.fonts.body.clone())
             .type_style(style::UI, &theme)
             .color_emoji()
+            // On a phone the content stays clear of the status bar, the
+            // notch, the home indicator and the keyboard.
+            .when(gpui_kit::is_mobile(), |root| {
+                let insets = window.insets().effective();
+                root.pt(insets.top)
+                    .pr(insets.right)
+                    .pb(insets.bottom)
+                    .pl(insets.left)
+                    .child(crate::touch::long_press_as_right_click())
+                    // The back swipe from the screen's edge closes the page
+                    // on top: the right pane, then the channel back to the
+                    // sidebar.
+                    .child(crate::touch::back_swipe(
+                        cx.entity().downgrade(),
+                        |this, cx| {
+                            if this.login.is_some() {
+                                return;
+                            }
+                            if this.right_pane_open {
+                                this.right_pane_open = false;
+                            } else {
+                                this.sidebar_drawer_open = true;
+                            }
+                            cx.notify();
+                        },
+                    ))
+            })
             .child(crate::idle::pointer_input({
                 let this = cx.entity().downgrade();
                 let presence = self.presence.clone();
@@ -12694,8 +12740,8 @@ impl Render for MainWindow {
             }))
             // Signed in, the sidebar and the pane headers are the window's
             // top edge (spec §1); the sign-in card keeps a bar for the
-            // window controls.
-            .children(self.login.is_some().then(|| self.title_bar()))
+            // window controls, which a phone has none of.
+            .children((self.login.is_some() && !gpui_kit::is_mobile()).then(|| self.title_bar()))
             .children(announcement)
             .children(sharing)
             .children(banner)
