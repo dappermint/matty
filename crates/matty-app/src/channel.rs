@@ -56,7 +56,7 @@ use crate::ui::{
     menu::{Menu, MenuItem, MenuState},
     message::{
         Message, MessageDensity, MessageHighlight, Reaction, day_divider, message_emoji_action,
-        new_messages_divider,
+        new_messages_day_divider, new_messages_divider,
     },
     message_list::{MessageList, MessageListState},
     popover::{hover_popover, popover, popover_popup},
@@ -2095,6 +2095,32 @@ fn day_above(rows: &[Row], top: usize, into_top: bool) -> Option<SharedString> {
     (index < top || into_top).then_some(label)
 }
 
+/// Whether the post at `index` keeps its hover bar inside its row: the
+/// row above is a day or New messages divider, or a post that ends with a
+/// code block, whose label or edge a bar over it would hide (#2148).
+fn bar_inset(channel: &ChannelModel, index: usize) -> bool {
+    let Some(post) = channel.posts.get(index) else {
+        return false;
+    };
+    let Some(before) = index.checked_sub(1).and_then(|at| channel.posts.get(at)) else {
+        return true;
+    };
+    before.day != post.day
+        || channel.first_unread == Some(index)
+        || before.files.is_empty() && before.embeds.is_empty() && ends_with_code_block(&before.body)
+}
+
+/// Whether Markdown `body` ends with a fenced code block.
+fn ends_with_code_block(body: &str) -> bool {
+    let last = body
+        .trim_end()
+        .lines()
+        .next_back()
+        .unwrap_or_default()
+        .trim();
+    last.len() >= 3 && (last.chars().all(|c| c == '`') || last.chars().all(|c| c == '~'))
+}
+
 /// A row in the transcript: posts interleaved with dividers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Row {
@@ -3585,6 +3611,9 @@ pub struct ChannelView {
     /// The text selected when a post's menu opened, for its Quote: the
     /// click on the menu item clears the window's selection first.
     menu_selection: String,
+    /// The post whose right-click menu was opened last; its hover bar
+    /// hides while that menu is open, as the menu holds the same actions.
+    context_post: Option<SharedString>,
     /// Shared with each frame's transcript rows, which read posts from it
     /// instead of copying the whole channel every frame; changes go through
     /// [`Rc::make_mut`].
@@ -3940,6 +3969,10 @@ impl PostHost for ChannelView {
         self.model
             .as_ref()
             .is_none_or(|model| !model.rights.no_reactions)
+    }
+
+    fn context_menu_on(&self, post: &str, cx: &App) -> bool {
+        self.context_post.as_deref() == Some(post) && self.menu.read(cx).is_open()
     }
 
     fn post_menu_open(&self, cx: &App) -> bool {
@@ -4581,6 +4614,7 @@ impl ChannelView {
             relative_tick: None,
             guard_outside: false,
             menu_selection: String::new(),
+            context_post: None,
             burn_ticker: Default::default(),
             model: None,
             rows: Rc::new(rows),
@@ -8932,6 +8966,7 @@ impl ChannelView {
             return;
         };
         self.menu_selection = gpui_kit::base::TextSelection::selected_text(window, cx);
+        self.context_post = matches!(menu, PostMenu::Context).then(|| post.id.clone());
         let delete_others = self.post_rights_for(&post);
         let mut items = match menu {
             PostMenu::More => Self::more_items_for(&post, self.away, delete_others, cx),
@@ -11995,6 +12030,9 @@ impl ChannelView {
             cx,
         )
         .density(density)
+        // Under a divider or a code block, the bar stays in the row: over
+        // the row above it would hide the label or the block's edge (#2148).
+        .actions_inset(bar_inset(channel, post_index))
         // The person picked with "Highlight their messages" (#1871), under
         // any other highlight and apart from the own-message tint.
         .when(spotlight && highlight == MessageHighlight::None, |row| {
@@ -12613,6 +12651,11 @@ impl ChannelView {
                         this.request_newer(cx);
                         this.newer_row(cx).into_any_element()
                     }),
+                    // A day whose first message is the first unread draws
+                    // one line with the New messages rule, below (#2150).
+                    Some(Row::Day(_)) if rows.get(index + 1) == Some(&Row::NewMessages) => {
+                        div().into_any_element()
+                    }
                     // A click on a day opens Jump to date, as in Slack.
                     Some(Row::Day(label)) => div()
                         .id(gpui_kit::ElementId::Name(
@@ -12635,8 +12678,29 @@ impl ChannelView {
                         .into_any_element(),
                     Some(Row::NewMessages) => {
                         let label = new_messages
-                            .get_or_init(|| new_messages_label(&channel, at_end, !compact, cx));
-                        new_messages_divider("new-messages", label.clone(), cx).into_any_element()
+                            .get_or_init(|| new_messages_label(&channel, at_end, !compact, cx))
+                            .clone();
+                        match index.checked_sub(1).and_then(|at| rows.get(at)) {
+                            Some(Row::Day(day)) => div()
+                                .id("new-messages.day.jump")
+                                .role(gpui_kit::Role::Button)
+                                .aria_label(t!("chan-day-jump", day = day.to_string()))
+                                .cursor_pointer()
+                                .on_click({
+                                    let view = view.clone();
+                                    move |_, window, cx| {
+                                        view.update(cx, |this, cx| this.open_jump_date(window, cx));
+                                    }
+                                })
+                                .child(new_messages_day_divider(
+                                    "new-messages",
+                                    day.clone(),
+                                    label,
+                                    cx,
+                                ))
+                                .into_any_element(),
+                            _ => new_messages_divider("new-messages", label, cx).into_any_element(),
+                        }
                     }
                     Some(Row::System(post)) => {
                         let post = &channel.posts[*post];
@@ -17893,10 +17957,19 @@ mod tests {
         press("More actions", (0., 0.), MouseButton::Left, cx);
         assert!(open(cx));
         cx.simulate_keystrokes("escape");
-        // On the post's text, left of its hover bar.
-        press("More actions", (-240., 0.), MouseButton::Right, cx);
+        // On the post's text, left of its hover bar, which hides while the
+        // right-click menu is open (#2148).
+        let text = label_center("More actions", cx) - gpui_kit::point(px(240.), px(0.));
+        press_at(text, MouseButton::Right, cx);
         assert!(open(cx));
-        press("More actions", (-240., 0.), MouseButton::Right, cx);
+        assert!(
+            cx.update(|window, _| {
+                use gpui_kit::test::TestQueryExt as _;
+                window.try_find_by_label("More actions").is_none()
+            }),
+            "the menu holds the bar's actions"
+        );
+        press_at(text, MouseButton::Right, cx);
         assert!(!open(cx), "the second right-click closes it");
     }
 
@@ -17990,7 +18063,8 @@ mod tests {
         assert!(!bar_after_leaving(cx), "closed by picking an item");
 
         hover_post(cx);
-        press("More actions", (-240., 0.), MouseButton::Right, cx);
+        let text = label_center("More actions", cx) - gpui_kit::point(px(240.), px(0.));
+        press_at(text, MouseButton::Right, cx);
         cx.simulate_keystrokes("escape");
         assert!(
             !bar_after_leaving(cx),
@@ -17998,8 +18072,9 @@ mod tests {
         );
 
         hover_post(cx);
-        press("More actions", (-240., 0.), MouseButton::Right, cx);
-        press("More actions", (-240., 0.), MouseButton::Right, cx);
+        let text = label_center("More actions", cx) - gpui_kit::point(px(240.), px(0.));
+        press_at(text, MouseButton::Right, cx);
+        press_at(text, MouseButton::Right, cx);
         assert!(
             !bar_after_leaving(cx),
             "a right-click menu closed by another"
@@ -18165,6 +18240,30 @@ mod tests {
 
     /// Presses and lets go of `button` at `offset` from the middle of the
     /// button labelled `label`.
+    /// The middle of the element named `label`, as drawn now.
+    fn label_center(
+        label: &str,
+        cx: &mut gpui_kit::VisualTestContext,
+    ) -> gpui_kit::Point<gpui_kit::Pixels> {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, _| window.find_by_label(label).bounds().center())
+    }
+
+    /// Presses and releases `button` at `at`.
+    fn press_at(
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        button: gpui_kit::MouseButton,
+        cx: &mut gpui_kit::VisualTestContext,
+    ) {
+        cx.simulate_mouse_move(at, None, gpui_kit::Modifiers::none());
+        cx.simulate_mouse_down(at, button, gpui_kit::Modifiers::none());
+        cx.simulate_mouse_up(at, button, gpui_kit::Modifiers::none());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
     fn press(
         label: &str,
         offset: (f32, f32),
@@ -18466,5 +18565,21 @@ mod floating_day_tests {
         assert_eq!(order("a"), ["@alan", "@al", "@ada"]);
         // An exact username still comes first.
         assert_eq!(order("al"), ["@al", "@alan"]);
+    }
+}
+
+#[cfg(test)]
+mod bar_inset_tests {
+    use super::ends_with_code_block;
+
+    /// A post that ends with a fenced block keeps the next row's hover bar
+    /// off its edge (#2148).
+    #[test]
+    fn a_closing_fence_ends_a_post_with_code() {
+        assert!(ends_with_code_block("Look:\n```rust\nlet a = 1;\n```"));
+        assert!(ends_with_code_block("~~~\nplain\n~~~\n\n"));
+        assert!(!ends_with_code_block("Use `code` inline"));
+        assert!(!ends_with_code_block("```\ncode\n```\nThen words."));
+        assert!(!ends_with_code_block(""));
     }
 }
