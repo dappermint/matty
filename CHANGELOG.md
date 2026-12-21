@@ -9,6 +9,10 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+### Added
+
+- An anonymous usage count: once a day Matty sends its version and platform, with no ID, so we can see how many copies are in use. Totals are public on [the stats page](https://karyalabs.dev/matty/stats#usage). Turn it off in **Settings › General › Privacy** or with `MATTY_NO_USAGE_COUNT=1`. [What exactly is sent](https://karyalabs.dev/matty/privacy#usage-count).
+
 ### Changed
 
 - The Homebrew tap moved to `karyalabs/tap`: install with `brew install --cask karyalabs/tap/matty`. The old `karyalabs/matty/matty` name keeps working, and installed copies need nothing.

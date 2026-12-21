@@ -24,3 +24,4 @@ update-web-detail = Reload the page to get the latest version.
 update-updated = Matty updated to { $version }
 update-updated-detail = See what changed in this release.
 update-whats-new = What's new
+
