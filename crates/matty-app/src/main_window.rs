@@ -96,6 +96,9 @@ pub enum ConnectionState {
     Reconnecting { attempt: u32 },
     /// Gave up until asked; cached content stays usable.
     Offline,
+    /// The server answers, but the account has not loaded from it; sync
+    /// tries again on its own.
+    LoadFailed,
     /// The web demo's sample workspace: no server, nothing leaves the page.
     Demo,
 }
@@ -187,7 +190,7 @@ fn banner_grace(state: &ConnectionState) -> std::time::Duration {
     match state {
         ConnectionState::Online | ConnectionState::Demo => std::time::Duration::ZERO,
         ConnectionState::Offline => OFFLINE_GRACE,
-        ConnectionState::Reconnecting { .. } => RECONNECTING_GRACE,
+        ConnectionState::Reconnecting { .. } | ConnectionState::LoadFailed => RECONNECTING_GRACE,
     }
 }
 
@@ -208,6 +211,7 @@ fn banner_text(state: &ConnectionState) -> Option<(SharedString, bool)> {
             "You're offline. Matty shows what it has and sends when you're back.".into(),
             true,
         ),
+        ConnectionState::LoadFailed => (crate::t!("offline-load-failed"), true),
         ConnectionState::Demo if cfg!(target_family = "wasm") => (
             "This is a demo workspace with sample data. Nothing you do here leaves your browser."
                 .into(),
@@ -3222,6 +3226,8 @@ impl MainWindow {
         self.cache_limit_sent = None;
         self.send_cache_limit(cx);
         self.account.update(cx, |view, cx| {
+            // Sync says when it starts to load.
+            view.set_loading(false, cx);
             view.set_account(
                 Account {
                     user_id: account.user_id.clone().into(),
@@ -5783,6 +5789,10 @@ impl MainWindow {
             }
             None => {}
         }
+        if let Some(loading) = update.account_loading {
+            self.account
+                .update(cx, |account, cx| account.set_loading(loading, cx));
+        }
         if let Some(state) = update.connection {
             self.set_connection(state, cx);
         }
@@ -5970,6 +5980,7 @@ impl MainWindow {
             }
             LoginEvent::ChangeServer => {
                 model.step = LoginStep::Server;
+                model.notice = None;
                 this.login_server = None;
             }
             LoginEvent::SignIn(sign_in) => {
@@ -9090,10 +9101,11 @@ impl MainWindow {
     }
 
     /// The server refused the saved session: forget it and ask the user to
-    /// sign in again, saying why.
+    /// sign in to that server again, saying why.
     fn session_expired(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(account) = self.settings.read(cx).get().account.clone() {
-            crate::secrets::delete(&account);
+        let account = self.settings.read(cx).get().account.clone();
+        if let Some(account) = &account {
+            crate::secrets::delete(account);
         }
         self.live = None;
         self.forget_server_about(cx);
@@ -9131,12 +9143,23 @@ impl MainWindow {
             });
         }
         let model = LoginModel {
-            error: Some("Your session expired. Sign in again.".into()),
+            error: account
+                .is_none()
+                .then(|| "Your session expired. Sign in again.".into()),
+            notice: account
+                .as_ref()
+                .map(|account| crate::t!("login-signed-out", server = account.label().to_owned())),
             ..LoginModel::default()
         };
         let view = cx.new(|cx| LoginView::new(model, window, cx));
         cx.subscribe_in(&view, window, Self::on_login_event)
             .detach();
+        // The server is known, so the card goes on to its sign-in.
+        if let Some(account) = &account {
+            view.update(cx, |view, cx| {
+                view.check_server(&account.server, window, cx)
+            });
+        }
         self.login = Some(view);
         self.right_pane_open = false;
         cx.notify();

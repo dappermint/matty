@@ -2231,6 +2231,11 @@ struct Session {
     /// it has. Dropping them left those tiles blank for the whole run (#881).
     waiting_images: Vec<(String, ImageSize)>,
     load: JoinHandle<()>,
+    /// How many times in a row the account has failed to load.
+    load_failures: u32,
+    /// The account did not load and nothing is loading it: it goes again
+    /// after a wait, or at once when the socket connects.
+    load_waiting: bool,
     /// The load stopped at the server's multi-factor requirement; it runs
     /// again once the user turns MFA on.
     mfa_blocked: bool,
@@ -2250,6 +2255,17 @@ struct Session {
     /// changed in them while Matty was closed (a delete leaves no trace in
     /// the latest page), so the first load ends with a catch-up.
     catch_up_cache: bool,
+}
+
+impl Session {
+    /// Loads the account again now, if it failed to load and no load is
+    /// running.
+    fn load_again(&mut self, loaded: &mpsc::UnboundedSender<Loaded>) {
+        if std::mem::take(&mut self.load_waiting) {
+            self.load.abort();
+            self.load = matty_api::rt::spawn(load::run(self.client.clone(), loaded.clone()));
+        }
+    }
 }
 
 pub(crate) struct Engine {
@@ -2319,6 +2335,9 @@ pub(crate) struct Engine {
     /// Per channel, the queued send on its way. A channel sends one at a
     /// time so its posts reach the server in order (#194).
     sending: std::collections::HashMap<String, String>,
+    /// How many times in a row the connected server answered a queued send
+    /// with a fault of its own, by pending id, and when it first did.
+    server_faults: std::collections::HashMap<String, (u32, Instant)>,
     /// Per channel, the creation time at or before which stored posts are
     /// left over from a jump into the past that was given up (Jump to
     /// latest, or leaving the channel) and may not join the latest posts;
@@ -2385,6 +2404,7 @@ impl Engine {
             giphy_api: giphy_api(),
             history: std::collections::HashMap::new(),
             sending: std::collections::HashMap::new(),
+            server_faults: std::collections::HashMap::new(),
             floors: std::collections::HashMap::new(),
             thread_pages: std::collections::HashMap::new(),
             thread_list_pages: std::collections::HashMap::new(),
@@ -2552,6 +2572,8 @@ impl Engine {
                         prefetch: None,
                         waiting_images: Vec::new(),
                         load,
+                        load_failures: 0,
+                        load_waiting: false,
                         mfa_blocked: false,
                         socket,
                         was_connected: false,
@@ -2817,8 +2839,9 @@ impl Engine {
                 }
                 Message::Command(Command::Resync) => dirty.resync = true,
                 Message::Command(Command::Reconnect) => {
-                    if let Some(session) = &self.session {
+                    if let Some(session) = &mut self.session {
                         session.socket.reconnect_now();
+                        session.load_again(&self.loaded);
                     }
                 }
                 Message::Command(Command::SendPost {
@@ -5150,6 +5173,8 @@ impl Engine {
                 tx.commit()?;
                 if let Some(session) = &mut self.session {
                     session.user_id = me.id.clone();
+                    session.load_failures = 0;
+                    session.load_waiting = false;
                     session.collapsed_threads = crt;
                 }
                 dirty.direct.push(ChangeSet::CollapsedThreads(crt));
@@ -5220,8 +5245,23 @@ impl Engine {
                     dirty.direct.push(ChangeSet::Users(Arc::from(group_users)));
                 }
             }
-            Loaded::TeamFailed { team_id, error } => {
-                tracing::warn!(%team_id, %error, "a team did not load");
+            Loaded::TeamFailed {
+                team_id,
+                error,
+                attempt,
+            } => {
+                tracing::warn!(%team_id, %error, attempt, "a team did not load");
+                if attempt < load::TEAM_TRIES
+                    && let Some(session) = self.session.as_ref().filter(|s| !s.user_id.is_empty())
+                {
+                    matty_api::rt::spawn(load::retry_team(
+                        session.client.clone(),
+                        session.user_id.clone(),
+                        team_id.clone(),
+                        attempt,
+                        self.loaded.clone(),
+                    ));
+                }
                 dirty
                     .direct
                     .push(ChangeSet::Connection(Connection::TeamFailed {
@@ -5237,9 +5277,26 @@ impl Engine {
             }
             Loaded::Failed(error) => {
                 tracing::warn!(%error, "the account did not load");
+                if let Some(session) = &mut self.session {
+                    session.load_failures = session.load_failures.saturating_add(1);
+                    session.load_waiting = true;
+                    let failures = session.load_failures;
+                    let loaded = self.loaded.clone();
+                    matty_api::rt::spawn(async move {
+                        matty_api::rt::sleep(load::retry_wait(failures)).await;
+                        let _ = loaded.send(Loaded::LoadDue { failures });
+                    });
+                }
                 dirty
                     .direct
                     .push(ChangeSet::Connection(Connection::Failed { error }));
+            }
+            Loaded::LoadDue { failures } => {
+                if let Some(session) = &mut self.session
+                    && session.load_failures == failures
+                {
+                    session.load_again(&self.loaded);
+                }
             }
             Loaded::Emoji(emoji) => {
                 if !emoji.is_empty() {
@@ -5973,6 +6030,10 @@ impl Engine {
                     {
                         session.online = online;
                     }
+                    if !online {
+                        // Faults on either side of a restart don't add up.
+                        self.server_faults.clear();
+                    }
                     // A failed outbox write must not leave the UI reconnecting
                     // after the socket has already come back.
                     dirty
@@ -5985,6 +6046,13 @@ impl Engine {
                             dirty.resync = true;
                         }
                         session.was_connected = true;
+                        // The server answers now, so an account that did
+                        // not load does not wait out its pause, nor a try
+                        // still hanging from before.
+                        if session.load_failures > 0 && !session.mfa_blocked {
+                            session.load_waiting = true;
+                        }
+                        session.load_again(&self.loaded);
                         self.refresh_statuses();
                         self.poll_statuses();
                         // What was written while offline, or before a
@@ -6084,10 +6152,12 @@ impl Engine {
                 pending_post_id,
                 post,
             } => {
+                // First, so a failed write cannot hold the channel's queue.
+                self.sent(&pending_post_id);
+                self.server_faults.remove(&pending_post_id);
                 let tx = self.store.write()?;
                 outbox::confirm(&tx, &pending_post_id, &post, self.me.as_deref(), dirty)?;
                 tx.commit()?;
-                self.sent(&pending_post_id);
                 self.drain(&post.channel_id, dirty)?;
             }
             Loaded::FileUp {
@@ -6101,9 +6171,30 @@ impl Engine {
                 pending_post_id,
                 error,
                 transient,
+                server_fault,
             } => {
                 tracing::warn!(%pending_post_id, %error, transient, "a send failed");
                 let channel_id = self.sent(&pending_post_id);
+                // A restarting server also answers with faults, but it
+                // drops the socket, and then nothing gives up.
+                let connected = self
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| session.online && session.was_connected);
+                let transient = if server_fault && connected {
+                    let (faults, since) = self
+                        .server_faults
+                        .entry(pending_post_id.clone())
+                        .or_insert_with(|| (0, Instant::now()));
+                    *faults += 1;
+                    *faults < outbox::SERVER_FAULT_TRIES
+                        || since.elapsed() < outbox::SERVER_FAULT_FOR
+                } else {
+                    transient
+                };
+                if !(transient && server_fault) {
+                    self.server_faults.remove(&pending_post_id);
+                }
                 let queued = queue::get(self.store.conn(), &pending_post_id)?;
                 match (queued, channel_id) {
                     // Still queued, first in line: it goes again after a
@@ -7871,5 +7962,173 @@ mod tests {
         // A reconnect the server couldn't resume comes with a new id.
         engine.write_all(std::iter::once(connected("second")), &mut dirty);
         assert_eq!(named(&engine).as_deref(), Some("second"));
+    }
+
+    /// An engine whose socket is up, with sends "me:1" and "me:2" queued in
+    /// one channel and the first on its way.
+    fn sending() -> Engine {
+        let mut engine = Engine::new(Store::open_in_memory().unwrap());
+        let client = Client::new("http://localhost:8065").unwrap();
+        let connect = Message::Command(Command::Connect { client });
+        engine
+            .apply(std::iter::once(connect), &mut Dirty::default())
+            .unwrap();
+        for (at, id) in [(1, "me:1"), (2, "me:2")] {
+            let send = Outgoing {
+                channel_id: "town".into(),
+                pending_post_id: id.into(),
+                created_at: at,
+                ..Outgoing::default()
+            };
+            queue::push(engine.store.conn(), &send).unwrap();
+        }
+        let connected = ConnectionState::Connected {
+            connection_id: "session".into(),
+        };
+        let connected = Loaded::Ws(WsSignal::State(connected));
+        engine
+            .write_loaded(connected, &mut Dirty::default())
+            .unwrap();
+        assert_eq!(engine.sending["town"], "me:1");
+        engine
+    }
+
+    /// The send on its way fails: `fault` as a 5xx, else as a network error.
+    fn fail_send(engine: &mut Engine, fault: bool) {
+        let failed = Loaded::SendFailed {
+            pending_post_id: engine.sending["town"].clone(),
+            error: "failed".into(),
+            transient: true,
+            server_fault: fault,
+        };
+        engine.write_loaded(failed, &mut Dirty::default()).unwrap();
+    }
+
+    /// The pause after a failed try is over.
+    fn try_again(engine: &mut Engine) {
+        let drain = Loaded::Drain {
+            channel_id: "town".into(),
+        };
+        engine.write_loaded(drain, &mut Dirty::default()).unwrap();
+    }
+
+    fn last_error(engine: &Engine, id: &str) -> Option<String> {
+        let send = queue::get(engine.store.conn(), id).unwrap();
+        send.and_then(|send| send.last_error)
+    }
+
+    #[tokio::test]
+    async fn a_post_the_server_keeps_failing_lets_the_next_one_go() {
+        let mut engine = sending();
+        // A network error between them starts the count over.
+        fail_send(&mut engine, true);
+        try_again(&mut engine);
+        fail_send(&mut engine, false);
+        // Tries that each new message brings on don't use up the time.
+        for _ in 0..outbox::SERVER_FAULT_TRIES {
+            try_again(&mut engine);
+            fail_send(&mut engine, true);
+            assert_eq!(last_error(&engine, "me:1"), None);
+        }
+        engine.server_faults.get_mut("me:1").unwrap().1 -= outbox::SERVER_FAULT_FOR;
+        try_again(&mut engine);
+        fail_send(&mut engine, true);
+        assert_eq!(last_error(&engine, "me:1").as_deref(), Some("failed"));
+        assert_eq!(engine.sending["town"], "me:2");
+    }
+
+    #[tokio::test]
+    async fn network_errors_and_faults_without_a_socket_never_give_up() {
+        let mut engine = sending();
+        for _ in 0..10 {
+            fail_send(&mut engine, false);
+            try_again(&mut engine);
+        }
+        let lost = ConnectionState::Reconnecting {
+            attempt: 1,
+            reason: "restart".into(),
+        };
+        engine
+            .write_loaded(Loaded::Ws(WsSignal::State(lost)), &mut Dirty::default())
+            .unwrap();
+        for _ in 0..10 {
+            engine.sending.insert("town".into(), "me:1".into());
+            fail_send(&mut engine, true);
+        }
+        assert_eq!(last_error(&engine, "me:1"), None);
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_that_cannot_be_stored_frees_the_queue() {
+        let mut engine = sending();
+        let db = engine.store.conn();
+        db.pragma_update(None, "query_only", true).unwrap();
+        let sent = || Loaded::Sent {
+            pending_post_id: "me:1".into(),
+            post: Box::new(matty_api::models::Post {
+                id: "p1".into(),
+                channel_id: "town".into(),
+                pending_post_id: "me:1".into(),
+                ..Default::default()
+            }),
+        };
+        let mut dirty = Dirty::default();
+        assert!(engine.write_loaded(sent(), &mut dirty).is_err());
+        assert!(engine.sending.is_empty());
+        // The store works again: the channel goes on.
+        let db = engine.store.conn();
+        db.pragma_update(None, "query_only", false).unwrap();
+        try_again(&mut engine);
+        assert_eq!(engine.sending["town"], "me:1");
+    }
+
+    /// The account loads again when its wait ends, when the socket
+    /// connects, or on Retry now, and only ever once at a time.
+    #[tokio::test]
+    async fn a_failed_load_goes_again_once() {
+        let waiting = |engine: &Engine| engine.session.as_ref().unwrap().load_waiting;
+        let task = |engine: &Engine| engine.session.as_ref().unwrap().load.id();
+        let mut engine = Engine::new(Store::open_in_memory().unwrap());
+        let client = Client::new("http://localhost:8065").unwrap();
+        let connect = Message::Command(Command::Connect { client });
+        let mut dirty = Dirty::default();
+        engine.apply(std::iter::once(connect), &mut dirty).unwrap();
+        let connected = || {
+            Loaded::Ws(WsSignal::State(ConnectionState::Connected {
+                connection_id: "session".into(),
+            }))
+        };
+        // The first load is still running: connecting starts no other.
+        let first = task(&engine);
+        engine.write_loaded(connected(), &mut dirty).unwrap();
+        assert_eq!(task(&engine), first);
+
+        let failed = || Loaded::Failed("down".into());
+        engine.write_loaded(failed(), &mut dirty).unwrap();
+        assert!(waiting(&engine));
+        engine.write_loaded(connected(), &mut dirty).unwrap();
+        let second = task(&engine);
+        assert!(!waiting(&engine) && second != first);
+        // The wait that the reconnect cut short ends: nothing more starts.
+        let due = |failures| Loaded::LoadDue { failures };
+        engine.write_loaded(due(1), &mut dirty).unwrap();
+        assert_eq!(task(&engine), second);
+
+        engine.write_loaded(failed(), &mut dirty).unwrap();
+        engine.write_loaded(due(1), &mut dirty).unwrap();
+        assert_eq!(task(&engine), second, "an old wait is not this one's");
+        engine.write_loaded(due(2), &mut dirty).unwrap();
+        let third = task(&engine);
+        assert_ne!(third, second);
+
+        engine.write_loaded(failed(), &mut dirty).unwrap();
+        let retry = Message::Command(Command::Reconnect);
+        engine.apply(std::iter::once(retry), &mut dirty).unwrap();
+        let fourth = task(&engine);
+        assert_ne!(fourth, third);
+        assert!(!waiting(&engine));
+        // A retry that hangs on a dead network does not outlive it.
+        engine.write_loaded(connected(), &mut dirty).unwrap();
+        assert_ne!(task(&engine), fourth);
     }
 }
