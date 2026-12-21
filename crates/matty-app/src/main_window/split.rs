@@ -530,7 +530,7 @@ impl MainWindow {
     }
 
     /// What the second pane asks of the main window.
-    fn split_pane_event(
+    pub(super) fn split_pane_event(
         &mut self,
         pane: &Entity<PopOutView>,
         event: &PaneEvent,
@@ -665,6 +665,7 @@ impl MainWindow {
 
     fn show_split_info(&mut self, pane: &Entity<PopOutView>, cx: &mut Context<Self>) {
         self.leave_thread();
+        self.info_from = pane.read(cx).channel_view().map(Entity::downgrade);
         let info = pane
             .read(cx)
             .channel_view()
