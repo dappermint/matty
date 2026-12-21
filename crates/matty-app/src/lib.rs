@@ -59,6 +59,7 @@ pub mod interactive_dialog;
 mod ios_files;
 pub mod issue_link;
 pub mod link_check;
+mod link_status;
 pub mod links;
 pub mod live;
 #[cfg(test)]
@@ -98,6 +99,7 @@ pub mod scheduled;
 pub mod search_between;
 pub mod secrets;
 pub mod security;
+mod selection_scope;
 pub mod self_note;
 pub mod send_online;
 pub mod server_links;
