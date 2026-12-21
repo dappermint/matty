@@ -296,6 +296,12 @@ starts early.
   ask. Show incoming call posts with an "Open in browser" action.
 - **Admin console and System Console.** Link out to the web app.
 
+### Phones
+
+Proposed in [docs/mobile.md](mobile.md): native iPhone and Android apps over
+the shared Rust core, with the GPUI phone layout frozen. Until it is signed
+off, nothing in this plan's milestones depends on it.
+
 ## 4. UX specification
 
 ### 4.1 Layout
@@ -542,6 +548,8 @@ matty/
     matty-markdown Mattermost Markdown flavor → AST used by the view (no GPUI)
     matty-notify   OS notifications, badges, sounds per platform
     matty-app      GPUI app: windows, views, actions, keymap, settings
+    matty-model    (proposed, docs/mobile.md) GPUI-free app state shared with the phone apps
+    matty-mobile   (proposed, docs/mobile.md) UniFFI facade for the phone apps
     matty          binary
   docs/  scripts/  packaging/
 ```

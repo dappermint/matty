@@ -20,8 +20,10 @@
   website, release notes).
 - How CI, releases and the other Karya Labs repositories fit together:
   `docs/engineering-process.md`. Releases: `docs/releasing.md`.
-- Reusable UI comes from gpuicn; never build a local substitute for a gpuicn
-  component in Matty.
+- Reusable UI comes from gpuicn on GPUI surfaces; never build a local
+  substitute for a gpuicn component in Matty. The phone apps (proposed in
+  `docs/mobile.md`) use platform-native components instead, and keep their
+  logic in Rust.
 - A change to the main window's chrome, focus or keymap is tested the way it
   is used (pointer moved and clicked, keys pressed with focus where a user
   has it, never only by dispatching the action), and the five minute walk in
