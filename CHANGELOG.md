@@ -9,6 +9,19 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+### Added
+
+- The command palette (Cmd/Ctrl+Shift+P) finds every command in the message, channel, sidebar, account and server menus, with each choice of a submenu, such as **Remind me: Tomorrow at 9:00**. It also opens each page of Settings, marks the channel read, and works on what you're writing: bold and the other formats, a table, a checklist, a heading, a date, the priority and burn-on-read.
+- With a message selected, the command palette lists that message's commands first, with the key each one has.
+- **Shift+F10** or the Menu key opens the menu of the selected message, in a channel or a thread, and of the focused sidebar row.
+
+### Changed
+
+- Searching Settings also finds a setting by its choices, by a shortcut's keys and by other words for it: "font", "theme", "24", "telemetry", "toolbar", "language" or "ctrl+k". Each result says which page and card it is on.
+- **Settings › Keyboard** lists the keys for a selected message in a group of their own.
+- A message that wasn't sent says why, such as "This channel is archived.", under the message and in the list of messages waiting to send.
+- Errors from the server are in plain words, without error ids and status codes. The full error is in the log.
+
 ### Fixed
 
 - Every row of the channel and message menus works in split view's second pane and in pop-out windows. Muting, copying the channel's link, managing members, edit history, reporting and saving a file, among others, did nothing there.
@@ -16,11 +29,10 @@ Fixed, Removed.
 - A pop-out window keeps focus when what you choose in it, such as **Mute channel**, doesn't open anything in the main window. When the main window shows another server and that is what's in the way, the pop-out says so.
 - When the server refuses something you did, such as an edit, a delete, a pin, a reaction or adding someone to a channel, Matty says what didn't happen and why, once, in the window you did it in. It said nothing, and a refused edit or pin stayed on screen as if it had worked. **Copy my text** on the notice keeps what you wrote in a refused edit.
 - Only a wrong password marks the password when you sign in. A server that can't be reached or is having trouble says so, and a token it doesn't accept is marked under the token.
-
-### Changed
-
-- A message that wasn't sent says why, such as "This channel is archived.", under the message and in the list of messages waiting to send.
-- Errors from the server are in plain words, without error ids and status codes. The full error is in the log.
+- **Reply with a saved reply** brings the reply along from split view's second pane and from a pop-out window. The thread opened empty.
+- **Channel info** follows the channel you switch to. It could stay on the one before, with that channel's Mute and Leave.
+- In split view, the command palette lists and runs the commands of the pane you're in. In the second pane it had none.
+- **Jump to date** starts on the calendar, so the arrow keys and Enter pick a day.
 
 ## [1.0.3] - 2026-12-22
 

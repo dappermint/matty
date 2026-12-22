@@ -12,6 +12,7 @@ use gpui_kit::{
     div, px,
 };
 
+use crate::menu_commands;
 use crate::style::{self, Palette, TypeStyleExt as _, metrics, scaled};
 use crate::t;
 use crate::ui::{
@@ -1372,7 +1373,7 @@ impl SidebarView {
 
     /// The icon for a row or category menu action, by id; choices (mute
     /// durations, destination categories) have none.
-    fn menu_icon(id: &str) -> Option<LucideIcon> {
+    pub(crate) fn menu_icon(id: &str) -> Option<LucideIcon> {
         Some(match id {
             "sidebar.row.read" | "sidebar.category.read" => LucideIcon::CheckCheck,
             "sidebar.row.unread" => LucideIcon::MailOpen,
@@ -1385,8 +1386,8 @@ impl SidebarView {
             "sidebar.row.pop-out" => LucideIcon::AppWindow,
             "sidebar.row.close" => LucideIcon::X,
             "sidebar.row.leave" => LucideIcon::LogOut,
-            "sidebar.row.move.up" | "sidebar.category.up" => LucideIcon::ArrowUp,
-            "sidebar.row.move.down" | "sidebar.category.down" => LucideIcon::ArrowDown,
+            "sidebar.category.up" => LucideIcon::ArrowUp,
+            "sidebar.category.down" => LucideIcon::ArrowDown,
             "sidebar.row.move.new" | "sidebar.category.new" => LucideIcon::FolderPlus,
             "sidebar.category.close-read" => LucideIcon::X,
             "sidebar.category.copy-list" => LucideIcon::Copy,
@@ -1403,7 +1404,7 @@ impl SidebarView {
         let view = cx.weak_entity();
         let emit = |id: &'static str, label: SharedString, event: SidebarEvent| {
             let view = view.clone();
-            let item = MenuItem::new(id, label).on_click(move |_, _, cx| {
+            let item = menu_commands::act(id, label, move |_, _, cx| {
                 view.update(cx, |_, cx| cx.emit(event.clone())).ok();
             });
             match Self::menu_icon(id) {
@@ -1468,7 +1469,9 @@ impl SidebarView {
         } else {
             let choices = MuteFor::ALL.map(|choice| {
                 let (view, id) = (view.clone(), row.id.clone());
-                MenuItem::new(choice.id("sidebar.row.mute"), choice.label()).on_click(
+                menu_commands::act(
+                    choice.id("sidebar.row.mute"),
+                    choice.label(),
                     move |_, _, cx| {
                         view.update(cx, |_, cx| {
                             cx.emit(SidebarEvent::MuteFor {
@@ -1506,43 +1509,50 @@ impl SidebarView {
             let key: SharedString = crate::user_notes::alias_key(&row.id).into();
             let name = row.real_name.clone().unwrap_or_else(|| row.name.clone());
             items.push(
-                MenuItem::new("sidebar.row.rename", t!("sidebar-rename-for-me"))
-                    .icon(LucideIcon::Pencil)
-                    .on_click(move |_, window, cx| {
+                menu_commands::act(
+                    "sidebar.row.rename",
+                    t!("sidebar-rename-for-me"),
+                    move |_, window, cx| {
                         crate::user_notes::edit(key.clone(), name.clone(), window, cx)
-                    }),
+                    },
+                )
+                .icon(LucideIcon::Pencil),
             );
             items.push(Self::tag_menu(row, cx));
             let key = crate::user_notes::hidden_key(&row.id);
             let hidden = self.hidden_rows.contains(row.id.as_ref());
             if hidden {
                 items.push(
-                    MenuItem::new("sidebar.row.hide", t!("sidebar-show-row"))
-                        .icon(LucideIcon::Eye)
-                        .on_click(move |_, _, cx| crate::user_notes::set(&key, "", cx)),
+                    menu_commands::act(
+                        "sidebar.row.hide",
+                        t!("sidebar-show-row"),
+                        move |_, _, cx| crate::user_notes::set(&key, "", cx),
+                    )
+                    .icon(LucideIcon::Eye),
                 );
             } else {
                 let until_new_key = key.clone();
                 items.push(
-                    MenuItem::new("sidebar.row.hide", t!("sidebar-hide-row"))
-                        .icon(LucideIcon::EyeOff)
-                        .on_click(move |_, _, cx| {
-                            crate::user_notes::set(&key, crate::user_notes::HIDDEN, cx)
-                        }),
+                    menu_commands::act(
+                        "sidebar.row.hide",
+                        t!("sidebar-hide-row"),
+                        move |_, _, cx| crate::user_notes::set(&key, crate::user_notes::HIDDEN, cx),
+                    )
+                    .icon(LucideIcon::EyeOff),
                 );
                 items.push(
-                    MenuItem::new(
+                    menu_commands::act(
                         "sidebar.row.hide-until-new",
                         t!("sidebar-hide-row-until-new"),
+                        move |_, _, cx| {
+                            crate::user_notes::set(
+                                &until_new_key,
+                                crate::user_notes::HIDDEN_UNTIL_NEW,
+                                cx,
+                            )
+                        },
                     )
-                    .icon(LucideIcon::EyeOff)
-                    .on_click(move |_, _, cx| {
-                        crate::user_notes::set(
-                            &until_new_key,
-                            crate::user_notes::HIDDEN_UNTIL_NEW,
-                            cx,
-                        )
-                    }),
+                    .icon(LucideIcon::EyeOff),
                 );
             }
         }
@@ -1592,10 +1602,10 @@ impl SidebarView {
         let view = cx.weak_entity();
         let emit = |id: String, label: SharedString, event: SidebarEvent| {
             let view = view.clone();
-            let item =
-                MenuItem::new(SharedString::from(id.clone()), label).on_click(move |_, _, cx| {
-                    view.update(cx, |_, cx| cx.emit(event.clone())).ok();
-                });
+            let menu = t!("sidebar-move-to");
+            let item = menu_commands::act_in(&menu, id.clone(), label, move |_, _, cx| {
+                view.update(cx, |_, cx| cx.emit(event.clone())).ok();
+            });
             match Self::menu_icon(&id) {
                 Some(icon) => item.icon(icon),
                 None => item,
@@ -1613,26 +1623,38 @@ impl SidebarView {
                 .iter()
                 .position(|other| other.id == row.id)
                 .unwrap_or_default();
-            for (up, label, end) in [
-                (true, t!("sidebar-move-up"), at == 0),
+            for (up, id, label, listed, icon, end) in [
+                (
+                    true,
+                    "sidebar.row.up",
+                    t!("sidebar-move-up"),
+                    t!("palette-row-up"),
+                    LucideIcon::ArrowUp,
+                    at == 0,
+                ),
                 (
                     false,
+                    "sidebar.row.down",
                     t!("sidebar-move-down"),
+                    t!("palette-row-down"),
+                    LucideIcon::ArrowDown,
                     at + 1 >= category.rows.len(),
                 ),
             ] {
-                items.push(
-                    emit(
-                        format!("sidebar.row.move.{}", if up { "up" } else { "down" }),
-                        label,
-                        SidebarEvent::MoveChannel {
-                            category_id: category.id.clone(),
-                            channel_id: row.id.clone(),
-                            up,
-                        },
-                    )
-                    .disabled(end),
-                );
+                let item = if end {
+                    MenuItem::new(id, label).disabled(true)
+                } else {
+                    let view = view.clone();
+                    let event = SidebarEvent::MoveChannel {
+                        category_id: category.id.clone(),
+                        channel_id: row.id.clone(),
+                        up,
+                    };
+                    menu_commands::act_as(id, label, listed, move |_, _, cx| {
+                        view.update(cx, |_, cx| cx.emit(event.clone())).ok();
+                    })
+                };
+                items.push(item.icon(icon));
             }
             items.push(MenuItem::separator());
         }
@@ -1943,6 +1965,18 @@ impl SidebarView {
             );
         }
         crate::pointer_menu::open_at(&self.row_menu, target, items, at, window, cx);
+    }
+
+    /// What the row menu of `id` offers, for the command palette.
+    pub fn row_commands(
+        &self,
+        id: &SharedString,
+        cx: &Context<Self>,
+    ) -> Vec<crate::channel::ChannelCommand> {
+        match self.model.row(id) {
+            Some(row) => menu_commands::record(|| self.row_items(row, cx)),
+            None => Vec::new(),
+        }
     }
 
     fn open_row_menu(
@@ -2882,21 +2916,24 @@ impl SidebarView {
             .map(|tag| {
                 let key = key.clone();
                 let theme = theme.clone();
-                MenuItem::new(
-                    gpui_kit::ElementId::Name(format!("sidebar.row.tag.{}", tag.name()).into()),
+                menu_commands::act_in(
+                    &t!("sidebar-tag"),
+                    format!("sidebar.row.tag.{}", tag.name()),
                     tag.label(),
+                    move |_, _, cx| crate::user_notes::set(&key, tag.name(), cx),
                 )
                 .leading(move |_, _| tag.dot(&theme).into_any_element())
                 .checked(row.color == Some(tag))
-                .on_click(move |_, _, cx| crate::user_notes::set(&key, tag.name(), cx))
             })
             .collect();
         if row.color.is_some() {
             items.push(MenuItem::separator());
-            items.push(
-                MenuItem::new("sidebar.row.tag.none", t!("sidebar-tag-none"))
-                    .on_click(move |_, _, cx| crate::user_notes::set(&key, "", cx)),
-            );
+            items.push(menu_commands::act_in(
+                &t!("sidebar-tag"),
+                "sidebar.row.tag.none",
+                t!("sidebar-tag-none"),
+                move |_, _, cx| crate::user_notes::set(&key, "", cx),
+            ));
         }
         MenuItem::submenu("sidebar.row.tag", t!("sidebar-tag"), items).icon(LucideIcon::Tag)
     }
@@ -3226,6 +3263,9 @@ impl SidebarView {
         let menu_id = row.id.clone();
         let context_id = row.id.clone();
         let pop_out_id = row.id.clone();
+        // The Menu key or Shift+F10 on the focused row opens its menu.
+        let place = std::rc::Rc::new(std::cell::Cell::new(gpui_kit::Bounds::default()));
+        let (painted_at, key_id) = (place.clone(), row.id.clone());
         let options = sidebar_menu_action(
             element_id("sidebar.channel.options", &row.id),
             t!("sidebar-row-options", name = row.name.to_string()),
@@ -3250,6 +3290,15 @@ impl SidebarView {
             .group(ROW_GROUP)
             .relative()
             .w_full()
+            .on_prepaint(move |bounds, _, _| painted_at.set(bounds))
+            .on_key_down(
+                cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    if crate::pointer_menu::is_menu_key(&event.keystroke) {
+                        cx.stop_propagation();
+                        this.open_row_menu(&key_id, place.get().bottom_left(), window, cx);
+                    }
+                }),
+            )
             .on_mouse_down(
                 gpui_kit::MouseButton::Right,
                 cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
@@ -3566,10 +3615,7 @@ impl SidebarView {
             .on_prepaint(move |bounds, _, _| painted_at.set(bounds))
             .on_key_down(
                 cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                    let keys = &event.keystroke;
-                    let menu_key = keys.key == "menu"
-                        || (keys.key == "f10" && keys.modifiers.shift && !keys.modifiers.control);
-                    if menu_key {
+                    if crate::pointer_menu::is_menu_key(&event.keystroke) {
                         let at = place.get();
                         cx.stop_propagation();
                         this.open_category_menu(&key_id, at.bottom_left(), window, cx);

@@ -100,6 +100,14 @@ impl MainWindow {
         self.messaging_help.read(cx).handle().is_open()
     }
 
+    /// The palette's menu commands ([`crate::palette::Palette`]).
+    pub(crate) fn palette_commands_for_tests(
+        &self,
+        cx: &gpui_kit::App,
+    ) -> Vec<(String, String, Option<String>)> {
+        self.palette.read(cx).commands_for_tests()
+    }
+
     /// Whether the second pane shows and has focus.
     pub(super) fn second_focused(&self) -> bool {
         self.shown_split().is_some() && self.split.focused == Pane::Second
@@ -578,6 +586,13 @@ impl MainWindow {
                 self.right_pane
                     .update(cx, |right, cx| right.focus_reply(cx));
             }
+            PaneEvent::ReplyWith { root, text } => {
+                self.open_split_thread(pane, root.clone(), cx);
+                self.right_pane.update(cx, |right, cx| {
+                    right.reply_with(root.clone(), text.to_string(), cx);
+                    right.focus_reply(cx);
+                });
+            }
             PaneEvent::CheckSeen => self.view_split_if_seen(window, cx),
             PaneEvent::Swap => self.swap_panes(window, cx),
             PaneEvent::ClosePane => self.close_split(true, window, cx),
@@ -591,11 +606,16 @@ impl MainWindow {
                     self.right_pane_open = false;
                     return cx.notify();
                 }
-                self.view_channels(std::slice::from_ref(&channel));
-                self.sidebar
-                    .update(cx, |sidebar, cx| sidebar.mark_read(&channel, cx));
+                self.mark_pane_read(&channel, cx);
             }
         }
+    }
+
+    /// Marks the second pane's `channel` read.
+    pub(super) fn mark_pane_read(&mut self, channel: &SharedString, cx: &mut Context<Self>) {
+        self.view_channels(std::slice::from_ref(channel));
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.mark_read(channel, cx));
     }
 
     /// The thread under `root` from the second pane, in the right pane.

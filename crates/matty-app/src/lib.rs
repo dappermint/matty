@@ -75,6 +75,7 @@ pub mod meetings;
 mod memory_pressure;
 pub mod memos;
 pub mod menu;
+pub mod menu_commands;
 pub mod messaging_help;
 pub mod nudges;
 pub mod offline;
@@ -629,6 +630,11 @@ pub mod test_support {
             .filter(|team| teams.contains(&team.id.as_ref()))
             .collect();
         main(view).update(cx, |main, cx| main.sync_teams_for_tests(teams, window, cx));
+    }
+
+    /// The menu commands the palette last opened with: id, label and key.
+    pub fn palette_commands(view: &AnyView, cx: &App) -> Vec<(String, String, Option<String>)> {
+        main(view).read(cx).palette_commands_for_tests(cx)
     }
 
     /// The main pane's channel.

@@ -320,6 +320,28 @@ fn the_second_panes_info_acts_on_its_channel(cx: &mut TestAppContext) {
     assert!(!first.read_with(cx, |view, cx| view.any_dialog_open(cx)));
 }
 
+/// Channel info follows the channel, also to one whose posts are here.
+#[gpui_kit::test]
+fn channel_info_follows_the_channel(cx: &mut TestAppContext) {
+    fn shown(this: &MainWindow, cx: &gpui_kit::App) -> SharedString {
+        match this.right_pane.read(cx).content() {
+            Some(crate::right_pane::RightPaneContent::ChannelInfo(model)) => model.id.clone(),
+            _ => panic!("Channel info is not open"),
+        }
+    }
+    let (main, cx) = in_town(cx);
+    main.update_in(cx, |this, window, cx| {
+        this.show_channel_info(cx);
+        assert_eq!(shown(this, cx), "town");
+        this.show_channel("general".into(), window, cx);
+        this.apply(&posts("general"), window, cx);
+        assert_eq!(shown(this, cx), "general");
+        this.show_channel("town".into(), window, cx);
+        assert_eq!(this.channel.read(cx).model().unwrap().id, "town");
+        assert_eq!(shown(this, cx), "town");
+    });
+}
+
 /// The main window sends held messages, so it watches for a person a
 /// second pane holds one for.
 #[gpui_kit::test]
@@ -333,6 +355,28 @@ fn the_main_window_watches_for_whom_a_second_pane_holds_text(cx: &mut TestAppCon
             command,
             Command::WatchUsers { ids } if ids.iter().any(|id| id == "u-ada")
         )));
+    });
+}
+
+/// A saved reply picked in the second pane goes along to its thread.
+#[gpui_kit::test]
+fn a_saved_reply_in_the_second_pane_reaches_the_thread(cx: &mut TestAppContext) {
+    let (main, cx) = in_town(cx);
+    let second = split(&main, "general", cx);
+    emit(
+        &second,
+        ChannelEvent::ReplyWith {
+            root: "p1".into(),
+            text: "On it".into(),
+        },
+        cx,
+    );
+    main.read_with(cx, |this, cx| {
+        assert!(this.right_pane_open);
+        assert_eq!(
+            this.right_pane.read(cx).reply_with_for_tests(),
+            Some(&("p1".into(), "On it".to_owned()))
+        );
     });
 }
 
