@@ -337,7 +337,7 @@ pane-copy-thread-unloaded = { $count ->
     [one] (1 earlier reply not loaded)
    *[other] ({ $count } earlier replies not loaded)
 }
-pane-mentions-to-do = To answer ({ $count })
+pane-mentions-recent = Recent
 pane-mentions-done = Handled ({ $count })
 pane-mentions-later-tab = Later ({ $count })
 pane-mentions-later = Later
@@ -354,13 +354,16 @@ pane-mentions-handled-all = { $count ->
     [one] 1 mention marked handled
    *[other] { $count } mentions marked handled
 }
-pane-mentions-mark-done = Handled
+pane-mentions-mark-done = Mark handled
+# The tooltips of Mark handled and, on the Handled tab, Undo.
+pane-mentions-mark-done-tip = Move to Handled
+pane-mentions-undo-done-tip = Move back to Recent
+# The button after the filter, whose menu marks all of them.
+pane-mentions-more = More options
 pane-mentions-mark-done-label = Mark { $author }'s mention as handled
-pane-mentions-undo-done-label = Move { $author }'s mention back to To answer
-pane-mentions-to-do-empty = All caught up
-pane-mentions-to-do-empty-detail = Every mention here is marked handled.
-pane-mentions-done-empty = Nothing handled yet
-pane-mentions-done-empty-detail = Mark a mention as handled and it moves here.
+pane-mentions-undo-done-label = Move { $author }'s mention back to Recent
+pane-mentions-recent-empty = No recent mentions left here
+pane-mentions-recent-empty-detail = The others are under Handled or Later.
 pane-thread-files = Files in this thread
 pane-thread-files-download = Download all
 pane-thread-files-count = { $count ->

@@ -1012,6 +1012,8 @@ pub enum RightPaneEvent {
     /// "Add a channel purpose" or "Add a channel header" in the channel
     /// info, where it has none.
     EditChannel(SharedString, crate::channel_settings::ChannelField),
+    /// Convert, archive and the rest of what changes this channel.
+    ChannelTask(SharedString, crate::channel::ChannelTask),
     /// Unarchive on an archived channel's info.
     Unarchive(SharedString),
     /// The user clicked a link or an entity chip in a message (#103).
@@ -4156,12 +4158,13 @@ impl RightPaneView {
     }
 
     /// The reply box's key context: a composer, empty while nothing is
-    /// typed in it, for the bindings `actions::COMPOSER` and
-    /// `actions::COMPOSER_EMPTY` name.
-    fn composer_context(&self, cx: &App) -> gpui_kit::KeyContext {
+    /// typed in it and it has focus itself (not a menu of the box), for the
+    /// bindings `actions::COMPOSER` and `actions::COMPOSER_EMPTY` name.
+    fn composer_context(&self, window: &Window, cx: &App) -> gpui_kit::KeyContext {
         let mut key = gpui_kit::KeyContext::new_with_defaults(cx.platform_info().os);
         key.add(actions::COMPOSER);
-        if self.draft_len == 0 {
+        let text = gpui_kit::Focusable::focus_handle(self.composer.read(cx), cx);
+        if self.draft_len == 0 && text.contains_focused(window, cx) {
             key.add("empty"); // i18n-ignore: a key context
         }
         key
@@ -5909,6 +5912,11 @@ impl RightPaneView {
             &self.date_dialog,
             composer,
         ));
+        if editing.is_none() && crate::saved_replies::editable(cx) {
+            commands.extend(crate::menu_commands::record(|| {
+                self.saved_replies_items(cx)
+            }));
+        }
         Some((t!("palette-group-composer"), commands))
     }
 
@@ -6874,6 +6882,7 @@ impl RightPaneView {
                 crate::post_row::EditBox {
                     composer: editing.composer.clone(),
                     heading: editing.heading.clone(),
+                    date: self.date_dialog.clone(),
                     cap: self.composer_cap,
                     removed: editing.removed.clone(),
                     added: editing.added.uploads().to_vec(),
@@ -6997,6 +7006,7 @@ impl RightPaneView {
     fn thread(
         &mut self,
         thread: &std::rc::Rc<ThreadModel>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
@@ -7105,7 +7115,7 @@ impl RightPaneView {
                         // The reply box is a composer as the channel's is:
                         // its shortcuts in `actions::bindings()` reach it,
                         // and Up in it empty edits the user's latest reply.
-                        .key_context(self.composer_context(cx))
+                        .key_context(self.composer_context(window, cx))
                         .on_action(
                             cx.listener(|this, _: &actions::EditLastMessage, window, cx| {
                                 if let Some(id) = this.last_own_reply() {
@@ -7213,21 +7223,17 @@ impl RightPaneView {
                             .tools(crate::channel::format_bar::format_tools(
                                 &self.composer,
                                 &self.heading_menu,
+                                &self.date_dialog,
                             ))
                             .tools([
-                                crate::channel::composer_box::preview_tool(self.previewing),
                                 {
                                     let view = cx.entity().downgrade();
-                                    crate::channel::composer_box::Tool::new(
-                                        crate::channel::composer_box::EXTRAS,
-                                        14,
-                                        move |_, cx| {
-                                            view.upgrade()?.update(cx, |this, cx| {
-                                                this.saved_replies_button(cx)
-                                            })
-                                        },
+                                    crate::channel::composer_box::Tool::in_menu(
+                                        crate::channel::composer_box::Section::Message,
+                                        move |cx| view.upgrade()?.read(cx).saved_replies_row(cx),
                                     )
                                 },
+                                crate::channel::composer_box::preview_tool(self.previewing),
                                 crate::channel::composer_box::help_tool(),
                             ])
                             .attach(
@@ -8342,8 +8348,9 @@ impl RightPaneView {
         )
     }
 
-    /// The date and mention type filters above Recent mentions.
-    fn mention_filters(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The date and mention type filters above Recent mentions, clear of the
+    /// header when they come `first`, with no tabs above them.
+    fn mention_filters(&self, first: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
         let view = cx.entity().downgrade();
         let label = t!("pane-search-no-bots");
@@ -8378,7 +8385,8 @@ impl RightPaneView {
             );
         div()
             .px(theme.space(4.))
-            .py(theme.space(1.))
+            .pt(theme.space(if first { 3. } else { 1. }))
+            .pb(theme.space(1.))
             .flex()
             .gap(theme.space(2.))
             .child(
@@ -8599,10 +8607,10 @@ impl RightPaneView {
                         .then(|| Self::mention_later(id, &item.post, cx));
                         let mark = if id == "right-pane.mentions" {
                             crate::saved_done::editable(cx)
-                                .then(|| Self::mention_mark(id, &item.post, cx))
+                                .then(|| Self::mention_mark(id, &item.post, cx).into_any_element())
                         } else {
                             (saved && crate::saved_done::editable(cx))
-                                .then(|| Self::saved_mark(id, &item.post.id, cx))
+                                .then(|| Self::saved_mark(id, &item.post.id, cx).into_any_element())
                         };
                         // A do-by date on a saved message still to do (#1742).
                         let due_button = (saved
@@ -9240,12 +9248,12 @@ impl RightPaneView {
         self.mention_wake = Some((next, task));
     }
 
-    /// Handled, or Undo on the Handled tab, beside a mention's Jump
+    /// Mark handled, or Undo on the Handled tab, beside a mention's Jump
     /// (#1638). Its label names whose message it is, as every row has one.
-    fn mention_mark(id: &str, post: &crate::channel::Post, cx: &App) -> Button {
+    fn mention_mark(id: &str, post: &crate::channel::Post, cx: &App) -> impl IntoElement + use<> {
         let done = crate::saved_done::mention_done(&post.id, cx);
         let post_id = post.id.to_string();
-        Button::new(gpui_kit::ElementId::Name(
+        let button = Button::new(gpui_kit::ElementId::Name(
             format!("{id}.{}.done", post.id).into(),
         ))
         .variant(ButtonVariant::Link)
@@ -9268,18 +9276,32 @@ impl RightPaneView {
         })
         .on_click(move |_, _, cx| {
             crate::saved_done::set_mentions(std::slice::from_ref(&post_id), !done, cx)
-        })
+        });
+        style::tipped(
+            gpui_kit::ElementId::Name(format!("{id}.{}.done.tip", post.id).into()),
+            if done {
+                t!("pane-mentions-undo-done-tip")
+            } else {
+                t!("pane-mentions-mark-done-tip")
+            },
+            button,
+        )
     }
 
-    /// To answer and Handled in Recent mentions (#1638).
+    /// Recent, Handled and Later in Recent mentions (#1638), once something
+    /// is handled or put off; until then all of it is recent. Recent carries
+    /// no count: mentions answered from the phone or in the channel look
+    /// unanswered here, so a number would be a backlog that isn't one.
     fn mention_tabs(
         &self,
         done_tab: bool,
         later_tab: bool,
-        (to_do, done, later): (usize, usize, usize),
-        handle: Option<(usize, bool)>,
+        (done, later): (usize, usize),
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Option<gpui_kit::Div> {
+        if done + later == 0 {
+            return None;
+        }
         let theme = UiTheme::read(cx);
         let view = cx.entity().downgrade();
         let tabs = crate::ui::toggle_group::ToggleGroup::new("right-pane.mentions.tabs")
@@ -9290,24 +9312,26 @@ impl RightPaneView {
             } else if done_tab {
                 "done"
             } else {
-                "to-do"
+                "recent"
             })])
             .item(
                 crate::ui::toggle_group::ToggleGroupItem::new(
-                    "right-pane.mentions.tabs.to-do",
-                    "to-do",
+                    "right-pane.mentions.tabs.recent",
+                    "recent",
                 )
-                .aria_label(t!("pane-mentions-to-do", count = to_do))
-                .child(t!("pane-mentions-to-do", count = to_do)),
+                .aria_label(t!("pane-mentions-recent"))
+                .child(t!("pane-mentions-recent")),
             )
-            .item(
-                crate::ui::toggle_group::ToggleGroupItem::new(
-                    "right-pane.mentions.tabs.done",
-                    "done",
+            .when(done > 0, |tabs| {
+                tabs.item(
+                    crate::ui::toggle_group::ToggleGroupItem::new(
+                        "right-pane.mentions.tabs.done",
+                        "done",
+                    )
+                    .aria_label(t!("pane-mentions-done", count = done))
+                    .child(t!("pane-mentions-done", count = done)),
                 )
-                .aria_label(t!("pane-mentions-done", count = done))
-                .child(t!("pane-mentions-done", count = done)),
-            )
+            })
             // Snoozed ones (#1825), while there are any.
             .when(later > 0, |tabs| {
                 tabs.item(
@@ -9331,42 +9355,80 @@ impl RightPaneView {
                 })
                 .ok();
             });
-        div()
-            .px(theme.space(4.))
-            .pt(theme.space(2.))
-            .pb(theme.space(1.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(theme.space(2.))
-            .child(tabs)
-            // Counted and done on the same mentions, those the filters
-            // show (#2169).
-            .when_some(
-                handle.filter(|(shown, filtered)| *shown > usize::from(!filtered)),
-                |row, (shown, filtered)| {
-                    let view = cx.entity().downgrade();
-                    let label = if filtered {
-                        t!("pane-mentions-handle-shown", count = shown)
-                    } else {
-                        t!("pane-mentions-handle-all")
-                    };
-                    row.child(
-                        Button::new("right-pane.mentions.handle-all")
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::Sm)
-                            .label(label)
-                            .on_click(move |_, _, cx| {
-                                view.update(cx, |pane, cx| pane.handle_all_mentions(cx))
-                                    .ok();
-                            }),
-                    )
-                },
-            )
+        Some(
+            div()
+                .px(theme.space(4.))
+                .pt(theme.space(2.))
+                .pb(theme.space(1.))
+                .flex()
+                .child(tabs),
+        )
     }
 
-    /// Marks every mention on To answer handled, those the filters show
+    /// Recent mentions' filter field and, where `handle` counts mentions to
+    /// mark (how many show, and whether filters narrowed them), a "…" menu
+    /// that marks them all: seldom needed, so not a button of its own.
+    fn mention_filter_row(
+        &self,
+        handle: Option<(usize, bool)>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = UiTheme::read(cx).clone();
+        // Counted and done on the same mentions, those the filters show
+        // (#2169).
+        let handle = handle.filter(|(shown, filtered)| *shown > usize::from(!filtered));
+        div()
+            .px(theme.space(4.))
+            .py(theme.space(1.))
+            .flex()
+            .items_center()
+            .gap(theme.space(2.))
+            .child(div().flex_1().min_w_0().child(self.list_filter_input(cx)))
+            .when_some(handle, |row, (shown, filtered)| {
+                let label = if filtered {
+                    t!("pane-mentions-handle-shown", count = shown)
+                } else {
+                    t!("pane-mentions-handle-all")
+                };
+                let more = t!("pane-mentions-more");
+                row.child(style::tipped(
+                    "right-pane.mentions.more.tip",
+                    more.clone(),
+                    Button::new("right-pane.mentions.more")
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Icon)
+                        .aria_label(more)
+                        .child(
+                            lucide(LucideIcon::Ellipsis)
+                                .size(scaled(&theme, metrics::ICON))
+                                .text_color(theme.colors.muted_foreground),
+                        )
+                        .opens_menu()
+                        .on_click(cx.listener(
+                            move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                                let view = cx.entity().downgrade();
+                                let item =
+                                    MenuItem::new("right-pane.mentions.handle-all", label.clone())
+                                        .on_click(move |_, _, cx| {
+                                            view.update(cx, |pane, cx| {
+                                                pane.handle_all_mentions(cx)
+                                            })
+                                            .ok();
+                                        });
+                                this.open_menu(
+                                    "mentions.more",
+                                    vec![item],
+                                    event.position(),
+                                    window,
+                                    cx,
+                                )
+                            },
+                        )),
+                ))
+            })
+    }
+
+    /// Marks every mention on Recent handled, those the filters show
     /// and that are loaded, and asks the window to offer Undo (#1715).
     fn handle_all_mentions(&mut self, cx: &mut Context<Self>) {
         let Some(RightPaneContent::Mentions(posts)) = &self.content else {
@@ -10089,24 +10151,22 @@ impl RightPaneView {
                 ChannelField::Purpose => t!("pane-edit-purpose"),
                 _ => t!("pane-edit-header"),
             };
-            div()
-                .flex_none()
-                .invisible()
-                .group_hover(group, |style| style.visible())
-                .child(
-                    Button::new(gpui_kit::ElementId::Name(format!("{group}.edit").into()))
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::IconSm)
-                        .aria_label(label)
-                        .child(
-                            lucide(LucideIcon::Pencil)
-                                .size(scaled(&theme, metrics::ICON_SMALL))
-                                .text_color(muted),
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(RightPaneEvent::EditChannel(edited.clone(), field))
-                        })),
-                )
+            // Always in view: this is where a channel is renamed and its
+            // header and purpose are edited.
+            div().flex_none().child(
+                Button::new(gpui_kit::ElementId::Name(format!("{group}.edit").into()))
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::IconSm)
+                    .aria_label(label)
+                    .child(
+                        lucide(LucideIcon::Pencil)
+                            .size(scaled(&theme, metrics::ICON_SMALL))
+                            .text_color(muted),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(RightPaneEvent::EditChannel(edited.clone(), field))
+                    })),
+            )
         };
         let person = match channel.kind {
             ChannelKind::Direct { .. } => channel.person.as_deref().cloned(),
@@ -10424,6 +10484,7 @@ impl RightPaneView {
             });
         let note = crate::user_notes::editable(cx).then(|| Self::channel_note(channel, &theme, cx));
         let only_for_me = Self::only_for_me(channel, &theme, cx);
+        let tasks = Self::channel_tasks(channel, &theme, cx);
         // Leaving sits on its own line, away from the toggles.
         div()
             .flex()
@@ -10433,7 +10494,8 @@ impl RightPaneView {
             .child(actions)
             .children(note)
             .children(only_for_me)
-            .when(kind_icon.is_some(), |actions| {
+            .children(tasks)
+            .when(kind_icon.is_some() && channel.rights.leave, |actions| {
                 actions.child(
                     Button::new("info.leave")
                         .variant(ButtonVariant::Ghost)
@@ -10455,6 +10517,49 @@ impl RightPaneView {
                         .on_click(move |_, window, cx| leave.open(window, cx)),
                 )
             })
+    }
+
+    /// What changes the channel as a whole, one to a line, as Mattermost's
+    /// channel settings have them; only what this user may do.
+    fn channel_tasks(
+        channel: &ChannelModel,
+        theme: &UiTheme,
+        cx: &mut Context<Self>,
+    ) -> Vec<Button> {
+        crate::channel::ChannelTask::of(channel)
+            .into_iter()
+            .map(|task| {
+                let id = channel.id.clone();
+                let color = if task == crate::channel::ChannelTask::Archive {
+                    theme.colors.destructive
+                } else {
+                    theme.colors.foreground
+                };
+                let label = task.label(Some(channel));
+                Button::new(gpui_kit::ElementId::Name(
+                    format!("info.task.{task:?}").into(),
+                ))
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::Sm)
+                .aria_label(label.clone())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme.space(1.5))
+                        .text_color(color)
+                        .children(task.icon().map(|glyph| {
+                            lucide(glyph)
+                                .size(scaled(theme, metrics::ICON_SMALL))
+                                .text_color(color)
+                        }))
+                        .child(label),
+                )
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(RightPaneEvent::ChannelTask(id.clone(), task))
+                }))
+            })
+            .collect()
     }
 
     fn channel_info_members_header(
@@ -11831,7 +11936,12 @@ impl Render for RightPaneView {
             Some(RightPaneContent::Thread(thread)) => root
                 .child(self.chromed_header(window, t!("pane-thread"), Some(thread.place()), cx))
                 .children(self.thread_only_chip(&thread, cx))
-                .child(div().flex_1().min_h_0().child(self.thread(&thread, cx))),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.thread(&thread, window, cx)),
+                ),
             Some(RightPaneContent::ChannelInfo(channel)) => root
                 .child(self.chromed_header(window, t!("pane-channel-info"), None, cx))
                 .child(
@@ -11953,8 +12063,14 @@ impl Render for RightPaneView {
                     });
                 self.time_mention_wake(now, cx);
                 let later_tab = self.mentions_later_tab && !later.is_empty();
-                let done_tab = self.mentions_done_tab && !later_tab;
-                let counts = (to_do.len(), done.len(), later.len());
+                let done_tab = self.mentions_done_tab && !later_tab && !done.is_empty();
+                // A tab that lost its last mention is left for good: marking
+                // another must not jump back to it.
+                if !posts.is_empty() {
+                    self.mentions_done_tab = done_tab;
+                    self.mentions_later_tab = later_tab;
+                }
+                let counts = (done.len(), later.len());
                 let tab = if later_tab {
                     later
                 } else if done_tab {
@@ -11978,28 +12094,23 @@ impl Render for RightPaneView {
                 };
                 let empty = if posts.is_empty() || filtered {
                     empty
-                } else if done_tab {
-                    (
-                        LucideIcon::CircleCheck,
-                        t!("pane-mentions-done-empty"),
-                        t!("pane-mentions-done-empty-detail"),
-                    )
                 } else {
                     (
                         LucideIcon::CircleCheck,
-                        t!("pane-mentions-to-do-empty"),
-                        t!("pane-mentions-to-do-empty-detail"),
+                        t!("pane-mentions-recent-empty"),
+                        t!("pane-mentions-recent-empty-detail"),
                     )
                 };
                 let marking = crate::saved_done::editable(cx);
                 root.child(self.chromed_header(window, t!("pane-mentions"), None, cx))
                     .when(!posts.is_empty() && marking, |root| {
-                        let handle = (!done_tab && !later_tab).then_some((shown.len(), filtered));
-                        root.child(self.mention_tabs(done_tab, later_tab, counts, handle, cx))
+                        root.children(self.mention_tabs(done_tab, later_tab, counts, cx))
                     })
                     .when(!posts.is_empty(), |root| {
-                        root.child(self.mention_filters(cx))
-                            .child(self.list_filter_row(cx))
+                        let handle =
+                            (marking && !done_tab && !later_tab).then_some((shown.len(), filtered));
+                        root.child(self.mention_filters(!marking || counts == (0, 0), cx))
+                            .child(self.mention_filter_row(handle, cx))
                     })
                     .child(self.listing("right-pane.mentions", &shown, empty, None, cx))
             }

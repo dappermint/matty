@@ -636,6 +636,9 @@ pub struct MainWindow {
     /// The channel Alt+Shift+Up/Down last reached: while it is open,
     /// Escape reads it and moves on to the next unread (#223).
     triaging: Option<gpui_kit::SharedString>,
+    /// Where the unread steps have been, by team, while it stays unread:
+    /// each is visited once before the walk moves on to other teams.
+    triage_walk: Vec<(Option<SharedString>, SharedString)>,
     /// Triage moved to another server: its first (or last) unread channel
     /// opens once its sidebar is here (#223).
     triage_on_load: Option<crate::sidebar::Step>,
@@ -743,6 +746,7 @@ impl MainWindow {
                 let ask_images = store.read(cx).get().load_remote_images == RemoteImages::Ask;
                 let words = store.read(cx).get().channel_keywords.clone();
                 let image_sites = store.read(cx).get().image_sites.clone();
+                let dms_unset = store.read(cx).get().visible_dms_unset;
                 let count_wide = store.read(cx).get().badge_muted_channel_wide;
                 if let Some(live) = this.live.as_mut() {
                     let update = live.set_names(names);
@@ -750,6 +754,10 @@ impl MainWindow {
                 }
                 if let Some(live) = this.live.as_mut() {
                     let update = live.set_date_style(crate::clock::date_style());
+                    this.apply_update(update, window, cx);
+                }
+                if let Some(live) = this.live.as_mut() {
+                    let update = live.set_dm_limit_unset(dms_unset);
                     this.apply_update(update, window, cx);
                 }
                 if let Some(live) = this.live.as_mut() {
@@ -860,6 +868,10 @@ impl MainWindow {
                 |_, _, _: &mut gpui_kit::App| {},
             )));
             crate::saved_replies::load(&crate::preview::saved_replies(), cx);
+            // Marks last as long as the window does.
+            cx.set_global(crate::saved_done::SavedDone::new(std::rc::Rc::new(
+                |_, _, _: &mut gpui_kit::App| {},
+            )));
         }
         let model = if crate::preview::enabled() {
             crate::preview::sidebar()
@@ -1228,7 +1240,7 @@ impl MainWindow {
             updater.read(cx).status(),
             crate::updater::UpdateStatus::Unsupported
         );
-        teams_model.update(cx, |teams, cx| teams.set_updates_itself(updates_itself, cx));
+        account.update(cx, |view, cx| view.set_updates_itself(updates_itself, cx));
         let drafts_model = if crate::preview::enabled() {
             crate::preview::drafts()
         } else {
@@ -1938,6 +1950,7 @@ impl MainWindow {
             reading_down: None,
             members_asked: None,
             triaging: None,
+            triage_walk: Vec::new(),
             triage_on_load: None,
             link_asked: None,
             others_asked: None,
@@ -2304,6 +2317,7 @@ impl MainWindow {
         // Nothing is on screen yet, so the update has nothing to show.
         self.recall_places(&account.data_key(), &mut live, cx);
         let _ = live.set_names(self.settings.read(cx).get().name_format);
+        let _ = live.set_dm_limit_unset(self.settings.read(cx).get().visible_dms_unset);
         let _ = live.set_count_muted_wide(self.settings.read(cx).get().badge_muted_channel_wide);
         let _ = live.set_channel_words(&self.settings.read(cx).get().channel_keywords);
         let _ = live.set_ask_remote_images(
@@ -7197,7 +7211,13 @@ impl MainWindow {
                 }
             }
             ChannelEvent::OpenNextUnread => {
-                self.step_unread(crate::sidebar::Step::Next, window, cx)
+                self.step_unread(crate::sidebar::Step::Next, window, cx);
+                // The button would keep the focus and take the next Space
+                // as another press.
+                if !self.threads_open {
+                    self.channel
+                        .update(cx, |channel, cx| channel.focus_composer(window, cx));
+                }
             }
             ChannelEvent::SuggestPeople(term) => {
                 // The mistyped mention check (#1853) needs the whole
@@ -7842,6 +7862,13 @@ impl MainWindow {
                 if let Some(view) = self.info_view(id, cx) {
                     crate::popout::in_its_window(&view, window, cx, |window, cx| {
                         view.update(cx, |view, cx| view.edit_channel(*field, window, cx));
+                    });
+                }
+            }
+            RightPaneEvent::ChannelTask(id, task) => {
+                if let Some(view) = self.info_view(id, cx) {
+                    crate::popout::in_its_window(&view, window, cx, |window, cx| {
+                        view.update(cx, |view, cx| view.run_task(*task, window, cx));
                     });
                 }
             }
@@ -12489,12 +12516,8 @@ impl MainWindow {
                 window,
                 cx,
             ))
-            .child(dialog(
-                "messaging-help",
-                &self.messaging_help.read(cx).handle().clone(),
-                dialog_popup("messaging-help.popup", crate::t!("help-label"), cx)
-                    .max_w(UiTheme::read(cx).space(180.))
-                    .child(self.messaging_help.clone()),
+            .child(crate::messaging_help::help_dialog(
+                &self.messaging_help,
                 window,
                 cx,
             ))

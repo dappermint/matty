@@ -14,7 +14,7 @@ What you type and leave unsent is kept as a draft, even when you switch channels
 
 ## Formatting
 
-Messages use Markdown, as in Mattermost: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, code blocks between three backticks, `> quotes`, lists, tables, links and headings. The **formatting bar** ([[Ctrl+Alt+T]]) has buttons for all of them. Shortcuts work on the selected text:
+Messages use Markdown, as in Mattermost: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, code blocks between three backticks, `> quotes`, lists, tables, links and headings. The **formatting bar** ([[Ctrl+Alt+T]]) has buttons for the everyday ones; code blocks, checklists, tables, dates, Preview and saved replies are in its **…** menu, by name. Shortcuts work on the selected text:
 
 - [[Ctrl+B]] bold, [[Ctrl+I]] italic, [[Ctrl+Shift+X]] strikethrough, [[Ctrl+Shift+C]] inline code
 - [[Ctrl+Alt+K]] link, [[Shift+Alt+9]] quote, [[Shift+Alt+8]] bulleted list, [[Shift+Alt+7]] numbered list
@@ -62,11 +62,11 @@ Click the clock button beside Send to post later: tomorrow morning, next Monday,
 
 ## Priority and acknowledgements
 
-Where your server allows it, the priority button in the box marks a message **Important** or **Urgent**, asks people to **acknowledge** it, or keeps notifying the people mentioned until they read it (persistent notifications). An **Acknowledge** button appears on such messages.
+Where your server allows it, the priority button in the formatting bar marks a message **Important** or **Urgent**, asks people to **acknowledge** it, or keeps notifying the people mentioned until they read it (persistent notifications). An **Acknowledge** button appears on such messages.
 
 ## Burn-on-read messages
 
-Where your server has it on, the flame button in the box sends a message that each person sees only after clicking it, and that is deleted for them a set time after they open it. As the sender you can delete it for everyone at once.
+Where your server has it on, **Burn-on-read** in the formatting bar's **…** menu sends a message that each person sees only after clicking it, and that is deleted for them a set time after they open it. As the sender you can delete it for everyone at once.
 
 ## Slash commands
 

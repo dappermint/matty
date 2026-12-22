@@ -17,6 +17,15 @@ Fixed, Removed.
 
 ### Changed
 
+- On a new install, **Direct messages** shows 40 conversations and the clock is 12-hour, as in Mattermost for an account that never chose, dates are written as in your region, and Matty doesn't ask before you reply to a thread that has been quiet for a month. If you already use Matty, all four stay as they were; **Reset all local settings** gives you the new ones.
+- On Linux and Windows the server menu is about servers, and **Quit Matty**. **Settings**, with its key, **About Matty**, the logs folder and **Check for updates** are in your account menu, the last three under **Help**.
+- **Recent mentions** opens on the recent ones, without a count of what is left to answer. The tabs **Recent** and **Handled (N)** appear once you mark one with **Mark handled**. **Mark all handled** is in the **…** menu beside the filter. Mentions you marked before stay marked.
+- The channel menu is shorter. Renaming a channel, its header, purpose and banner, managing members, converting, archiving and **New channel like this** are in **Channel info**, whose pencils are always in view now, and in the command palette. From a pop-out window, renaming and archiving open in the main window. **Alerts and reminders** and **View options** are one submenu, **View and alerts**, and **Copy new messages** is under **Find in here**.
+- **Channel info** doesn't offer to leave a channel nobody can leave, such as Town Square.
+- The sidebar has one field, **Search or jump…**, for channels, people and messages. It opens the quick switcher, which has **Search messages** under its list, or **Search messages for “…”** once you type. **Ctrl+K** and **Ctrl+Shift+F** work as before, and **Ctrl+Shift+F** in the switcher searches for what you typed there.
+- The unread filter's button has a dot while a mention or a direct message is waiting, and is a calm grey instead of black while it's on.
+- **Next unread** (Alt+Shift+Down, and the line at the end of a channel) finishes this team before it moves to another team or server: the channels below, then the ones above, then Threads. What you keep unread is visited once, so it doesn't hold you there. The line is quieter, and its key is in its tooltip.
+- The message box shows fewer buttons: bold, italic, strikethrough, text style, link, code, quote, the two lists and priority. Code block, checklist, table, date, burn-on-read, saved replies, preview and help are in the **…** menu at the end of the bar, by name and with their keys. In a narrow window the buttons that no longer fit are at the top of the same menu. The **@** button is gone; type @ to mention someone. With the bar hidden, the command palette also saves, edits, pins and deletes saved replies.
 - A message's menu is shorter and the same everywhere: in a channel, in a thread, in split view, in a pop-out window, on right-click and from **More actions** on the hover toolbar. **Pin to channel** and **Reply with a saved reply** are now under **More**, and so is what was in **Copy and view options**: **Copy as**, **View source** and saving code or a table to a file. **P** still pins a selected message.
 - In a thread, what concerns the whole thread, such as **Copy thread** and **Links in this thread**, is under **More › This thread**.
 - **Settings** is shorter. Each page shows what most people change, and the rest of a card is behind **More options**, which says how many of its settings you changed. **Notifications** has six cards instead of nineteen. Nothing was removed, and search finds every setting; select a result's heading to go to it on its page.
@@ -32,6 +41,9 @@ Fixed, Removed.
 
 ### Fixed
 
+- In an empty message box, Up moves through an open menu of the box, such as **Text style**, instead of editing your last message.
+- The calendar for a date has the keyboard as soon as it opens from a menu: arrows move, Enter picks.
+- **Messaging help** opens in a pop-out window too.
 - While its channel is open, a message in a thread can do what it can in the channel. You can edit and delete the thread's first message there, and its menu now also has following, replying with a saved reply, ticking tasks, selecting from here to newest, saving code or a table to a file, searching the day, moving, reporting, opening an issue and the actions of your server's Apps. **Shift+U** marks a thread read up to the selected reply.
 - The menu of a message that wasn't sent has **Retry** in a channel too.
 - Every row of the channel and message menus works in split view's second pane and in pop-out windows. Muting, copying the channel's link, managing members, edit history, reporting and saving a file, among others, did nothing there.
@@ -42,6 +54,7 @@ Fixed, Removed.
 - **Reply with a saved reply** brings the reply along from split view's second pane and from a pop-out window. The thread opened empty.
 - **Channel info** follows the channel you switch to. It could stay on the one before, with that channel's Mute and Leave.
 - In split view, the command palette lists and runs the commands of the pane you're in. In the second pane it had none.
+- After **Next unread** at the end of a channel, what you type goes to the message box. A space opened the next unread channel instead.
 - **Jump to date** starts on the calendar, so the arrow keys and Enter pick a day.
 
 ## [1.0.3] - 2026-12-22

@@ -334,6 +334,81 @@ fn every_channel_account_and_server_item_is_in_the_palette(cx: &mut TestAppConte
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The channel menu is short: what changes the channel itself is in Channel
+/// info, and still a palette command.
+#[gpui_kit::test]
+fn the_channel_menu_leaves_changing_the_channel_to_its_info(cx: &mut TestAppContext) {
+    let (view, mut cx) = open(cx);
+    let cx = &mut cx;
+    cx.dispatch_action(actions::FocusComposer);
+    draw(cx);
+    let rows = listed(&view, cx);
+    click("Channel menu", MouseButton::Left, cx);
+    assert_eq!(
+        top_level(cx),
+        [
+            "info",
+            "favorite",
+            "mute",
+            "notifications",
+            "copy-link",
+            "find",
+            // Then Move to, on a server that sent its categories.
+            "view",
+            "add-members",
+            "leave"
+        ]
+    );
+    press("escape", cx);
+    for id in [
+        "header",
+        "purpose",
+        "rename",
+        "manage-members",
+        "create-like",
+        "convert",
+        "archive",
+    ] {
+        assert!(rows.contains_key(&format!("channel.menu.{id}")), "{id}");
+    }
+
+    // Each of them is in Channel info, on screen without a hover, and opens
+    // what the menu opened.
+    for button in [
+        "Rename channel",
+        "Add a channel purpose",
+        "Edit channel header",
+        "Convert to private channel…",
+        "Archive channel…",
+    ] {
+        click("Channel info", MouseButton::Left, cx);
+        click(button, MouseButton::Left, cx);
+        assert!(!dialogs(cx).is_empty(), "{button} opens a dialog");
+        press("escape", cx);
+        assert!(dialogs(cx).is_empty(), "{button}: Escape closes it");
+        click("Close", MouseButton::Left, cx);
+    }
+}
+
+/// The labels of the dialogs on screen.
+fn dialogs(cx: &mut VisualTestContext) -> Vec<String> {
+    use gpui_kit::test::TestQueryExt as _;
+    draw(cx);
+    cx.update(|window, _| {
+        window
+            .elements()
+            .into_iter()
+            .filter(|element| {
+                matches!(
+                    element.role(),
+                    Some(gpui_kit::Role::Dialog | gpui_kit::Role::AlertDialog)
+                )
+            })
+            .map(|element| element.label().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
 /// What the element labelled `label` holds.
 fn value(label: &str, cx: &mut VisualTestContext) -> String {
     use gpui_kit::test::TestQueryExt as _;
@@ -435,5 +510,66 @@ fn a_key_opens_the_focused_rows_menu(cx: &mut TestAppContext) {
         );
         press("escape", cx);
         assert!(cx.debug_bounds("menu-popup-0").is_none());
+    }
+}
+
+/// The selected message's commands as the palette names them, by id: an
+/// item's name tells whether its message is pinned, saved and so on.
+fn named(view: &AnyView, cx: &mut VisualTestContext) -> BTreeMap<String, String> {
+    cx.dispatch_action(actions::CommandPalette);
+    draw(cx);
+    let commands = cx.update(|_, cx| test_support::palette_commands(view, cx));
+    press("escape", cx);
+    commands
+        .into_iter()
+        .filter(|(id, _, _)| id.starts_with("post."))
+        .map(|(id, name, _)| (id, name.to_string()))
+        .collect()
+}
+
+/// The letter beside an item runs it while the menu is open, also when the
+/// item is in the closed More submenu, as **Pin to channel** (P) is. The
+/// menu, the selected message under it and type-ahead all hear letters:
+/// one press runs one command, and the rest of a typed word runs none.
+#[gpui_kit::test]
+fn a_letter_in_the_open_menu_runs_one_command(cx: &mut TestAppContext) {
+    let (view, mut cx) = open(cx);
+    let cx = &mut cx;
+    cx.dispatch_action(actions::FocusComposer);
+    draw(cx);
+    press("shift-tab", cx);
+    for (keys, item, name) in [
+        ("p", "post.menu.pin", "Unpin from channel"),
+        ("p", "post.menu.pin", "Pin to channel"),
+        ("p i n", "post.menu.pin", "Unpin from channel"),
+        ("s", "post.menu.save", "Unsave"),
+        // No item has it, and no label starts with it.
+        ("x", "", ""),
+    ] {
+        let before = named(&view, cx);
+        press("shift-f10", cx);
+        assert!(
+            !top_level(cx).contains(&"pin".to_owned()),
+            "Pin is in the closed More"
+        );
+        press(keys, cx);
+        assert_eq!(cx.debug_bounds("menu-popup-0").is_some(), item.is_empty());
+        if item.is_empty() {
+            press("escape", cx);
+        }
+        assert!(dialogs(cx).is_empty(), "{keys:?} opens nothing");
+        assert_eq!(value("Message", cx), "", "{keys:?} types nothing");
+        let after = named(&view, cx);
+        assert!(before.keys().eq(after.keys()), "{keys:?}");
+        let changed: Vec<_> = after
+            .iter()
+            .filter(|(id, name)| before.get(*id) != Some(name))
+            .map(|(id, name)| (id.as_str(), name.as_str()))
+            .collect();
+        let expected: Vec<_> = (!item.is_empty())
+            .then_some((item, name))
+            .into_iter()
+            .collect();
+        assert_eq!(changed, expected, "{keys:?}");
     }
 }

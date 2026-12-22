@@ -546,20 +546,29 @@ impl SidebarModel {
     }
 
     /// The nearest unread row past the selection in `step`'s direction,
-    /// without wrapping at the ends; from no selection, the first (or
-    /// last) unread row. Muted channels never count as unread.
-    pub fn unread_ahead(&self, step: Step) -> Option<SharedString> {
-        let order: Vec<&ChannelRow> = self.rows().collect();
+    /// then on from the other end, leaving out the selection itself and
+    /// what `skip` names; from no selection, the first (or last) one.
+    /// Muted channels never count as unread.
+    pub fn next_unread(
+        &self,
+        step: Step,
+        skip: impl Fn(&SharedString) -> bool,
+    ) -> Option<SharedString> {
+        let rows: Vec<&ChannelRow> = self.rows().collect();
         let at = self
             .selected
             .as_ref()
-            .and_then(|id| order.iter().position(|row| &row.id == id));
-        let unread = |row: &&&ChannelRow| row.unread && !row.muted;
-        match (at, step) {
-            (None, Step::Next) => order.iter().find(unread),
-            (None, Step::Previous) => order.iter().rev().find(unread),
-            (Some(at), Step::Next) => order[at + 1..].iter().find(unread),
-            (Some(at), Step::Previous) => order[..at].iter().rev().find(unread),
+            .and_then(|id| rows.iter().position(|row| &row.id == id));
+        let (before, after) = match at {
+            Some(at) => (&rows[..at], &rows[at + 1..]),
+            None => (&rows[..0], &rows[..]),
+        };
+        let unread = |row: &&&ChannelRow| {
+            row.unread && !row.muted && self.selected.as_ref() != Some(&row.id) && !skip(&row.id)
+        };
+        match step {
+            Step::Next => after.iter().chain(before).find(unread),
+            Step::Previous => before.iter().rev().chain(after.iter().rev()).find(unread),
         }
         .map(|row| row.id.clone())
     }
@@ -2391,7 +2400,7 @@ impl SidebarView {
     }
 
     /// Spec §2.2: a search field look-alike that opens the quick switcher,
-    /// and the New menu.
+    /// which finds messages too, and the unread filter.
     fn jump_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = UiTheme::read(cx).clone();
         let loading = self.model.loading;
@@ -2402,9 +2411,10 @@ impl SidebarView {
         // page's mode, else a wash of the sidebar's own text color (#855).
         let palette = Palette::read(cx);
         let quiet = theme.colors.sidebar_muted_foreground();
-        // Two icon buttons, gaps and insets leave the rest for Jump and its shortcut.
+        // The filter, the magnifier, gaps and insets leave the rest for the
+        // words and the shortcut; the tooltip has it where they don't fit.
         let show_shortcut =
-            f32::from(self.navigation.navigation_width) >= 92. + 110. * theme.text_scale;
+            f32::from(self.navigation.navigation_width) >= 64. + 176. * theme.text_scale;
         let jump = Button::new("sidebar.jump")
             .variant(ButtonVariant::Sidebar)
             .border_color(theme.colors.sidebar_border)
@@ -2416,14 +2426,20 @@ impl SidebarView {
             .flex_1()
             .min_w_0()
             .h(height)
-            .pl(theme.space(2.5))
-            .pr(theme.space(1.5))
-            .gap(theme.space(2.))
+            .pl(theme.space(2.))
+            .pr(theme.space(1.))
+            .gap(theme.space(1.5))
             .rounded(scaled(&theme, 7.))
             .justify_start()
             .bg(palette.sidebar_field)
             .text_color(quiet)
             .font_weight(gpui_kit::FontWeight::NORMAL)
+            .child(
+                lucide(LucideIcon::Search)
+                    .flex_none()
+                    .size(scaled(&theme, metrics::ICON_SMALL))
+                    .text_color(quiet),
+            )
             .child(
                 div()
                     .flex_1()
@@ -2445,25 +2461,32 @@ impl SidebarView {
         // The unread filter as a visible toggle (it was the Unreads row and
         // a section menu item; docs/specs/sidebar-places-and-switching.md §4).
         let on = self.unreads_only;
+        // A dot while the filter would show something that asks for the
+        // user. On, the list itself says so.
+        let waiting = !on
+            && self
+                .model
+                .rows()
+                .any(|row| !row.muted && asks_for_user(row));
+        let filter_label = if waiting {
+            t!("sidebar-show-unread-waiting")
+        } else {
+            t!("sidebar-show-unread-only")
+        };
+        let filter_tip = crate::actions::tooltip_text(&filter_label, "Unreads filter"); // i18n-ignore: a keymap row's label
         let filter = Toggle::new("sidebar.filter")
             .variant(crate::ui::toggle::ToggleVariant::Sidebar)
             .size(ToggleSize::Sm)
             .pressed(on)
             .px_0()
             .disabled(loading)
-            .aria_label(t!("sidebar-show-unread-only"))
+            .aria_label(filter_label.clone())
             .w(height)
             .h(height)
             .rounded(scaled(&theme, 7.))
-            .map(|toggle| {
-                if on {
-                    toggle
-                        .bg(theme.colors.sidebar_primary)
-                        .border_color(theme.colors.sidebar_primary)
-                } else {
-                    toggle
-                }
-            })
+            // Pressed is a state, not a call to act: neutral, as the
+            // selected row is.
+            .when(on, |toggle| toggle.bg(theme.colors.sidebar_accent))
             .on_change(|_, window, cx| {
                 window.dispatch_action(Box::new(crate::actions::UnreadsFilter), cx)
             })
@@ -2471,43 +2494,39 @@ impl SidebarView {
                 lucide(LucideIcon::ListFilter)
                     .size(scaled(&theme, metrics::ICON))
                     .text_color(if on {
-                        theme.colors.sidebar_primary_foreground
+                        theme.colors.sidebar_foreground
                     } else {
                         quiet
                     }),
-            );
+            )
+            .when(waiting, |toggle| {
+                toggle.child(
+                    div()
+                        .absolute()
+                        .top(scaled(&theme, 4.))
+                        .right(scaled(&theme, 4.))
+                        .size(scaled(&theme, 6.))
+                        .rounded_full()
+                        .bg(theme.colors.sidebar_foreground)
+                        .debug_selector(|| "sidebar.filter.dot".into()),
+                )
+            });
         div()
             .px(scaled(&theme, 10.))
             .pb(theme.space(2.))
             .flex()
             .items_center()
             .gap(theme.space(1.5))
-            .child(jump)
-            .child(style::tipped(
-                "sidebar.search.tip",
-                crate::actions::tooltip_text(&t!("pane-search-placeholder"), "Search"),
-                Button::new("sidebar.search")
-                    .variant(ButtonVariant::Sidebar)
-                    .size(ButtonSize::IconSm)
-                    .w(height)
-                    .h(height)
-                    .rounded(scaled(&theme, 7.))
-                    .disabled(loading)
-                    .aria_label(t!("pane-search-placeholder"))
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::actions::Search), cx)
-                    })
-                    .child(
-                        lucide(LucideIcon::Search)
-                            .size(scaled(&theme, metrics::ICON))
-                            .text_color(quiet),
-                    ),
-            ))
-            .child(style::tipped(
-                "sidebar.filter.tip",
-                crate::actions::tooltip_text(&t!("sidebar-show-unread-only"), "Unreads filter"),
-                filter,
-            ))
+            .child(
+                style::tipped(
+                    "sidebar.jump.tip",
+                    crate::actions::tooltip_text(&t!("sidebar-jump-tip"), "Quick switcher"),
+                    jump.w_full(),
+                )
+                .flex_1()
+                .min_w_0(),
+            )
+            .child(style::tipped("sidebar.filter.tip", filter_tip, filter))
     }
 
     /// The drawer's top row: room for the window controls, then Close.
@@ -4499,16 +4518,28 @@ mod tests {
     }
 
     #[test]
-    fn unread_ahead_stops_at_the_ends() {
+    fn the_next_unread_wraps_and_leaves_out_the_selection() {
         // b and e are unread; the others are read or muted.
-        assert_eq!(model("a").unread_ahead(Step::Next).as_deref(), Some("b"));
-        assert_eq!(model("b").unread_ahead(Step::Next).as_deref(), Some("e"));
-        assert_eq!(model("e").unread_ahead(Step::Next), None);
-        assert_eq!(model("b").unread_ahead(Step::Previous), None);
+        let next = |from: &str, step| model(from).next_unread(step, |_| false);
+        assert_eq!(next("a", Step::Next).as_deref(), Some("b"));
+        assert_eq!(next("b", Step::Next).as_deref(), Some("e"));
+        assert_eq!(next("e", Step::Next).as_deref(), Some("b"), "round the end");
+        assert_eq!(next("b", Step::Previous).as_deref(), Some("e"));
+        assert_eq!(
+            model("e").next_unread(Step::Next, |id| id == "b"),
+            None,
+            "never the open channel, and never one left out"
+        );
         let mut fresh = model("a");
         fresh.selected = None;
-        assert_eq!(fresh.unread_ahead(Step::Next).as_deref(), Some("b"));
-        assert_eq!(fresh.unread_ahead(Step::Previous).as_deref(), Some("e"));
+        assert_eq!(
+            fresh.next_unread(Step::Next, |_| false).as_deref(),
+            Some("b")
+        );
+        assert_eq!(
+            fresh.next_unread(Step::Previous, |_| false).as_deref(),
+            Some("e")
+        );
     }
 
     /// #124: the Threads entry shows its mentions as channel rows do,

@@ -77,25 +77,47 @@ pub fn act_as(
     build(id.into(), label.into(), listed, Rc::new(run))
 }
 
+/// An item that does what the keymap row `binding` does, under that row's
+/// name and with its keys, as the palette lists the row.
+pub fn act_bound(
+    id: impl Into<SharedString>,
+    binding: &str,
+    run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> MenuItem {
+    let row = crate::actions::bindings()
+        .into_iter()
+        .find(|row| row.label == binding);
+    let label = row.map_or_else(|| binding.to_owned().into(), |row| row.name());
+    let item = act(id, label, run);
+    match crate::actions::keys_for(binding) {
+        Some(keys) => item.shortcut(keys),
+        None => item,
+    }
+}
+
+/// The menu item for a command the palette lists by itself.
+pub fn of(command: ChannelCommand) -> MenuItem {
+    let run = command.run;
+    act(command.id, command.label, move |_, window, cx| {
+        run(window, cx)
+    })
+}
+
 /// Menu items the palette leaves out because another of its rows does the
 /// same: a menu id, or the start of a submenu's, and that row's (a menu id
 /// or a keymap label). The one list of what a menu holds that the palette
 /// does not list under the item's own id; each is dropped only while its
 /// row is there ([`same_as`]).
-const SAME_AS: [(&str, &str); 19] = [
+const SAME_AS: [(&str, &str); 15] = [
     // The keymap's rows, with their keys.
     ("account.preferences", "Settings"), // i18n-ignore: keymap row labels
-    ("teams.app.settings", "Settings"),  // i18n-ignore: keymap row labels
     ("account.help.shortcuts", "Keyboard shortcuts"), // i18n-ignore: keymap row labels
-    ("teams.app.shortcuts", "Keyboard shortcuts"), // i18n-ignore: keymap row labels
     ("teams.app.quit", "Quit Matty"),    // i18n-ignore: keymap row labels
     ("sidebar.row.split", "Open in split view"), // i18n-ignore: keymap row labels
     ("sidebar.row.pop-out", "Open in new window"), // i18n-ignore: keymap row labels
     // Signed out, too.
     ("account.help.about", "app.about"),
-    ("teams.app.about", "app.about"),
     // In both the account's menu and the server's.
-    ("teams.app.report", "account.help.report-matty"),
     ("teams.add-server", "account.add-server"),
     // In both the open channel's own menu and its sidebar row's.
     ("sidebar.row.read", "channel.mark-read"),

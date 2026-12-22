@@ -122,6 +122,7 @@ chan-save-table-first = Saved the first table as { $file }.
 chan-save-table-failed = Could not save the table. Try another folder.
 chan-save-code = Save code as a file…
 chan-next-unread = Next unread: { $channel }
+chan-next-unread-tip = Go to the next unread
 chan-next-unread-mentions = Next unread: { $channel } · { $count ->
     [one] 1 mention
    *[other] { $count } mentions
@@ -298,8 +299,7 @@ chan-download-all = Download all { $count } files
 chan-menu = Channel menu
 chan-menu-notifications = Notifications…
 chan-menu-find = Find in here
-chan-menu-alerts = Alerts and reminders
-chan-menu-shown = View options
+chan-menu-view = View and alerts
 chan-menu-mute-channel = Mute channel
 chan-menu-unmute-channel = Unmute channel
 chan-menu-mute-conversation = Mute conversation
@@ -396,7 +396,6 @@ chan-code = Code
 chan-show-formatting = Show formatting
 chan-hide-formatting = Hide formatting
 chan-preview = Preview
-chan-mention = Mention someone
 chan-send = Send
 # Under the composer, at its right end: opens the messaging help.
 chan-drop = Files go into the message you are writing.
@@ -531,7 +530,10 @@ burn-confirm-sender = This message will be permanently deleted for all recipient
 burn-confirm = Delete Now
 burn-reveal-offline = Couldn't reveal the message. Try again once you're connected.
 burn-button-title = Burn-on-read
-burn-button-hint = Message will be deleted for a recipient { $minutes } minutes after they open it
+burn-button-hint = { $minutes ->
+        [one] Deleted { $minutes } minute after it is opened
+       *[other] Deleted { $minutes } minutes after it is opened
+    }
 burn-label-minutes = BURN ON READ ({ $minutes }m)
 burn-label-hours = BURN ON READ ({ $hours }h)
 burn-label-hours-minutes = BURN ON READ ({ $hours }h { $minutes }m)

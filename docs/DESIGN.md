@@ -269,8 +269,13 @@ machine falls back to Plex, and Settings says so.
     under "More" (with the hidden teams' count), and a + joins another team
     when nothing overflows. The current team always has a tab. Team
     shortcuts (Cmd/Ctrl+Alt+1…9) are unchanged.
-  - **Jump row**: a 30px field look-alike ("Jump to…", ⌘K) that opens the
-    quick switcher, Search and the unread filter toggle.
+  - **Jump row**: a 30px field look-alike ("Search or jump…", ⌘K) that
+    opens the quick switcher, and the unread filter toggle. There is no
+    second search button: the empty switcher has "Search messages" under
+    its list and a typed one "Search messages for …" in it. The filter
+    carries a 6px dot while it would show a mention or an unread direct
+    message; pressed, it is `sidebar-accent`, a state and not a call to
+    act.
   - **Places**: Threads always, and Drafts while there are drafts, drawn
     like channel rows. The sidebar is a list of places: exactly one row is
     selected. Recent mentions and Saved messages are panels: toggles at the
@@ -413,6 +418,10 @@ machine falls back to Plex, and Settings says so.
   caption "#channel · Today" with a Jump link on the right, drawn as an
   ordinary message (author, time, body, reactions, no hover toolbar), and
   a hairline separates entries. Empty listings say how a post gets there.
+  Recent mentions opens on all of them, without a count: it can't know what
+  was answered elsewhere. Tabs, Recent, Handled (N) and Later (N), appear
+  once something is handled or put off. Mark all handled is in the ⋯ menu
+  beside the filter field.
 - **Drafts view** replaces the channel when the sidebar's Drafts row is
   chosen: a header with the unsent count, then one `card` per draft at
   most 760px wide: where it goes ("#design" or "Reply in #general" with
@@ -430,8 +439,8 @@ machine falls back to Plex, and Settings says so.
   `@username ` into the composer and focuses it. Nothing else lives on the
   card; everything about a person beyond this belongs in the right pane.
 - **Search** (PLAN §3 M1 "Search, saved and pinned") starts from the quick
-  switcher: any typed query adds a last row, "Search messages for …", and
-  Cmd+Shift+F opens the pane with an empty field (`design-21`). The right
+  switcher: "Search messages" under its list, or once something is typed a
+  last row, "Search messages for …". Cmd+Shift+F, there too, opens the pane with an empty field (`design-21`). The right
   pane shows the query in an `input` with a syntax hint before searching.
   Filters shows the active count. Results show "N results for …" and the same
   listing as Saved and Mentions (channel and day caption, Jump). While the
@@ -577,7 +586,10 @@ machine falls back to Plex, and Settings says so.
   apply before sync connects; a preference the account never set leaves
   the local choice alone. The clock applies to every time Matty prints:
   post headers, gutter times, "Last reply", the Threads list
-  (`design-18`); 24-hour is the default.
+  (`design-18`). A new install starts with what Mattermost shows an account
+  that never chose, a 12-hour clock and 40 direct messages, and writes dates
+  as the computer's region does. Someone with a settings file from before
+  keeps 24-hour, 20 and the month first (`Settings::before_1_1`).
   "Send messages with" picks Enter (default; Shift+Enter for a new line),
   Ctrl+Enter (Cmd+Enter on macOS; Enter then starts a new line) or "Enter,
   but not in code": inside a code block opened with ``` and not yet
@@ -586,16 +598,22 @@ machine falls back to Plex, and Settings says so.
   and in thread replies (`design-30`).
   Every change applies as it is made; there is no Save button.
 - **Channel menu** (PLAN §3 M1 channel management): the channel name in
-  the header is a gpuicn `Menu` trigger with a chevron: "Edit header…",
-  "Edit purpose…", "Rename channel…" and "Leave channel…" (`design-31`);
-  conversations with people only get the header. The three edits share
+  the header is a gpuicn `Menu` trigger with a chevron, in three groups:
+  Channel info, Add to favorites, Mute channel ▸, Notifications…, Copy
+  link | Find in here ▸, Move to ▸, View and alerts ▸ | Add members…,
+  Leave channel…. What changes the channel itself is in Channel info, for
+  those who may: a pencil beside the name, purpose and header, Manage at
+  the members, and at the end Channel banner…, New channel like this…,
+  Convert to private channel… and Archive channel…. The command palette
+  lists all of them. Conversations with people keep Edit header… and Close
+  in the menu. The three edits share
   one dialog (`channel_settings.rs`): a title and one line on where the
   text shows, a `Field` prefilled with the current value, a live
   "67 / 1024" count that turns into the field error past Mattermost's
   limit, Enter saves. Leave uses the same alert dialog as the info pane
   and lands on the first remaining public channel.
-- **Notifications** per channel (PLAN §3 M1): the first entry
-  of the channel menu opens a dialog with four controls: "Notify me
+- **Notifications** per channel (PLAN §3 M1): Notifications…
+  in the channel menu opens a dialog with four controls: "Notify me
   about" (Use my default, with what that is in brackets, All new messages,
   Mentions and direct messages, Nothing), Mute channel, Replies in threads
   I follow, and Sound. The rest, such as the phone's own level, ignoring
@@ -745,11 +763,18 @@ machine falls back to Plex, and Settings says so.
 - **Writing**. Composers follow Mattermost's layout at every width: the
   formatting bar under the text, then Aa, the paperclip, emoji, scheduling
   and Send at its right end. Bold, italic, strikethrough and Text style,
-  link, code and quote, then the lists, then what Matty adds (code block,
-  checklist, table, date, priority, burn-on-read, Preview, saved replies,
-  mention). A 1px `input`-colored divider separates each pair of groups
-  shown, and comes before More formatting options when the bar runs short
-  and folds the rest there, keeping bold, italic and priority longest. The
+  link, code and quote, then the bulleted and numbered lists, then
+  priority. More formatting options (…) is a menu with the rest at every
+  width, each row with an icon, its name in the command palette and its
+  key: code block, checklist, table and date (and in a table, what edits
+  it), then burn-on-read (checked while on) and saved replies, then
+  Preview and help. It is built when it opens. A choice gives focus back
+  to the text and acts on what is selected there. A priority or burn-on-read that is on is a chip at the top of
+  the box, and the command palette has all of them while the bar is
+  hidden. A 1px `input`-colored divider separates each pair of groups
+  shown. A bar that runs short folds more of itself into the top of that
+  menu, in the bar's order,
+  keeping bold, italic and priority longest. The
   fold is measured, dividers included, in the frame that draws it, so
   opening a thread never shows the old layout first. Aa or
   Cmd/Ctrl+Alt+T hides the bar (kept as `hide_formatting`). The text then
@@ -763,7 +788,7 @@ machine falls back to Plex, and Settings says so.
   anywhere inside the box. The placeholder says "Write to <channel>" (or
   the person) and "Reply to this thread…", in the quietest step of the
   text color that still reads at 4.5:1.
-  Help, under the box at the right, opens the messaging help, whose pages
+  Help, last in More formatting options, opens the messaging help, whose pages
   scroll in a ScrollArea with its scrollbar. Close Preview directly in its
   header.
 - **Pop-out windows** (#222): "Open in new window" on a sidebar row, a

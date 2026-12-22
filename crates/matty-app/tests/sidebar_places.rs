@@ -311,3 +311,108 @@ fn close_read_conversations_keeps_the_unread_ones(cx: &mut gpui_kit::TestAppCont
     // The unread one stays.
     assert_eq!(rows(&mut cx), vec!["Lena Fischer".to_owned()]);
 }
+
+/// Next unread finishes this team before it leaves: the channels below, the
+/// ones above, then its unread threads, and only then the next team. The
+/// line at the end of the channel names the same place.
+#[gpui_kit::test]
+fn next_unread_finishes_this_team_first(cx: &mut gpui_kit::TestAppContext) {
+    matty_app::preview::set("1".into());
+    cx.update(matty_app::test_support::init);
+    let window = cx.add_window(|window, cx| Root(matty_app::test_support::main_window(window, cx)));
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    let cx = &mut cx;
+    cx.simulate_resize(gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(900.)));
+    cx.update(|window, _| window.activate_window());
+    // Threads stays unread (opening it reads nothing), and still the walk
+    // moves on to Design Guild after it.
+    for place in [
+        "town-square",
+        "help-desk",
+        "Lena Fischer, 🎧 Focusing",
+        "design",
+        "Priya Nair, 📆 In a meeting",
+        "Threads",
+        "critique",
+    ] {
+        cx.simulate_keystrokes("alt-shift-down");
+        cx.run_until_parked();
+        assert_eq!(current(cx), vec![place.to_owned()]);
+        if place.starts_with("Priya") {
+            let all = labels(cx);
+            assert!(
+                all.iter()
+                    .any(|label| label == "Next unread: Threads · 1 mention"),
+                "{all:?}"
+            );
+        }
+    }
+}
+
+/// After Next unread is clicked, a space is text and not another press.
+#[gpui_kit::test]
+fn typing_after_next_unread_goes_to_the_message_box(cx: &mut gpui_kit::TestAppContext) {
+    matty_app::preview::set("1".into());
+    cx.update(matty_app::test_support::init);
+    let window = cx.add_window(|window, cx| Root(matty_app::test_support::main_window(window, cx)));
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    let cx = &mut cx;
+    cx.simulate_resize(gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(900.)));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    click(cx, "Next unread: town-square");
+    assert_eq!(current(cx), ["town-square"]);
+    cx.simulate_keystrokes("h i space t");
+    cx.run_until_parked();
+    assert_eq!(current(cx), ["town-square"]);
+}
+
+/// Recent mentions opens on the recent ones, with no count of what is left;
+/// Handled comes with the first mark and goes with the last.
+#[gpui_kit::test]
+fn recent_mentions_is_not_a_backlog(cx: &mut gpui_kit::TestAppContext) {
+    matty_app::preview::set("1".into());
+    cx.update(matty_app::test_support::init);
+    let window = cx.add_window(|window, cx| Root(matty_app::test_support::main_window(window, cx)));
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    let cx = &mut cx;
+    cx.run_until_parked();
+    click(cx, "Recent mentions");
+    let tabs = |cx: &mut VisualTestContext| {
+        labels(cx)
+            .into_iter()
+            .filter(|label| {
+                ["Recent", "Handled", "Later", "To answer"]
+                    .iter()
+                    .any(|tab| label == tab || label.starts_with(&format!("{tab} (")))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(tabs(cx).is_empty(), "all of it is recent");
+    let mark = labels(cx)
+        .into_iter()
+        .find(|label| label.ends_with("mention as handled"))
+        .expect("a mention to mark");
+    click(cx, &mark);
+    assert_eq!(tabs(cx), ["Recent", "Handled (1)"]);
+    click(cx, "Handled (1)");
+    let back = labels(cx)
+        .into_iter()
+        .find(|label| label.ends_with("mention back to Recent"))
+        .expect("the marked one, on Handled");
+    click(cx, &back);
+    assert!(tabs(cx).is_empty(), "nothing handled, no tab for it");
+    // Marking another stays on Recent, though Handled was open before.
+    click(cx, &mark);
+    assert_eq!(tabs(cx), ["Recent", "Handled (1)"]);
+    assert!(
+        !labels(cx).contains(&back),
+        "the marked one is on Handled, which is not open"
+    );
+    click(cx, "Handled (1)");
+    click(cx, &back);
+    // All of them at once is a menu away.
+    click(cx, "More options");
+    click(cx, "Mark all handled");
+    assert_eq!(tabs(cx), ["Recent", "Handled (2)"]);
+}

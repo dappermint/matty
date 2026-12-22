@@ -143,10 +143,6 @@ fn the_formatting_bar_sits_under_the_text_and_aa_or_its_keys_hide_it(cx: &mut Te
         aa.right() <= paperclip.left() && paperclip.right() <= send.left(),
         "Aa, then the paperclip, then Send, at the right end"
     );
-    assert!(
-        find(&mut cx, "More formatting options").is_none(),
-        "a wide box folds nothing"
-    );
 
     let insets = |cx: &mut VisualTestContext| {
         let frame = composer_box(cx);
@@ -271,10 +267,332 @@ fn hiding_the_bar_slides_the_text_down_with_the_box(cx: &mut TestAppContext) {
     assert_eq!(settled, inset);
 }
 
+/// The bar holds Mattermost's everyday tools, in its order, at any width;
+/// what Matty adds is one click away, and works from there.
+#[gpui_kit::test]
+fn a_wide_bar_keeps_the_rest_under_more(cx: &mut TestAppContext) {
+    let mut cx = open(cx, 1400.);
+    let bar = [
+        "Bold",
+        "Italic",
+        "Strikethrough",
+        "Text style",
+        "Link",
+        "Code",
+        "Quote",
+        "Bulleted list",
+        "Numbered list",
+        "Message priority",
+        "More formatting options",
+        "Hide formatting",
+        "Attach files",
+        "Emoji",
+        "Schedule message",
+        "Send",
+    ];
+    let lefts: Vec<f32> = bar
+        .iter()
+        .map(|label| f32::from(bounds(&mut cx, label).left()))
+        .collect();
+    assert!(lefts.is_sorted(), "{bar:?} in order: {lefts:?}");
+    let rest = [
+        "Code block",
+        "Checklist",
+        "Table",
+        "Insert a date",
+        "Burn-on-read",
+        "Saved replies",
+        "Preview message",
+        "Messaging help",
+    ];
+    for label in rest {
+        assert!(find(&mut cx, label).is_none(), "{label} is not in the bar");
+    }
+    assert!(find(&mut cx, "Mention someone").is_none());
+    click(&mut cx, "More formatting options");
+    let places: Vec<(f32, f32)> = rest
+        .iter()
+        .map(|label| {
+            let at = bounds(&mut cx, label);
+            (f32::from(at.top()), f32::from(at.left()))
+        })
+        .collect();
+    assert!(
+        places
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 == pair[1].1),
+        "{rest:?} one under the other: {places:?}"
+    );
+
+    // Armed from there, burn-on-read shows on the box, where it can be
+    // taken off.
+    assert!(cx.debug_bounds("composer.burn.chosen").is_none());
+    click(&mut cx, "Burn-on-read");
+    let armed = |cx: &mut VisualTestContext| {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.update(|window, _| {
+            window
+                .elements()
+                .iter()
+                .filter_map(|element| element.label().map(str::to_owned))
+                .any(|label| label.to_lowercase().contains("remove burn"))
+        })
+    };
+    assert!(armed(&mut cx), "the box says it burns");
+    let on = |cx: &mut VisualTestContext, label: &str| {
+        find(cx, label).and_then(|item| item.checked()) == Some(true)
+    };
+    click(&mut cx, "More formatting options");
+    assert!(on(&mut cx, "Burn-on-read"), "and so does its item");
+    assert!(!on(&mut cx, "Preview message"));
+    click(&mut cx, "Burn-on-read");
+    assert!(!armed(&mut cx), "which takes it off as well");
+}
+
+/// Picks `path` from the message box's menu, submenus first.
+fn pick(cx: &mut VisualTestContext, path: &[&str]) {
+    click(cx, "More formatting options");
+    for label in path {
+        click(cx, label);
+    }
+}
+
+/// Every tool a narrow bar folds, and every one that is always behind "…",
+/// runs from the menu on the words selected before it opened, and leaves
+/// the caret in the text.
+#[gpui_kit::test]
+fn each_folded_tool_runs_from_the_menu_on_the_selected_text(cx: &mut TestAppContext) {
+    let mut cx = open(cx, 640.);
+    let cx = &mut cx;
+    for (path, result) in [
+        (&["Text style", "Heading 2"][..], "## the plan"),
+        (&["Text style", "UPPERCASE"], "the PLAN"),
+        (&["Link"], "the [plan](url)"),
+        (&["Inline code"], "the `plan`"),
+        (&["Quote"], "> the plan"),
+        (&["Bulleted list"], "- the plan"),
+        (&["Numbered list"], "1. the plan"),
+        (&["Code block"], "the \n```\nplan\n```"),
+        (&["Checklist"], "- [ ] the plan"),
+        (
+            &["Saved replies", "Thanks, I'm on it!"],
+            "the Thanks, I'm on it!",
+        ),
+    ] {
+        click(cx, "Message");
+        cx.simulate_keystrokes(&primary("a"));
+        cx.simulate_input("the plan");
+        cx.simulate_keystrokes("shift-left shift-left shift-left shift-left");
+        assert!(find(cx, path[0]).is_none(), "{path:?} is not in the bar");
+        pick(cx, path);
+        assert_eq!(message(cx), result, "{path:?}");
+        assert!(in_text_field(cx), "{path:?}: the caret is in the text");
+        assert!(cx.debug_bounds("menu-popup-0").is_none());
+    }
+
+    cx.simulate_keystrokes(&primary("a"));
+    cx.simulate_keystrokes("backspace");
+    pick(cx, &["Table"]);
+    assert!(message(cx).starts_with("| Column"), "{}", message(cx));
+    // In a table the menu has what works on it.
+    pick(cx, &["Add a row"]);
+    let rows = message(cx).lines().count();
+    pick(cx, &["Remove this row"]);
+    assert_eq!(message(cx).lines().count() + 1, rows);
+
+    cx.simulate_keystrokes(&primary("a"));
+    cx.simulate_input("on plan");
+    cx.simulate_keystrokes("shift-left shift-left shift-left shift-left");
+    pick(cx, &["Insert a date"]);
+    let today = cx.update(|window, _| {
+        use gpui_kit::test::TestQueryExt as _;
+        let elements = window.elements();
+        let today = |day: &&ElementSnapshot| day.label().is_some_and(|l| l.ends_with(", today"));
+        elements.iter().find(today).unwrap().bounds().center()
+    });
+    click_at(cx, today);
+    let date = message(cx);
+    assert!(
+        date.starts_with("on ") && date.contains(", ") && !date.contains("plan"),
+        "the day replaces the words: {date:?}"
+    );
+    assert!(in_text_field(cx));
+
+    pick(cx, &["Preview message"]);
+    assert!(find(cx, "Preview").is_some());
+    assert!(in_text_field(cx));
+    pick(cx, &["Preview message"]);
+    assert!(find(cx, "Preview").is_none());
+}
+
+/// The menu by keyboard: the button opens it, typing finds a row, and the
+/// box's own keys still work under it. Escape goes back to the button.
+#[gpui_kit::test]
+fn the_message_box_menu_works_by_keyboard(cx: &mut TestAppContext) {
+    let mut cx = open(cx, 640.);
+    let cx = &mut cx;
+    let menu = |cx: &mut VisualTestContext| cx.debug_bounds("menu-popup-0").is_some();
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+    };
+    // From the text, back to the button.
+    let to_button = |cx: &mut VisualTestContext| {
+        click(cx, "Message");
+        assert!((0..12).any(|_| {
+            press(cx, "tab");
+            find(cx, "More formatting options").and_then(|more| more.focused()) == Some(true)
+        }));
+    };
+    // In an empty box Up edits the last message, but not from the menu.
+    to_button(cx);
+    press(cx, "down");
+    assert!(menu(cx));
+    press(cx, "up");
+    assert!(menu(cx), "Up moves in the menu");
+    assert!(
+        cx.debug_bounds("post.edit.box").is_none(),
+        "and edits nothing"
+    );
+    press(cx, "escape");
+    assert!(!menu(cx));
+    assert_eq!(
+        find(cx, "More formatting options").and_then(|more| more.focused()),
+        Some(true)
+    );
+
+    click(cx, "Message");
+    cx.simulate_input("plan");
+    press(cx, &primary("a"));
+    to_button(cx);
+    press(cx, "down");
+    press(cx, "c h e c k");
+    press(cx, "enter");
+    assert_eq!(message(cx), "- [ ] plan");
+    assert!(in_text_field(cx));
+
+    // The key an item shows runs it once and closes the menu.
+    press(cx, &primary("a"));
+    cx.simulate_input("plan");
+    press(cx, &primary("a"));
+    click(cx, "More formatting options");
+    press(cx, &primary("alt-shift-c"));
+    assert_eq!(message(cx), "```\nplan\n```");
+    assert!(!menu(cx));
+    assert!(in_text_field(cx));
+}
+
+/// The reply box and an edit box have the same menu, on their own text.
+#[gpui_kit::test]
+fn the_reply_box_and_an_edit_box_have_the_menu(cx: &mut TestAppContext) {
+    let mut cx = open(cx, 1400.);
+    let cx = &mut cx;
+    let text = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| {
+            use gpui_kit::test::TestQueryExt as _;
+            window
+                .elements()
+                .iter()
+                .find(|element| element.value().is_some() && element.focused() == Some(true))
+                .and_then(|element| element.value().map(|value| value.to_string()))
+        })
+    };
+    // The bar of the box in use: the only one after it, the lowest or the
+    // rightmost.
+    let choose = |cx: &mut VisualTestContext, editing: bool, label: &str| {
+        let mut more = all(cx, "More formatting options");
+        assert!(more.len() > 1 || !editing);
+        more.sort_by(|a, b| {
+            let key = |e: &ElementSnapshot| {
+                let at = e.bounds().center();
+                f32::from(if editing { -at.y } else { at.x })
+            };
+            key(a).total_cmp(&key(b))
+        });
+        let at = more.last().unwrap().bounds().center();
+        click_at(cx, at);
+        click(cx, label);
+    };
+    click(cx, "Message");
+    cx.simulate_keystrokes("up");
+    settle(cx);
+    let at = cx.debug_bounds("post.edit.box").unwrap();
+    // The text, over the bar.
+    click_at(cx, at.origin + gpui_kit::point(px(60.), px(20.)));
+    cx.simulate_keystrokes(&primary("a"));
+    cx.simulate_input("the plan");
+    cx.simulate_keystrokes("shift-left shift-left shift-left shift-left");
+    choose(cx, true, "Code block");
+    assert_eq!(text(cx).as_deref(), Some("the \n```\nplan\n```"));
+    let written = |cx: &mut VisualTestContext| {
+        let boxes = all(cx, "Message");
+        boxes
+            .iter()
+            .filter(|text| text.value().is_some_and(|value| !value.is_empty()))
+            .count()
+    };
+    assert_eq!(written(cx), 1, "the message box is as it was");
+    choose(cx, true, "Insert a date");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(in_text_field(cx), "a dialog gives focus back to the text");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    click(cx, "Message");
+    cx.simulate_keystrokes("shift-up");
+    settle(cx);
+    cx.simulate_input("the plan");
+    cx.simulate_keystrokes("shift-left shift-left shift-left shift-left");
+    choose(cx, false, "Code block");
+    assert_eq!(text(cx).as_deref(), Some("the \n```\nplan\n```"));
+    assert_eq!(written(cx), 1, "the message box is as it was");
+}
+
+/// With the bar off by Aa, the command palette still does what only the
+/// bar has buttons for.
+#[gpui_kit::test]
+fn with_the_bar_off_the_palette_has_its_tools(cx: &mut TestAppContext) {
+    let (main, mut cx) = open_main(cx, 1400.);
+    click(&mut cx, "Hide formatting");
+    click(&mut cx, "Message");
+    cx.simulate_input("On my way");
+    for pane in ["channel", "thread"] {
+        cx.dispatch_action(matty_app::actions::CommandPalette);
+        settle(&mut cx);
+        let ids: Vec<String> = cx
+            .update(|_, cx| matty_app::test_support::palette_commands(&main, cx))
+            .into_iter()
+            .map(|(id, ..)| id)
+            .collect();
+        let mut wanted = vec![
+            "composer.format.table",
+            "composer.format.tasks",
+            "composer.format.date",
+            "saved-replies.save",
+            "saved-replies.copy",
+        ];
+        if pane == "channel" {
+            wanted.extend(["priority.urgent", "priority.ack", "composer.burn"]);
+        }
+        for id in wanted {
+            assert!(ids.iter().any(|listed| listed == id), "{pane}: no {id}");
+        }
+        cx.simulate_keystrokes("escape");
+        settle(&mut cx);
+        // The same from a reply.
+        cx.simulate_keystrokes(&primary("a"));
+        cx.simulate_keystrokes("backspace");
+        cx.simulate_keystrokes("shift-up");
+        settle(&mut cx);
+        cx.simulate_input("On my way");
+    }
+}
+
 #[gpui_kit::test]
 fn a_narrow_box_folds_formatting_in_the_frame_it_narrows(cx: &mut TestAppContext) {
     let mut cx = open(cx, 1400.);
-    assert!(find(&mut cx, "More formatting options").is_none());
+    assert!(find(&mut cx, "Numbered list").is_some());
 
     cx.simulate_resize(size(px(760.), px(800.)));
     // One frame: the bar already fits the new width.
@@ -317,9 +635,6 @@ fn pressing_a_format_button_keeps_the_ring(cx: &mut TestAppContext) {
 fn the_reply_box_has_the_bar_and_help_opens_the_messaging_help(cx: &mut TestAppContext) {
     let (main, mut cx) = open_main(cx, 1400.);
     click(&mut cx, "Message");
-    // Help is the bar's last tool (#2156), the first to fold into More.
-    let help = bounds(&mut cx, "Messaging help").center();
-
     // Shift+Up in an empty composer replies to the newest message.
     cx.simulate_keystrokes("shift-up");
     settle(&mut cx);
@@ -334,8 +649,9 @@ fn the_reply_box_has_the_bar_and_help_opens_the_messaging_help(cx: &mut TestAppC
 
     cx.simulate_keystrokes("escape");
     settle(&mut cx);
-    let help = find(&mut cx, "Messaging help").map_or(help, |help| help.bounds().center());
-    click_at(&mut cx, help);
+    // Help is the last thing in More.
+    click(&mut cx, "More formatting options");
+    click(&mut cx, "Messaging help");
     assert!(cx.update(|_, cx| matty_app::test_support::messaging_help_open(&main, cx)));
 }
 
@@ -559,4 +875,32 @@ fn a_reply_edits_in_the_composers_box(cx: &mut TestAppContext) {
         .expect("Save is inside the reply's edit box");
     click_at(&mut cx, save.bounds().center());
     assert!(cx.debug_bounds("thread.edit.box").is_none(), "Save saved");
+}
+
+/// The box in a window of its own has the whole menu, on its own text.
+#[gpui_kit::test]
+fn the_message_box_menu_works_in_a_pop_out(cx: &mut TestAppContext) {
+    let mut cx = open(cx, 1400.);
+    let before = cx.update(|_, cx| cx.windows());
+    cx.dispatch_action(matty_app::actions::OpenInNewWindow);
+    settle(&mut cx);
+    let popped = cx
+        .update(|_, cx| cx.windows())
+        .into_iter()
+        .find(|window| !before.contains(window))
+        .expect("the channel's own window");
+    let cx = &mut VisualTestContext::from_window(popped, &cx);
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    click(cx, "Message");
+    cx.simulate_input("the plan");
+    cx.simulate_keystrokes("shift-left shift-left shift-left shift-left");
+    pick(cx, &["Code block"]);
+    assert_eq!(message(cx), "the \n```\nplan\n```");
+    pick(cx, &["Messaging help"]);
+    assert!(cx.debug_bounds("messaging-help.body").is_some());
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("messaging-help.body").is_none());
+    assert!(in_text_field(cx));
 }

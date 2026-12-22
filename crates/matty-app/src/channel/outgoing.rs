@@ -1,6 +1,7 @@
 //! The channel composer's message priority and scheduling (#220); see
 //! [`crate::priority`] and [`crate::scheduled`].
 
+use gpui_icons::LucideIcon;
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, SharedString, Window};
 
 use super::{
@@ -1182,7 +1183,8 @@ impl ChannelView {
     }
 
     /// What the composer's own controls do, for the command palette: the
-    /// formatting bar's, a date, the priority and burn-on-read. An open edit
+    /// formatting bar's, a date, the priority, saved replies and
+    /// burn-on-read, so all of them work with the bar hidden. An open edit
     /// box with focus takes the text ones.
     pub fn composer_commands(
         &self,
@@ -1203,6 +1205,9 @@ impl ChannelView {
         if editing.is_none() {
             if Features::read(cx).labels {
                 commands.extend(menu_commands::record(|| self.priority_items(cx)));
+            }
+            if crate::saved_replies::editable(cx) {
+                commands.extend(menu_commands::record(|| self.saved_replies_items(cx)));
             }
             if self.may_burn(cx) {
                 let view = cx.weak_entity();
@@ -1238,14 +1243,27 @@ impl ChannelView {
             })
     }
 
-    /// The composer's burn-on-read button.
-    pub(super) fn burn_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The priority menu's place in "More formatting options", where the
+    /// bar has no room for its button.
+    pub(super) fn priority_row(&self, cx: &mut Context<Self>) -> Option<MenuItem> {
+        Features::read(cx).labels.then(|| {
+            MenuItem::submenu(
+                "composer.priority",
+                t!("priority-heading"),
+                self.priority_items(cx),
+            )
+            .icon(LucideIcon::CircleExclamationPoint)
+        })
+    }
+
+    /// Burn-on-read in the composer's menu, checked while it is on.
+    pub(super) fn burn_row(&self, cx: &mut Context<Self>) -> Option<MenuItem> {
         let secs = Features::read(cx).burn_on_read?;
         if !self.may_burn(cx) {
             return None;
         }
         let view = cx.entity().downgrade();
-        Some(crate::burn::composer_button(
+        Some(crate::burn::menu_item(
             "composer.burn",
             self.burn,
             secs,
@@ -1256,7 +1274,6 @@ impl ChannelView {
                 })
                 .ok();
             },
-            cx,
         ))
     }
 
@@ -1360,48 +1377,41 @@ impl ChannelView {
 
     /// The composer's saved replies button: its menu puts a reply at the
     /// cursor or saves what the composer holds as one.
-    pub(super) fn saved_replies_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = cx.entity().downgrade();
-        crate::saved_replies::composer_button(
-            "composer.saved-replies",
-            move |at, window, cx| {
-                view.update(cx, |this, cx| {
-                    let draft = this.composer.read(cx).value(cx);
-                    let composer = this.composer.downgrade();
-                    let editor = this.reply_editor.downgrade();
-                    let place = this
-                        .model
-                        .as_ref()
-                        .map(|model| crate::saved_replies::Place {
-                            channel: model.id.to_string(),
-                            channel_name: model.name.to_string(),
-                            person: model
-                                .person
-                                .as_ref()
-                                .map(|person| person.display_name.to_string()),
-                        })
-                        .unwrap_or_default();
-                    let items = crate::saved_replies::menu_items(
-                        &draft,
-                        &place,
-                        move |text, window, cx| {
-                            composer
-                                .update(cx, |composer, cx| {
-                                    composer.insert(&text, window, cx);
-                                    composer.focus(window, cx);
-                                })
-                                .ok();
-                        },
-                        move |slot, window, cx| {
-                            editor
-                                .update(cx, |editor, cx| editor.open(slot, window, cx))
-                                .ok();
-                        },
-                        cx,
-                    );
-                    this.open_menu("composer.saved-replies", items, at, window, cx);
-                })
-                .ok();
+    pub(super) fn saved_replies_row(&self, cx: &mut Context<Self>) -> Option<MenuItem> {
+        crate::saved_replies::composer_menu(|| self.saved_replies_items(cx), cx)
+    }
+
+    fn saved_replies_items(&self, cx: &gpui_kit::App) -> Vec<MenuItem> {
+        let draft = self.composer.read(cx).value(cx);
+        let composer = self.composer.downgrade();
+        let editor = self.reply_editor.downgrade();
+        let place = self
+            .model
+            .as_ref()
+            .map(|model| crate::saved_replies::Place {
+                channel: model.id.to_string(),
+                channel_name: model.name.to_string(),
+                person: model
+                    .person
+                    .as_ref()
+                    .map(|person| person.display_name.to_string()),
+            })
+            .unwrap_or_default();
+        crate::saved_replies::menu_items(
+            &draft,
+            &place,
+            move |text, window, cx| {
+                composer
+                    .update(cx, |composer, cx| {
+                        composer.insert(&text, window, cx);
+                        composer.focus(window, cx);
+                    })
+                    .ok();
+            },
+            move |slot, window, cx| {
+                editor
+                    .update(cx, |editor, cx| editor.open(slot, window, cx))
+                    .ok();
             },
             cx,
         )
