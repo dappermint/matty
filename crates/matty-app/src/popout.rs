@@ -1267,6 +1267,7 @@ impl PopOutView {
             });
         }
         let update = live.apply(change);
+        crate::offline::take_back(change, &self.toasts, cx);
         self.apply_update(update, window, cx);
         self.slash_change(change, window, cx);
     }
@@ -1414,7 +1415,10 @@ impl PopOutView {
             self.toast("pop-out.action-refused", text, cx);
         }
         if let Some(text) = update.refused.take() {
-            self.toast("pop-out.refused", text, cx);
+            let notice = crate::offline::refused_toast(text.clone(), update.unsaved_edit.take());
+            self.toasts.update(cx, |toasts, cx| {
+                toasts.push(format!("error.{text}"), notice, cx)
+            });
         }
         if let Some((file_id, link)) = update.public_link.take()
             && self.asked_public_link.as_deref() == Some(file_id.as_str())
@@ -1616,6 +1620,14 @@ impl PopOutView {
         let notice = Notice::new(text).timeout(std::time::Duration::from_secs(4));
         self.toasts
             .update(cx, |toasts, cx| toasts.push(id, notice, cx));
+    }
+
+    /// What the main window just asked of the server for this one is this
+    /// one's to say when refused.
+    pub(crate) fn claim_refusals(&self) {
+        if let Some(live) = &self.live {
+            live.claim_refusals();
+        }
     }
 
     /// Where this window's toasts go.

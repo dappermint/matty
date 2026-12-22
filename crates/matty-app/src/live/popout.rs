@@ -8,7 +8,7 @@
 //! that closes a channel must not stop it for another window still
 //! showing it: [`OpenViews`] counts who holds each one open.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -32,6 +32,12 @@ pub(crate) struct OpenViews {
     me: u64,
     next: Rc<RefCell<u64>>,
     held: Rc<RefCell<HashMap<Held, HashSet<u64>>>>,
+    /// The view the user last asked for something in; the first one, the
+    /// main window's, until then.
+    acted: Rc<Cell<u64>>,
+    /// The posts this view changed ahead of the server's answer, with an
+    /// edit's text.
+    changed: RefCell<HashMap<String, Option<String>>>,
 }
 
 impl OpenViews {
@@ -43,6 +49,92 @@ impl OpenViews {
             me: *next,
             next: self.next.clone(),
             held: self.held.clone(),
+            acted: self.acted.clone(),
+            changed: RefCell::default(),
+        }
+    }
+
+    /// Remembers that the user did something here, if `command` is not one
+    /// that views send by themselves. One missing from this list only shows
+    /// a refusal in another window.
+    pub(super) fn acted(&self, command: &Command) {
+        let changed = match command {
+            Command::EditPost {
+                post_id, message, ..
+            } => Some((post_id, Some(message.clone()))),
+            Command::DeletePost { post_id }
+            | Command::HoldDelete { post_id, .. }
+            | Command::SetPinned { post_id, .. }
+            | Command::RemoveLinkPreview { post_id } => Some((post_id, None)),
+            _ => None,
+        };
+        if let Some((post_id, text)) = changed {
+            self.changed.borrow_mut().insert(post_id.clone(), text);
+        }
+        if !matches!(
+            command,
+            Command::OpenChannel { .. }
+                | Command::CloseChannel { .. }
+                | Command::OpenThread { .. }
+                | Command::CloseThread { .. }
+                | Command::OpenThreadList { .. }
+                | Command::CloseThreadList { .. }
+                | Command::LoadOlder { .. }
+                | Command::LoadNewer { .. }
+                | Command::LoadLatest { .. }
+                | Command::LoadAround { .. }
+                | Command::LoadOlderReplies { .. }
+                | Command::LoadMoreThreads { .. }
+                | Command::ViewChannel { .. }
+                | Command::WatchUsers { .. }
+                | Command::Peek { .. }
+                | Command::Prefetch { .. }
+                | Command::KeepPost { .. }
+                | Command::CheckTerms { .. }
+                | Command::ChannelMembers { .. }
+                | Command::SuggestPeople { .. }
+                | Command::ReadThread { .. }
+                | Command::Typing { .. }
+                | Command::Activity { .. }
+                | Command::SaveDraft { .. }
+                | Command::ForgetPost { .. }
+                | Command::LoadImage { .. }
+                | Command::LoadPicture { .. }
+                | Command::LoadRemoteImage { .. }
+                | Command::LoadLinkPreview { .. }
+                | Command::LoadListing { .. }
+                | Command::Roles { .. }
+                | Command::TeamRoles
+                | Command::TeamAdmins { .. }
+                | Command::ProfileAttributes { .. }
+                | Command::ContentFlagging { .. }
+                | Command::App(_)
+        ) {
+            self.claim();
+        }
+    }
+
+    /// Makes this the view that says what the server refuses next.
+    fn claim(&self) {
+        self.acted.set(self.me);
+    }
+
+    /// Whether this view says what the server refused. Every view hears of
+    /// a failure, and exactly one says it: where the user acted.
+    pub(super) fn speaks(&self) -> bool {
+        self.acted.get() == self.me
+    }
+
+    /// Whether this view changed the post ahead of the server, with an
+    /// edit's text; asked once, when the server refuses it.
+    pub(super) fn take_changed(&self, post_id: &str) -> Option<Option<String>> {
+        self.changed.borrow_mut().remove(post_id)
+    }
+
+    /// The view closed: what it asked for is the main window's to say.
+    fn left(&self) {
+        if self.speaks() {
+            self.acted.set(0);
         }
     }
 
@@ -204,12 +296,18 @@ impl Live {
     /// window still shows them. The team's Threads list is the main
     /// window's, so it stays.
     pub fn close_view(&mut self) {
+        self.views.left();
         if let Some(row) = self.open.take() {
             self.send(Command::CloseChannel {
                 channel_id: row.id.to_string(),
             });
         }
         self.close_thread();
+    }
+
+    /// The main window did what this one asked: a refusal shows here.
+    pub fn claim_refusals(&self) {
+        self.views.claim();
     }
 
     /// The shown team's channels, for `~` in a pop-out's composer.
