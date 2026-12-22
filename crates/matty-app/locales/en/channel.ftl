@@ -279,7 +279,7 @@ chan-created-public-by = Public channel created by { $name } on { $date }.
 chan-created-private-by = Private channel created by { $name } on { $date }.
 chan-created-public = Public channel created on { $date }.
 chan-created-private = Private channel created on { $date }.
-chan-intro-notifications = Notification preferences
+chan-intro-notifications = Notifications
 chan-new-messages = New messages
 chan-new-messages-since = New messages · { $count } since { $time }
 # With who wrote them, most recent first (#1881).
@@ -296,7 +296,7 @@ chan-download-all = Download all { $count } files
 ## The header
 
 chan-menu = Channel menu
-chan-menu-notifications = Notification preferences…
+chan-menu-notifications = Notifications…
 chan-menu-find = Find in here
 chan-menu-alerts = Alerts and reminders
 chan-menu-shown = View options
@@ -321,7 +321,7 @@ chan-menu-convert-public = Convert to public channel…
 chan-menu-close-direct = Close direct message
 chan-menu-close-group = Close group message
 chan-add-members = Add members
-chan-notifications = Notification preferences
+chan-notifications = Notifications
 chan-add-favorite = Add to favorites
 chan-remove-favorite = Remove from favorites
 chan-apps = Apps
@@ -791,11 +791,11 @@ chan-next-message-off = No longer waiting for the next message here.
 chan-time-now = now
 chan-time-minutes = { $minutes } min
 chan-menu-display = Messages here
-chan-display-default = As in Preferences
+chan-display-default = As in Settings
 chan-display-standard = Standard
 chan-display-compact = Compact
 chan-menu-opens-at = Open this channel at
-chan-opens-at-default = As in Preferences
+chan-opens-at-default = As in Settings
 chan-opens-at-left-off = Where I left off
 chan-opens-at-newest = The newest message
 
