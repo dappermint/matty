@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- packaging/icons/matty-mark-mono.svg, aligned with the full-color foreground. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="144"
+    android:viewportHeight="144">
+    <group android:translateX="22" android:translateY="20">
+        <path android:fillColor="#000000" android:pathData="M16 72V50a22 22 0 0 1 44 0v22z" />
+        <path android:fillColor="#000000" android:fillAlpha="0.55" android:pathData="M40 72V50a22 22 0 0 1 44 0v22z" />
+    </group>
+</vector>
