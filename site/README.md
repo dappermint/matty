@@ -59,6 +59,12 @@ returns the rows, and `/matty/stats#web` shows them.
 badge for the launch, fetched by the Worker and kept for five minutes, so the
 vote count stays current and browsers never contact Product Hunt.
 
+The 3D blocks on the landing page are shared by the Karya Labs sites and come
+from `karyalabs.dev/stage/1/stage.js` (`karyalabs/karyalabs.dev`, `src/stage/`,
+which documents the `data-stage` attributes). `main.js` loads them when the page
+is idle, and never with reduced motion. A local build has no such file, so the
+page shows its still version there.
+
 The site has no cookies, no analytics and no third-party requests (`/matty/stats`
 also reads the public GitHub releases API from the browser).
 
@@ -69,6 +75,14 @@ Images live in [karyalabs/assets](https://github.com/karyalabs/assets) under
 each feature, light and dark, plus `og.png` (1200 × 630). They come from the
 preview fixtures, so every name and message in them is made up. To change
 one, push the new file to assets and move `ASSETS_REF` in `build.mjs`.
+
+## The speed numbers
+
+The speed section replays the measured times at their real length. Its numbers
+are in `public/index.html`; karyalabs.dev shows the same ones (its
+`src/components/play/Race.astro`), so change both together. The other projects'
+colours in "More from Karya Labs" are the `field` colours in that repository's
+`projects.toml`.
 
 ## Build and run locally
 

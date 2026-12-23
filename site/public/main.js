@@ -57,6 +57,82 @@
     });
   }
 
+  // The speed race: each bar takes the time that was measured, or ten times
+  // that. The numbers are in the page, so nothing is lost without this.
+  const race = document.querySelector("[data-race]");
+  if (race) {
+    const lanes = [...race.querySelectorAll("[data-ms]")].map((bar) => ({
+      bar, ms: Number(bar.dataset.ms), label: bar.closest(".lane").querySelector("[data-ms-label]"),
+    }));
+    let frame = 0;
+    const run = (slow) => {
+      cancelAnimationFrame(frame);
+      const start = performance.now();
+      const tick = (now) => {
+        const t = Math.max(0, (now - start) / slow);
+        for (const { bar, ms, label } of lanes) {
+          bar.style.transform = `scaleX(${Math.min(1, t / ms)})`;
+          label.textContent = String(Math.round(Math.min(t, ms)));
+        }
+        if (lanes.some(({ ms }) => t < ms)) frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+    };
+    race.querySelector("[data-race-go]").hidden = false;
+    for (const b of race.querySelectorAll("[data-slow]")) b.addEventListener("click", () => run(Number(b.dataset.slow)));
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      seen.disconnect();
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) run(1);
+    }, { threshold: 0.7 });
+    seen.observe(race);
+  }
+
+  // The 3D blocks: 1,024 of them build the logo, then run down the page as a
+  // plaited thread and knit each screenshot. The code is shared by the Karya
+  // Labs sites and served from karyalabs.dev/stage/ (karyalabs/karyalabs.dev,
+  // src/stage). It loads once the page is idle, and not with reduced motion,
+  // data saving, or neither WebGPU nor WebGL 2; without it every picture is
+  // simply there.
+  const motion = document.querySelector("[data-motion]");
+  if (motion && !matchMedia("(prefers-reduced-motion: reduce)").matches && ("gpu" in navigator || "WebGL2RenderingContext" in window)) {
+    const KEY = "karya-motion";
+    const meter = document.querySelector("[data-meter]");
+    let stage = null;
+    const wanted = () => { try { return localStorage.getItem(KEY) !== "off"; } catch { return true; } };
+    // Blocks on their way from the hub or gpuicn, which don't wait.
+    const coming = () => { try { return !!sessionStorage.getItem("karya-blocks"); } catch { return false; } };
+    const show = (on) => {
+      motion.hidden = false;
+      motion.setAttribute("aria-pressed", String(on));
+      motion.querySelector("span").textContent = on ? "Motion on" : "Motion off";
+      meter.hidden = !on;
+    };
+    const start = async () => {
+      try { stage = (await import("/stage/1/stage.js")).start(); } catch { return; }
+      show(true);
+    };
+    if (!wanted()) show(false);
+    else if (coming()) start();
+    else if (!navigator.connection?.saveData) {
+      const soon = () => (window.requestIdleCallback ? requestIdleCallback(start, { timeout: 1200 }) : setTimeout(start, 200));
+      if (document.readyState === "complete") soon();
+      else addEventListener("load", soon, { once: true });
+    }
+    motion.addEventListener("click", () => {
+      try { localStorage.setItem(KEY, stage ? "off" : "on"); } catch { /* The choice lasts for this page. */ }
+      if (stage) { stage.stop(); stage = null; show(false); } else start();
+    });
+    let shown = 0;
+    document.addEventListener("stage:frame", ({ detail: s }) => {
+      const now = performance.now();
+      if (now - shown < 180 && !s.asleep) return;
+      shown = now;
+      const text = `${s.blocks.toLocaleString("en")} blocks on ${s.engine}, ${s.script.toFixed(1)} ms of script a frame. ${s.asleep ? "Asleep until you move." : "Drawing."}`;
+      if (meter.textContent !== text) meter.textContent = text;
+    });
+  }
+
   if (!os) return;
   const button = document.querySelector("[data-primary]");
   const label = document.querySelector("[data-primary-label]");
