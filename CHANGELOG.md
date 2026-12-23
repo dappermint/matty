@@ -25,6 +25,15 @@ Fixed, Removed.
 - A message no longer keeps its hover buttons and highlight after the pointer leaves the window, and a sidebar row's text no longer stays highlighted after its background has gone.
 - On Linux with Wayland, dragging text from one app to another across Matty's window no longer cancels the drag on Sway and other wlroots desktops.
 - A new install's first anonymous usage count goes out an hour after the welcome card, as documented. A Matty left open sent it after about two.
+- On Linux, clicking a notification opens its message every time. With some notification services, Noctalia among them, most clicks did nothing.
+- On Wayland, clicking a notification brings Matty's window forward, where the notification service allows it. It opened the message but stayed behind the other windows.
+- A new reply in a thread you opened in **Threads** before shows on the **Threads** count and the app icon again. It showed nothing until you opened another thread there.
+- A thread counts as read only while you can see it: a reply that comes while Matty is in the background stays unread until you're back.
+- Opening a thread beside a channel marks it read, as in Mattermost. It stayed unread until you opened it in **Threads**.
+- The replies line under a message says how many are new in a thread you follow, such as **16 replies · 11 new**, and how many mention you with an @. It never showed what was unread.
+- A thread shows the **New messages** line above replies that came while it was open and you were away, not only above those that were unread when you opened it.
+- A thread with unread replies opens at its **New messages** line, as a channel does. It opened at the newest reply, with the line out of view.
+- In the Porcelain style's dark theme, the number of new replies in **Threads** is easier to read.
 
 ## [1.1.0] - 2026-12-22
 

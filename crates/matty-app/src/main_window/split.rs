@@ -625,6 +625,7 @@ impl MainWindow {
         root: SharedString,
         cx: &mut Context<Self>,
     ) {
+        self.thread_left_unread = None;
         let channel = pane
             .read(cx)
             .channel_view()
@@ -903,6 +904,7 @@ impl MainWindow {
             channel_id: channel.into(),
             post_id: post.into(),
             root_id: String::new(),
+            activation_token: None,
         };
         self.open_notification(clicked, window, cx);
     }

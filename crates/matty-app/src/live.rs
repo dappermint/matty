@@ -55,6 +55,8 @@ use crate::{attachments, channel, clock, decoded_images, interactive, offline, t
 mod extras;
 mod popout;
 mod teams;
+#[cfg(test)]
+mod thread_unread_tests;
 
 use jiff::Timestamp;
 use matty_notify::{AppState, ChannelPrefs, Event, Level, MentionKeys, Sound, UserPrefs};
@@ -271,10 +273,17 @@ struct View {
     /// Whether the open thread has older replies to page in, and whether
     /// the last page failed (#122).
     thread_pages: (bool, bool),
-    /// When the user last read the open thread, if it had unread replies
-    /// when it opened: the pane's "New messages" line goes above the first
-    /// reply after it, as in Mattermost.
+    /// When the user had last read the open thread, if it had unread
+    /// replies when it opened or got some while nobody saw it: the pane's
+    /// "New messages" line goes above the first reply after it, as in
+    /// Mattermost.
     thread_read_at: Option<i64>,
+    /// Whether the open thread was looked up in the followed threads, which
+    /// can come after it opened.
+    thread_looked_up: bool,
+    /// The thread the user sees while a change applies
+    /// ([`Live::apply_seeing`]).
+    seen_thread: Option<String>,
     /// The roots of the open channel's replies that its posts leave out,
     /// for the "Commented on" line (#123).
     reply_roots: Arc<[ServerPost]>,
@@ -2036,6 +2045,12 @@ impl Live {
             || self.archived.contains_key(row.id.as_ref()),
             |channel| channel.delete_at != 0,
         );
+        // A post says how many replies it has, not how many are new.
+        for post in &mut model.posts {
+            if let Some(replies) = &mut post.replies {
+                (replies.unread_replies, replies.unread_mentions) = self.unread_in(&post.id);
+            }
+        }
         model.first_unread = self.first_unread(&model.posts);
         self.mark_edited_since_read(&mut model.posts);
         // Below the line a message starts with its author again.
@@ -3219,17 +3234,48 @@ impl Live {
             .map(|(_, posts, older)| (posts.clone(), *older));
         self.view.thread_pages = (kept.as_ref().is_some_and(|(_, older)| *older), false);
         self.view.thread = Some((root_id.to_owned(), kept.map(|(posts, _)| posts)));
-        self.view.thread_read_at = self
-            .view
-            .thread_list
-            .as_ref()
-            .and_then(|(summaries, ..)| summaries.iter().find(|thread| thread.id == root_id))
-            .filter(|thread| thread.unread_replies > 0)
-            .map(|thread| thread.last_viewed_at);
+        self.view.thread_looked_up = self.view.thread_list.is_some();
+        self.view.thread_read_at = self.unread_after(root_id);
         self.send(Command::OpenThread {
             root_id: root_id.to_owned(),
         });
         self.thread_model()
+    }
+
+    /// The open thread comes back on screen, after something else took its
+    /// place: its "New messages" line goes where it does when it opens.
+    pub fn reopen_thread(&mut self) -> Option<crate::right_pane::ThreadModel> {
+        let root_id = self.open_thread_root()?.to_owned();
+        self.view.thread_read_at = self.unread_after(&root_id);
+        self.thread_model()
+    }
+
+    /// When the user last read the thread under `root_id`, if it has
+    /// unread replies.
+    fn unread_after(&self, root_id: &str) -> Option<i64> {
+        let (threads, ..) = self.view.thread_list.as_ref()?;
+        threads
+            .iter()
+            .find(|thread| thread.id == root_id && thread.unread_replies > 0)
+            .map(|thread| thread.last_viewed_at)
+    }
+
+    /// Puts the open thread's "New messages" line above replies that came
+    /// while nobody saw it (`seen` is the thread the user sees), or that
+    /// were waiting when it opened before the list came. It stays there
+    /// once they are read. Whether it moved.
+    fn line_new_replies(&mut self, seen: Option<&str>) -> bool {
+        let Some(root_id) = self.open_thread_root() else {
+            return false;
+        };
+        let seen = seen == Some(root_id);
+        let unread_after = self.unread_after(root_id);
+        let waited = !std::mem::replace(&mut self.view.thread_looked_up, true);
+        if unread_after.is_none() || unread_after == self.view.thread_read_at || (seen && !waited) {
+            return false;
+        }
+        self.view.thread_read_at = unread_after;
+        true
     }
 
     /// Whether the user reads with collapsed reply threads.
@@ -3435,7 +3481,76 @@ impl Live {
         Some(posts.as_ref()?.first()?.channel_id.clone())
     }
 
-    /// The user read the thread under `root_id` in the Threads view.
+    /// The unread replies of the thread under `root_id` and the mentions
+    /// of the user in them, as the shown team's list has them: none for a
+    /// thread the user does not follow.
+    fn unread_in(&self, root_id: &str) -> (usize, usize) {
+        self.view
+            .thread_list
+            .as_ref()
+            .and_then(|(threads, ..)| threads.iter().find(|thread| thread.id == root_id))
+            .map_or((0, 0), |thread| {
+                (
+                    usize::try_from(thread.unread_replies).unwrap_or(0),
+                    usize::try_from(thread.unread_mentions).unwrap_or(0),
+                )
+            })
+    }
+
+    /// Redraws the open channel's footers whose thread has other unread
+    /// replies than the one on screen says; most lists change none.
+    fn refresh_reply_footers(&mut self, update: &mut Update) {
+        let stale = self.view.shown.iter().flatten().any(|post| {
+            post.replies.as_ref().is_some_and(|replies| {
+                self.unread_in(&post.id) != (replies.unread_replies, replies.unread_mentions)
+            })
+        });
+        if stale && update.channel.is_none() {
+            update.channel = self.channel_update();
+        }
+    }
+
+    /// [`Self::apply`], in a window where the user sees the thread under
+    /// `seen`: its new replies are read as they come, and never show as
+    /// unread.
+    pub fn apply_seeing(&mut self, change: &ChangeSet, seen: Option<&str>) -> Update {
+        self.view.seen_thread = seen.map(str::to_owned);
+        let update = self.apply(change);
+        self.view.seen_thread = None;
+        update
+    }
+
+    /// The user sees the thread under `root_id`: its new replies are read,
+    /// here at once and on the server.
+    pub fn see_thread(&mut self, root_id: &str) -> Update {
+        let mut update = Update::default();
+        if self.read_listed(root_id) {
+            update.threads = Some(self.threads_model());
+            self.refresh_reply_footers(&mut update);
+        }
+        update
+    }
+
+    /// Reads the thread under `root_id` when the list has it unread, in
+    /// the list too, ahead of sync's answer.
+    fn read_listed(&mut self, root_id: &str) -> bool {
+        let Some((threads, ..)) = &mut self.view.thread_list else {
+            return false;
+        };
+        let Some(at) = threads.iter().position(|thread| {
+            thread.id == root_id && (thread.unread_replies > 0 || thread.unread_mentions > 0)
+        }) else {
+            return false;
+        };
+        let mut read = threads.to_vec();
+        read[at].unread_replies = 0;
+        read[at].unread_mentions = 0;
+        *threads = Arc::from(read);
+        self.read_thread(root_id);
+        true
+    }
+
+    /// The user read the thread under `root_id`.
     pub fn read_thread(&self, root_id: &str) {
         if let Some(team_id) = self.team.clone() {
             self.send(Command::ReadThread {
@@ -5375,7 +5490,15 @@ impl Live {
                 failed,
             } if self.team.as_ref() == Some(team_id) => {
                 self.view.thread_list = Some((threads.clone(), roots.clone(), *more, *failed));
+                let seen = self.view.seen_thread.take();
+                if self.line_new_replies(seen.as_deref()) {
+                    update.thread = self.thread_model();
+                }
+                if let Some(seen) = seen {
+                    self.read_listed(&seen);
+                }
                 update.threads = Some(self.threads_model());
+                self.refresh_reply_footers(&mut update);
             }
             ChangeSet::Users(users) => {
                 for user in users.iter() {
