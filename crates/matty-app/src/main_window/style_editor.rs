@@ -8,11 +8,13 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 
+use super::settings_pages::choices;
 use super::style_preview::{self, Look};
 use crate::contrast::{self, Kind};
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{self, Settings};
+use crate::style::col;
 use crate::style::{
-    self, Greys, Radius, StyleSpec, TypeStyleExt as _,
+    Greys, Radius, StyleSpec, TypeStyleExt as _,
     palette::{self, Contrast, Sidebar},
 };
 use crate::t;
@@ -51,23 +53,21 @@ struct AccentPicker(Entity<ColorPickerState>);
 
 impl Global for AccentPicker {}
 
-fn accent_picker(store: &Entity<SettingsStore>, cx: &mut App) -> Entity<ColorPickerState> {
+fn accent_picker(cx: &mut App) -> Entity<ColorPickerState> {
     if let Some(picker) = cx.try_global::<AccentPicker>() {
         return picker.0.clone();
     }
-    let (lightness, chroma, hue) = super::style_library::shown(store.read(cx).get(), cx)
+    let (lightness, chroma, hue) = super::style_library::shown(settings::get(cx), cx)
         .0
         .accent();
     let picker = cx.new(|cx| ColorPickerState::new(Oklch::new(lightness, chroma, hue), cx));
-    let store = store.clone();
     cx.subscribe(&picker, move |_, event, cx| {
         let ColorPickerEvent::Change(color) = *event;
-        let (now, _) = super::style_library::shown(store.read(cx).get(), cx);
+        let (now, _) = super::style_library::shown(settings::get(cx), cx);
         if now.accent() == (color.lightness, color.chroma, color.hue) {
             return;
         }
         super::style_library::edit_style(
-            &store,
             |spec| spec.with_accent(color.lightness, color.chroma, color.hue),
             cx,
         );
@@ -86,7 +86,7 @@ pub(super) fn accent_hex(settings: &Settings, cx: &App) -> String {
 /// Makes `typed` the accent when it is a whole hex color, such as
 /// `#1f5fd0` or `1F5FD0`; anything else, such as a color half typed, is
 /// left alone.
-pub(super) fn set_accent_hex(store: &Entity<SettingsStore>, typed: &str, cx: &mut App) {
+pub(super) fn set_accent_hex(typed: &str, cx: &mut App) {
     let digits = typed.trim().trim_start_matches('#').to_ascii_lowercase();
     if digits.len() != 6 {
         return;
@@ -95,12 +95,11 @@ pub(super) fn set_accent_hex(store: &Entity<SettingsStore>, typed: &str, cx: &mu
     let Some(color) = crate::mattermost_theme::parse_color(&hex) else {
         return;
     };
-    if accent_hex(store.read(cx).get(), cx) == hex {
+    if accent_hex(settings::get(cx), cx) == hex {
         return;
     }
     let picked = Oklch::from_rgba(color);
-    edit(
-        store,
+    super::style_library::edit_style(
         |spec| spec.with_accent(picked.lightness, picked.chroma, picked.hue),
         cx,
     );
@@ -135,12 +134,6 @@ impl StyleCard {
     pub(super) fn render(self) -> Div {
         style_preview::thumbnail(&self.0, 92.)
     }
-}
-
-/// Changes the style on screen, saving a copy first when it is a preset
-/// or the Mattermost theme.
-fn edit(store: &Entity<SettingsStore>, change: impl FnOnce(StyleSpec) -> StyleSpec, cx: &mut App) {
-    super::style_library::edit_style(store, change, cx);
 }
 
 /// What the contrast rules found for a theme, over light and dark.
@@ -236,140 +229,82 @@ pub(super) struct Editor {
     pub(super) readability: Readability,
 }
 
-pub(super) fn editor(store: &Entity<SettingsStore>, cx: &mut App) -> Editor {
+/// Changes the style on screen with `set`, given what was picked.
+fn editing<T: 'static>(set: fn(&mut StyleSpec, T)) -> impl Fn(T, &mut App) + use<T> {
+    move |picked, cx| {
+        let change = |mut spec| {
+            set(&mut spec, picked);
+            spec
+        };
+        super::style_library::edit_style(change, cx);
+    }
+}
+
+pub(super) fn editor(cx: &mut App) -> Editor {
     let theme = UiTheme::read(cx).clone();
-    let spec = super::style_library::shown(store.read(cx).get(), cx).0;
-    let picker = accent_picker(store, cx);
+    let spec = super::style_library::shown(settings::get(cx), cx).0;
+    let picker = accent_picker(cx);
     let swatches = SWATCHES.map(|(key, lightness, chroma, hue)| {
         ColorSwatch::new(
             crate::i18n::text(key, &[]),
             Oklch::new(lightness, chroma, hue),
         )
     });
-    let greys_value = match spec.greys() {
-        Greys::Neutral => "neutral",
-        Greys::Cool => "cool",
-        Greys::Warm => "warm",
-        Greys::Tinted => "tinted",
-    };
-    let greys_store = store.clone();
-    let background = super::settings_pages::choices(
+    let background = choices(
         "preferences.greys",
         t!("prefs-greys"),
-        greys_value,
         &[
-            ("neutral", t!("prefs-greys-neutral")),
-            ("cool", t!("prefs-greys-cool")),
-            ("warm", t!("prefs-greys-warm")),
-            ("tinted", t!("prefs-greys-tinted")),
+            (Greys::Neutral, "neutral", t!("prefs-greys-neutral")),
+            (Greys::Cool, "cool", t!("prefs-greys-cool")),
+            (Greys::Warm, "warm", t!("prefs-greys-warm")),
+            (Greys::Tinted, "tinted", t!("prefs-greys-tinted")),
         ],
-        move |value, cx| {
-            let greys = match value {
-                "cool" => Greys::Cool,
-                "warm" => Greys::Warm,
-                "tinted" => Greys::Tinted,
-                _ => Greys::Neutral,
-            };
-            edit(&greys_store, |spec| spec.with_greys(greys), cx);
-        },
+        &spec.greys(),
+        editing(|spec, greys| *spec = spec.with_greys(greys)),
     );
-    let sidebar_store = store.clone();
-    let sidebar = super::settings_pages::choices(
+    let sidebar = choices(
         "preferences.sidebar-fill",
         t!("prefs-sidebar-fill"),
-        match spec.colors.sidebar {
-            Sidebar::Soft => "soft",
-            Sidebar::Tinted => "tinted",
-            Sidebar::Dark => "dark",
-            Sidebar::Accent => "accent",
-        },
         &[
-            ("soft", t!("prefs-sidebar-fill-soft")),
-            ("tinted", t!("prefs-sidebar-fill-tinted")),
-            ("dark", t!("prefs-sidebar-fill-dark")),
-            ("accent", t!("prefs-sidebar-fill-accent")),
+            (Sidebar::Soft, "soft", t!("prefs-sidebar-fill-soft")),
+            (Sidebar::Tinted, "tinted", t!("prefs-sidebar-fill-tinted")),
+            (Sidebar::Dark, "dark", t!("prefs-sidebar-fill-dark")),
+            (Sidebar::Accent, "accent", t!("prefs-sidebar-fill-accent")),
         ],
-        move |value, cx| {
-            let sidebar = match value {
-                "tinted" => Sidebar::Tinted,
-                "dark" => Sidebar::Dark,
-                "accent" => Sidebar::Accent,
-                _ => Sidebar::Soft,
-            };
-            edit(
-                &sidebar_store,
-                |mut spec| {
-                    spec.colors.sidebar = sidebar;
-                    spec
-                },
-                cx,
-            );
-        },
+        &spec.colors.sidebar,
+        editing(|spec, sidebar| spec.colors.sidebar = sidebar),
     );
-    let contrast_store = store.clone();
-    let contrast = super::settings_pages::choices(
+    let contrast = choices(
         "preferences.contrast",
         t!("prefs-contrast"),
-        match spec.colors.contrast {
-            Contrast::Standard => "standard",
-            Contrast::High => "high",
-        },
         &[
-            ("standard", t!("prefs-contrast-standard")),
-            ("high", t!("prefs-contrast-high")),
+            (
+                Contrast::Standard,
+                "standard",
+                t!("prefs-contrast-standard"),
+            ),
+            (Contrast::High, "high", t!("prefs-contrast-high")),
         ],
-        move |value, cx| {
-            let contrast = match value {
-                "high" => Contrast::High,
-                _ => Contrast::Standard,
-            };
-            edit(
-                &contrast_store,
-                |mut spec| {
-                    spec.colors.contrast = contrast;
-                    spec
-                },
-                cx,
-            );
-        },
+        &spec.colors.contrast,
+        editing(|spec, contrast| spec.colors.contrast = contrast),
     );
-    let corners_store = store.clone();
-    let corners = super::settings_pages::choices(
+    let corners = choices(
         "preferences.corners",
         t!("prefs-corners"),
-        match spec.radius {
-            Radius::Square => "square",
-            Radius::Soft => "soft",
-            Radius::Round => "round",
-        },
         &[
-            ("square", t!("prefs-corners-square")),
-            ("soft", t!("prefs-corners-soft")),
-            ("round", t!("prefs-corners-round")),
+            (Radius::Square, "square", t!("prefs-corners-square")),
+            (Radius::Soft, "soft", t!("prefs-corners-soft")),
+            (Radius::Round, "round", t!("prefs-corners-round")),
         ],
-        move |value, cx| {
-            let radius = match value {
-                "square" => Radius::Square,
-                "round" => Radius::Round,
-                _ => Radius::Soft,
-            };
-            edit(&corners_store, |spec| StyleSpec { radius, ..spec }, cx);
-        },
+        &spec.radius,
+        editing(|spec, radius| spec.radius = radius),
     );
     let readability = Readability::of(&spec);
-    let accent = div()
+    let accent = col(&theme, 2.)
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(theme.space(2.))
         .child(ColorPicker::new(&picker).swatches(swatches))
         .when(readability.adjusted, |accent| {
-            accent.child(
-                div()
-                    .type_style(style::META, &theme)
-                    .text_color(theme.colors.muted_foreground)
-                    .child(t!("prefs-accent-adjusted")),
-            )
+            accent.child(div().muted(&theme).child(t!("prefs-accent-adjusted")))
         });
     let preview = div()
         .w_full()

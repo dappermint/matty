@@ -10,11 +10,10 @@ use gpui_kit::{
 
 use crate::actions::shortcut_for;
 use crate::main_window::settings_pages::choices;
-use crate::settings::{Settings, SettingsStore, ThemeChoice, ThemeSource};
-use crate::style::{self, TypeStyleExt as _};
+use crate::settings::{Settings, ThemeChoice, ThemeSource};
+use crate::style::{self, TypeStyleExt as _, closes, col, outline, outline_sm, primary, row};
 use crate::t;
 use crate::ui::{
-    button::{Button, ButtonSize, ButtonVariant},
     dialog::{DialogHandle, dialog_description, dialog_title},
     item::{Item, ItemGroup},
     markdown::markdown,
@@ -98,25 +97,13 @@ fn mode_row(settings: &Settings) -> Option<Item> {
             .actions(choices(
                 "welcome.theme",
                 label,
-                match settings.theme {
-                    ThemeChoice::System => "system",
-                    ThemeChoice::Light => "light",
-                    ThemeChoice::Dark => "dark",
-                },
                 &[
-                    ("system", t!("prefs-theme-system")),
-                    ("light", t!("prefs-theme-light")),
-                    ("dark", t!("prefs-theme-dark")),
+                    (ThemeChoice::System, "system", t!("prefs-theme-system")),
+                    (ThemeChoice::Light, "light", t!("prefs-theme-light")),
+                    (ThemeChoice::Dark, "dark", t!("prefs-theme-dark")),
                 ],
-                |value, cx| {
-                    let choice = match value {
-                        "light" => ThemeChoice::Light,
-                        "dark" => ThemeChoice::Dark,
-                        _ => ThemeChoice::System,
-                    };
-                    SettingsStore::global(cx)
-                        .update(cx, |store, cx| store.update(cx, |s| s.theme = choice));
-                },
+                &settings.theme,
+                |choice, cx| crate::settings::change(cx, |s| s.theme = choice),
             )),
     )
 }
@@ -129,17 +116,15 @@ impl WelcomeView {
                 .title(t!("welcome-notifications"))
                 .description(t!("welcome-notifications-detail"))
                 .actions(
-                    Button::new("welcome.notifications")
-                        .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Sm)
-                        .label(t!("prefs-browser-allow"))
-                        .on_click(cx.listener(|_, _, _, cx| {
+                    outline_sm("welcome.notifications", t!("prefs-browser-allow")).on_click(
+                        cx.listener(|_, _, _, cx| {
                             cx.spawn(async move |this, cx| {
                                 matty_notify::ask_permission().await;
                                 this.update(cx, |_, cx| cx.notify()).ok();
                             })
                             .detach();
-                        })),
+                        }),
+                    ),
                 )
         })
     }
@@ -148,16 +133,13 @@ impl WelcomeView {
 impl Render for WelcomeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        let rows: Vec<Item> = mode_row(SettingsStore::global(cx).read(cx).get())
+        let rows: Vec<Item> = mode_row(crate::settings::get(cx))
             .into_iter()
             .chain(self.notifications_row(cx))
             .collect();
         let choose: Option<ItemGroup> =
             (!rows.is_empty()).then(|| ItemGroup::new("welcome.choices").children(rows));
-        let body: Div = div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(4.))
+        let body: Div = col(&theme, 4.)
             .child(dialog_title("welcome.title", cx).child(t!("welcome-title")))
             .child(
                 dialog_description("welcome.description", cx)
@@ -167,32 +149,22 @@ impl Render for WelcomeView {
             .children(choose)
             .child(
                 div()
-                    .type_style(style::UI, &theme)
-                    .text_color(theme.colors.foreground)
+                    .text(style::UI, theme.colors.foreground, &theme)
                     .child(t!("welcome-usage")),
             );
         body.child(
-            div()
-                .flex()
+            row(&theme, 2.)
                 .flex_wrap()
                 .justify_between()
-                .items_center()
-                .gap(theme.space(2.))
                 .child(
-                    Button::new("welcome.guide")
-                        .variant(ButtonVariant::Outline)
-                        .label(t!("welcome-guide"))
-                        .on_click(cx.listener(|this, _, window, cx| {
+                    outline("welcome.guide", t!("welcome-guide")).on_click(cx.listener(
+                        |this, _, window, cx| {
                             this.handle.close(window, cx);
                             cx.open_url(GUIDE_URL);
-                        })),
+                        },
+                    )),
                 )
-                .child(
-                    Button::new("welcome.done")
-                        .variant(ButtonVariant::Default)
-                        .label(t!("welcome-done"))
-                        .on_click(cx.listener(|this, _, window, cx| this.handle.close(window, cx))),
-                ),
+                .child(primary("welcome.done", t!("welcome-done")).on_click(closes(&self.handle))),
         )
     }
 }

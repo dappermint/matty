@@ -9,6 +9,7 @@ use gpui_kit::{AppContext as _, Context, Entity, SharedString, Task, WeakEntity,
 
 use super::MainWindow;
 use crate::deeplink::{self, DeepLink};
+use crate::later::Later as _;
 use crate::login::{LoginStep, LoginView, SsoProvider};
 use crate::url_handler;
 
@@ -35,7 +36,12 @@ pub(super) struct PendingSso {
 impl MainWindow {
     /// Handles a link the OS or a second launch opened (#84); an empty one
     /// only brings the window forward.
-    pub(crate) fn open_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_deep_link(
+        &mut self,
+        link: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A second launch without a link only brings the window forward.
         if link.is_empty() {
             return;
@@ -97,34 +103,28 @@ impl MainWindow {
         let token = client_token.clone();
         let offer_view = view.clone();
         let offer_token = token.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(HAND_OFF_WAIT).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.sso.as_ref().map(|p| &p.client_token) == Some(&offer_token) {
-                    let _ = offer_view.update(cx, |view, cx| view.offer_token(cx));
-                }
-            });
+        cx.after(HAND_OFF_WAIT, move |this, cx| {
+            if this.sso.as_ref().map(|p| &p.client_token) == Some(&offer_token) {
+                let _ = offer_view.update(cx, |view, cx| view.offer_token(cx));
+            }
         })
         .detach();
-        let timeout = cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(SSO_TIMEOUT).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.sso.as_ref().map(|p| &p.client_token) != Some(&token) {
-                    return;
+        let timeout = cx.after_in(SSO_TIMEOUT, window, move |this, window, cx| {
+            if this.sso.as_ref().map(|p| &p.client_token) != Some(&token) {
+                return;
+            }
+            this.sso = None;
+            tracing::info!("SSO sign-in timed out");
+            let _ = view.update(cx, |view, cx| {
+                let mut model = view.model().clone();
+                if matches!(model.step, LoginStep::Browser(..)) {
+                    model.busy = false;
+                    model.error = Some(
+                        "Sign-in timed out: the browser did not finish within three minutes."
+                            .into(),
+                    );
+                    view.set_model(model, window, cx);
                 }
-                this.sso = None;
-                tracing::info!("SSO sign-in timed out");
-                let _ = view.update(cx, |view, cx| {
-                    let mut model = view.model().clone();
-                    if matches!(model.step, LoginStep::Browser { .. }) {
-                        model.busy = false;
-                        model.error = Some(
-                            "Sign-in timed out: the browser did not finish within three minutes."
-                                .into(),
-                        );
-                        view.set_model(model, window, cx);
-                    }
-                });
             });
         });
         self.sso = Some(PendingSso {

@@ -5,6 +5,7 @@ use gpui_kit::InteractiveElement as _;
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::{App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div};
 
+use crate::style::id;
 use crate::t;
 use crate::ui::dialog::{DialogHandle, dialog, dialog_close, dialog_popup, dialog_title};
 
@@ -19,7 +20,7 @@ pub fn fenced(body: &str) -> String {
 /// text while it is open. `wide`, it is a message's tables and code
 /// blocks (#1664), shown rendered across most of the window instead.
 pub fn source_dialog(
-    id: &'static str,
+    id: SharedString,
     handle: &DialogHandle,
     body: Option<&SharedString>,
     wide: bool,
@@ -29,7 +30,7 @@ pub fn source_dialog(
     if !handle.is_open() {
         return dialog(id, handle, div(), window, cx);
     }
-    let element_id = |part: &str| gpui_kit::ElementId::Name(format!("{id}.{part}").into());
+    let element_id = |part: &str| id!("{id}.{part}");
     let body = body.map_or("", |body| body.as_ref());
     let source: SharedString = if wide {
         body.to_string().into()

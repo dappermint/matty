@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_icons::{LucideIcon, lucide};
+use gpui_icons::LucideIcon;
 use gpui_kit::{
     App, Context, ElementId, Entity, ExternalPaths, Image, ImageFormat, ImageSource,
     InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
-use crate::style::{self, TypeStyleExt as _, scaled};
+use crate::style::{self, TypeStyleExt as _, col, glyph, id, muted_icon};
 use crate::t;
 pub use crate::ui::attachment::AttachmentStatus;
 use crate::ui::{
@@ -242,12 +242,6 @@ impl Upload {
         self
     }
 
-    /// Sets the upload state.
-    pub fn with_status(mut self, status: AttachmentStatus) -> Self {
-        self.status = status;
-        self
-    }
-
     /// Marks it queued while offline, for fixtures.
     pub fn queued(mut self) -> Self {
         self.status = AttachmentStatus::Ready;
@@ -357,14 +351,11 @@ impl Upload {
         on_remove: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
         on_retry: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Attachment {
-        let mut chip = Attachment::new(
-            ElementId::Name(format!("{prefix}.{}", self.id).into()),
-            self.name.clone(),
-        )
-        .meta(self.meta())
-        .icon(self.icon())
-        .status(self.status)
-        .on_remove(on_remove);
+        let mut chip = Attachment::new(id!("{prefix}.{}", self.id), self.name.clone())
+            .meta(self.meta())
+            .icon(self.icon())
+            .status(self.status)
+            .on_remove(on_remove);
         if let Some(image) = self.image() {
             chip = chip.image(image);
         }
@@ -459,6 +450,10 @@ impl UploadTray {
 
     pub fn is_empty(&self) -> bool {
         self.uploads.is_empty()
+    }
+
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.uploads.iter().any(|upload| upload.id == id)
     }
 
     /// Open immediately. The subscription owns the current read, so
@@ -705,11 +700,6 @@ impl UploadTray {
         gate
     }
 
-    /// Forgets a waiting send.
-    pub fn cancel_send(&mut self) {
-        self.queued = false;
-    }
-
     /// Empties the tray into a post.
     pub fn take(&mut self) -> Vec<Upload> {
         self.queued = false;
@@ -774,7 +764,7 @@ pub fn keep_for_outbox(id: &str, name: &str, source: &UploadSource) -> std::io::
 }
 
 /// A file on a posted message (PLAN §4.6 Files).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PostFile {
     pub id: SharedString,
     pub name: SharedString,
@@ -1123,7 +1113,7 @@ pub fn post_files_with_menu(
         }
     };
     for file in files {
-        let id = ElementId::Name(format!("{prefix}.file.{}", file.id).into());
+        let id = id!("{prefix}.file.{}", file.id);
         match file.shown_as() {
             // Not in the lightbox until its thumbnail arrives, so it takes
             // no lightbox index and opens nothing.
@@ -1163,15 +1153,12 @@ pub fn post_files_with_menu(
         }
     }
     let theme = UiTheme::read(cx);
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme.space(2.))
+    col(theme, 2.)
         .children((!images.is_empty()).then(|| {
             // Leave room for the gap between a pair of thumbnails.
             let fraction = if images.len() > 1 { 0.47 } else { 1. };
             attachment_group(
-                ElementId::Name(format!("{prefix}.images").into()),
+                id!("{prefix}.images"),
                 images
                     .into_iter()
                     .map(|image| image.max_w(gpui_kit::relative(fraction))),
@@ -1187,9 +1174,7 @@ pub fn post_files_with_menu(
                 }
             })
         }))
-        .children((!cards.is_empty()).then(|| {
-            attachment_group(ElementId::Name(format!("{prefix}.cards").into()), cards, cx)
-        }))
+        .children((!cards.is_empty()).then(|| attachment_group(id!("{prefix}.cards"), cards, cx)))
 }
 
 /// Whether a scroll goes mostly sideways, as a swipe along an image strip.
@@ -1213,24 +1198,26 @@ pub fn upload_tray(
             .flex()
             .items_start()
             .gap(theme.space(2.))
-            .type_style(style::META, &theme)
-            .text_color(color)
+            .text(style::META, color, &theme)
             .child(div().flex_shrink_0().mt(theme.space(0.5)).child(icon))
-            .child(div().flex_1().min_w_0().child(text))
+            .child(div().fill_w().child(text))
     };
     let notice = tray.notice().cloned().map(|notice| {
         line(
-            lucide(LucideIcon::CircleExclamationPoint)
-                .size(scaled(&theme, 14.))
-                .text_color(theme.colors.destructive)
-                .into_any_element(),
+            glyph(
+                LucideIcon::CircleExclamationPoint,
+                14.,
+                theme.colors.destructive,
+                &theme,
+            )
+            .into_any_element(),
             notice,
             theme.colors.destructive,
         )
     });
     let waiting = tray.is_queued().then(|| {
         line(
-            Spinner::new(ElementId::Name(format!("{prefix}.waiting.spinner").into()))
+            Spinner::new(id!("{prefix}.waiting.spinner"))
                 .label(t!("attachments-waiting"))
                 .size(gpui_kit::px(14.))
                 .into_any_element(),
@@ -1240,10 +1227,7 @@ pub fn upload_tray(
     });
     let offline = tray.has_queued().then(|| {
         line(
-            lucide(LucideIcon::CloudOff)
-                .size(scaled(&theme, 14.))
-                .text_color(theme.colors.muted_foreground)
-                .into_any_element(),
+            muted_icon(LucideIcon::CloudOff, 14., &theme).into_any_element(),
             t!("attachments-queued-offline"),
             theme.colors.muted_foreground,
         )
@@ -1252,18 +1236,11 @@ pub fn upload_tray(
         return None;
     }
     Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(2.))
+        col(&theme, 2.)
             .pb(theme.space(2.))
-            .children((!chips.is_empty()).then(|| {
-                attachment_group(
-                    ElementId::Name(format!("{prefix}.uploads").into()),
-                    chips,
-                    cx,
-                )
-            }))
+            .children(
+                (!chips.is_empty()).then(|| attachment_group(id!("{prefix}.uploads"), chips, cx)),
+            )
             .children(notice)
             .children(offline)
             .children(waiting),
@@ -1585,10 +1562,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn an_image_holds_its_size_until_its_thumbnail_arrives(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let file = |preview: Option<UploadSource>, width, height| PostFile {
             id: "f1".into(),
             name: "mockup.png".into(),
@@ -1718,10 +1692,7 @@ mod tests {
             id: "f1".into(),
             name: "notes.pdf".into(),
             size: 2_516_582,
-            preview: None,
-            width: 0,
-            height: 0,
-            missing: false,
+            ..Default::default()
         }
     }
 
@@ -1776,10 +1747,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_file_card_asks_for_its_file_in_every_download_state(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::{Modifiers, point, px};
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
         let window = cx.add_window({
             let opened = opened.clone();
@@ -1984,10 +1952,7 @@ mod tests {
         cx: &mut gpui_kit::TestAppContext,
     ) {
         use gpui_kit::{FileDropEvent, InputEvent as _, point, px};
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let dropped = Rc::new(std::cell::RefCell::new(Vec::new()));
         let window = cx.add_window({
             let dropped = dropped.clone();

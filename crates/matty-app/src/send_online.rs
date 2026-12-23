@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::channel::ChannelView;
 use crate::live::Live;
 use crate::settings::SettingsStore;
+use crate::surface::PostHost as _;
 
 /// One message waiting for its reader to come online.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,9 +107,7 @@ pub(crate) fn keep(
         held_ms: jiff::Timestamp::now().as_millisecond(),
         due_ms,
     };
-    SettingsStore::global(cx).update(cx, |store, cx| {
-        store.update(cx, |settings| add(&mut settings.held_for_online, held))
-    });
+    crate::settings::change(cx, |settings| add(&mut settings.held_for_online, held));
     None
 }
 
@@ -119,10 +118,8 @@ pub(crate) fn take_held(go: impl Fn(&HeldMessage) -> bool, cx: &mut App) -> Vec<
         return Vec::new();
     }
     let mut taken = Vec::new();
-    store.update(cx, |store, cx| {
-        store.update(cx, |settings| {
-            taken = take(&mut settings.held_for_online, &go)
-        })
+    crate::settings::change(cx, |settings| {
+        taken = take(&mut settings.held_for_online, &go)
     });
     taken
 }
@@ -130,23 +127,21 @@ pub(crate) fn take_held(go: impl Fn(&HeldMessage) -> bool, cx: &mut App) -> Vec<
 /// Drops the newest message held in `channel_id`, which the composer took
 /// back.
 pub(crate) fn drop_newest(channel_id: &str, cx: &mut App) {
-    SettingsStore::global(cx).update(cx, |store, cx| {
-        store.update(cx, |settings| {
-            let held = &mut settings.held_for_online;
-            if let Some(newest) = held.iter().rposition(|held| held.channel_id == channel_id) {
-                held.remove(newest);
-            }
-        })
+    crate::settings::change(cx, |settings| {
+        let held = &mut settings.held_for_online;
+        if let Some(newest) = held.iter().rposition(|held| held.channel_id == channel_id) {
+            held.remove(newest);
+        }
     });
 }
 
 /// Sends plain `text` to `channel_id`, as the composer would.
-pub(crate) fn send_command(channel_id: &str, text: &str) -> matty_sync::Command {
+pub(crate) fn send_command(channel_id: &str, text: impl Into<String>) -> matty_sync::Command {
     matty_sync::Command::SendPost {
         pending_post_id: String::new(),
         channel_id: channel_id.to_string(),
         root_id: String::new(),
-        message: text.to_string(),
+        message: text.into(),
         file_ids: Vec::new(),
         local_files: Vec::new(),
         props: crate::embeds::send_props(true),
@@ -157,34 +152,22 @@ pub(crate) fn send_command(channel_id: &str, text: &str) -> matty_sync::Command 
 
 /// The messages waiting in `channel_id`, oldest first.
 pub fn in_channel(channel_id: &str, cx: &App) -> Vec<HeldMessage> {
-    SettingsStore::try_global(cx)
-        .map(|store| {
-            store
-                .read(cx)
-                .get()
-                .held_for_online
-                .iter()
-                .filter(|message| message.channel_id == channel_id)
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default()
+    crate::settings::get(cx)
+        .held_for_online
+        .iter()
+        .filter(|message| message.channel_id == channel_id)
+        .cloned()
+        .collect()
 }
 
 /// The people messages wait for on `account`.
 pub fn awaited(account: &str, cx: &App) -> Vec<String> {
-    let mut people: Vec<String> = SettingsStore::try_global(cx)
-        .map(|store| {
-            store
-                .read(cx)
-                .get()
-                .held_for_online
-                .iter()
-                .filter(|message| message.account == account && message.due_ms.is_none())
-                .map(|message| message.user_id.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut people: Vec<String> = crate::settings::get(cx)
+        .held_for_online
+        .iter()
+        .filter(|message| message.account == account && message.due_ms.is_none())
+        .map(|message| message.user_id.clone())
+        .collect();
     people.sort();
     people.dedup();
     people

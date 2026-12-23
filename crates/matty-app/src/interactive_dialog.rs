@@ -14,6 +14,7 @@ mod lookup;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use gpui_kit::base::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
@@ -22,15 +23,16 @@ use gpui_kit::{
 use matty_api::models::{DialogElement, OpenDialogRequest, SubmitDialogResponse};
 use serde_json::Value;
 
+use crate::style::{col, id, link_xs, outline, row};
 use crate::ui::{
     alert::{Alert, AlertVariant},
-    button::{Button, ButtonSize, ButtonVariant},
+    button::Button,
     checkbox::Checkbox,
     dialog::{
         DialogChangeReason, DialogHandle, dialog, dialog_close, dialog_footer, dialog_header,
         dialog_popup, dialog_title,
     },
-    field::{Field, field_content, field_title},
+    field::{Field, FieldControl, field_content, field_title},
     input::{InputState, Textarea, TextareaState},
     markdown::markdown,
     radio_group::{RadioGroup, RadioItem},
@@ -63,7 +65,7 @@ pub struct DialogSubmit {
 impl DialogSubmit {
     /// The sync command, from the channel the user is in and its team.
     pub fn command(&self, channel_id: String, team_id: String) -> matty_sync::Command {
-        matty_sync::Command::SubmitDialog {
+        matty_sync::Request::SubmitDialog {
             url: self.url.clone(),
             callback_id: self.callback_id.clone(),
             state: self.state.clone(),
@@ -73,6 +75,7 @@ impl DialogSubmit {
             cancelled: self.cancelled,
             refresh: self.refresh,
         }
+        .into()
     }
 }
 
@@ -711,67 +714,37 @@ impl InteractiveDialogView {
     ) -> gpui_kit::AnyElement {
         let theme = UiTheme::read(cx).clone();
         let element = &field.element;
-        let id = |part: &str| {
-            gpui_kit::ElementId::Name(format!("interactive-dialog.field.{index}.{part}").into())
+        let id = |part: &str| id!("interactive-dialog.field.{index}.{part}");
+        let or = |text: &str, other: SharedString| -> SharedString {
+            if text.is_empty() {
+                other
+            } else {
+                text.to_string().into()
+            }
         };
-        let label: SharedString = if element.display_name.is_empty() {
-            element.name.clone().into()
-        } else {
-            element.display_name.clone().into()
-        };
-        let help: Option<SharedString> =
-            (!element.help_text.is_empty()).then(|| element.help_text.clone().into());
+        let label = or(&element.display_name, element.name.clone().into());
         let required = !element.optional;
         let selector = format!("interactive-dialog-field-{}", element.name);
+        let frame = Frame {
+            error,
+            help: (!element.help_text.is_empty()).then(|| element.help_text.clone().into()),
+            disabled,
+        };
+        let placeholder = |other| or(&element.placeholder, other);
         let field_element = match &field.control {
-            Control::Text(state) => {
-                let mut field = Field::new(id("input"), state)
-                    .label(label)
-                    .required(required)
-                    .disabled(disabled);
-                field = match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                };
-                field.into_any_element()
-            }
+            Control::Text(state) => frame.around(Field::new(id("input"), state), label, required),
             Control::Textarea(state) => {
-                let mut field = Field::from_control(
-                    id("input"),
-                    // gpuicn's focus ring shows through a textarea's
-                    // see-through fill; the same colour, made opaque, keeps
-                    // it to the edge as on a single-line field.
-                    Textarea::new(state).bg(theme.colors.popover.blend(theme.control().background)),
-                )
-                .label(label)
-                .required(required)
-                .disabled(disabled);
-                field = match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                };
-                field.into_any_element()
+                // gpuicn's focus ring shows through a textarea's
+                // see-through fill; the same colour, made opaque, keeps it
+                // to the edge as on a single-line field.
+                let fill = theme.colors.popover.blend(theme.control().background);
+                let input = Field::from_control(id("input"), Textarea::new(state).bg(fill));
+                frame.around(input, label, required)
             }
             Control::Lookup(lookup) => {
-                let placeholder: SharedString = if element.placeholder.is_empty() {
-                    "Type to search".into()
-                } else {
-                    element.placeholder.clone().into()
-                };
-                let combobox =
-                    crate::ui::combobox::combobox(&lookup.state).placeholder(placeholder);
-                let mut field = Field::from_control(id("select"), combobox)
-                    .label(label)
-                    .required(required)
-                    .disabled(disabled);
-                field = match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                };
-                field.into_any_element()
+                let combobox = crate::ui::combobox::combobox(&lookup.state)
+                    .placeholder(placeholder("Type to search".into()));
+                frame.around(Field::from_control(id("select"), combobox), label, required)
             }
             Control::Select(state, searchable) => {
                 let select = if *searchable {
@@ -779,90 +752,48 @@ impl InteractiveDialogView {
                 } else {
                     Select::new(state)
                 };
-                let placeholder: SharedString = if element.placeholder.is_empty() {
-                    if element.multiselect {
-                        crate::t!("dialog-multiselect-placeholder")
-                    } else {
-                        "Choose an option".into()
-                    }
+                let select = select.placeholder(placeholder(if element.multiselect {
+                    crate::t!("dialog-multiselect-placeholder")
                 } else {
-                    element.placeholder.clone().into()
-                };
-                let mut field = Field::from_control(id("select"), select.placeholder(placeholder))
-                    .label(label)
-                    .required(required)
-                    .disabled(disabled);
-                field = match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                };
-                field.into_any_element()
+                    "Choose an option".into()
+                }));
+                frame.around(Field::from_control(id("select"), select), label, required)
             }
             Control::Date(state) => {
                 let picker = crate::ui::date_picker::DatePicker::new(id("date"), state)
-                    .placeholder(if element.placeholder.is_empty() {
-                        crate::t!("dialog-date-placeholder")
-                    } else {
-                        element.placeholder.clone().into()
-                    })
+                    .placeholder(placeholder(crate::t!("dialog-date-placeholder")))
                     .aria_label(label.clone());
-                let field = Field::from_control(id("date-field"), picker)
-                    .label(label)
-                    .required(required)
-                    .disabled(disabled);
-                match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                }
-                .into_any_element()
+                let field = Field::from_control(id("date-field"), picker);
+                frame.around(field, label, required)
             }
             Control::DateTime(state) => {
                 let picker =
                     crate::ui::date_time_picker::DateTimePicker::new(id("datetime"), state)
-                        .placeholder(if element.placeholder.is_empty() {
-                            crate::t!("dialog-datetime-placeholder")
-                        } else {
-                            element.placeholder.clone().into()
-                        })
+                        .placeholder(placeholder(crate::t!("dialog-datetime-placeholder")))
                         .aria_label(label.clone());
-                let field = Field::from_control(id("datetime-field"), picker)
-                    .label(label)
-                    .required(required)
-                    .disabled(disabled);
-                match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                }
-                .into_any_element()
+                let field = Field::from_control(id("datetime-field"), picker);
+                frame.around(field, label, required)
             }
             Control::Bool(checked) => {
                 let name = element.name.clone();
-                let view = cx.weak_entity();
-                let checkbox = Checkbox::new(id("checkbox")).checked(*checked).on_change(
-                    move |&next, _, cx| {
-                        let name = name.clone();
-                        view.update(cx, |this, cx| this.set_bool(&name, next, cx))
-                            .ok();
-                    },
-                );
+                let checkbox =
+                    Checkbox::new(id("checkbox"))
+                        .checked(*checked)
+                        .on_change(cx.listener(move |this, &next, _, cx| {
+                            let name = name.clone();
+                            this.set_bool(&name, next, cx)
+                        }));
                 // The placeholder is the text beside the box; with one, the
                 // field's name heads it.
                 let beside: Option<SharedString> =
                     (!element.placeholder.is_empty()).then(|| element.placeholder.clone().into());
-                let field = Field::from_control(id("bool"), checkbox)
-                    .label(beside.clone().unwrap_or_else(|| label.clone()))
-                    .required(required && beside.is_none())
-                    .disabled(disabled);
-                let field = match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                };
+                let field = frame.around(
+                    Field::from_control(id("bool"), checkbox),
+                    beside.clone().unwrap_or_else(|| label.clone()),
+                    required && beside.is_none(),
+                );
                 match beside {
-                    None => field.into_any_element(),
+                    None => field,
                     Some(_) => field_content(cx)
                         .child(
                             field_title(cx)
@@ -875,20 +806,15 @@ impl InteractiveDialogView {
             }
             Control::Radio(choice) => {
                 let name = element.name.clone();
-                let view = cx.weak_entity();
                 // An optional choice can be taken back, as in the official
                 // client; a radio group alone can't be emptied.
                 let clear = (!required && !disabled && choice.is_some()).then(|| {
-                    let (name, view) = (name.clone(), view.clone());
-                    Button::new(id("radio-clear"))
-                        .variant(ButtonVariant::Link)
-                        .size(ButtonSize::Xs)
+                    let name = name.clone();
+                    link_xs(id("radio-clear"), crate::t!("dialog-radio-clear"))
                         .px_0()
-                        .label(crate::t!("dialog-radio-clear"))
-                        .on_click(move |_, _, cx| {
-                            view.update(cx, |this, cx| this.set_choice(&name, None, cx))
-                                .ok();
-                        })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.set_choice(&name, None, cx)),
+                        )
                 });
                 let mut group = RadioGroup::new(id("radio"));
                 if let Some(choice) = choice {
@@ -900,25 +826,16 @@ impl InteractiveDialogView {
                             .label(option.text.clone()),
                     );
                 }
-                let group = group.on_change(move |next, _, cx| {
-                    let name = name.clone();
-                    view.update(cx, |this, cx| {
+                let group =
+                    group.on_change(cx.listener(move |this, next: &SharedString, _, cx| {
                         this.set_choice(&name, Some(next.clone()), cx)
-                    })
-                    .ok();
-                });
-                let field = Field::from_control(id("radio-field"), group)
-                    .label(label)
-                    .required(required)
-                    .disabled(disabled);
-                let field = match (error, help) {
-                    (Some(error), _) => field.error(error),
-                    (None, Some(help)) => field.description(help),
-                    (None, None) => field,
-                };
-                div()
-                    .flex()
-                    .flex_col()
+                    }));
+                let field = frame.around(
+                    Field::from_control(id("radio-field"), group),
+                    label,
+                    required,
+                );
+                v_flex()
                     .items_start()
                     .gap_1()
                     .child(field)
@@ -1015,6 +932,33 @@ impl InteractiveDialogView {
     }
 }
 
+/// What goes around a field's control: its error, or else its help.
+struct Frame {
+    error: Option<SharedString>,
+    help: Option<SharedString>,
+    disabled: bool,
+}
+
+impl Frame {
+    fn around<C: FieldControl>(
+        self,
+        field: Field<C>,
+        label: SharedString,
+        required: bool,
+    ) -> gpui_kit::AnyElement {
+        let field = field
+            .label(label)
+            .required(required)
+            .disabled(self.disabled);
+        let field = match (self.error, self.help) {
+            (Some(error), _) => field.error(error),
+            (None, Some(help)) => field.description(help),
+            (None, None) => field,
+        };
+        field.into_any_element()
+    }
+}
+
 /// The field to focus: the first with an error after a refused
 /// submission, else, as the dialog opens, its first field.
 fn focus_target(shown: &Shown, first: bool, invalid: bool) -> Option<&DialogField> {
@@ -1098,23 +1042,12 @@ impl Render for InteractiveDialogView {
                                 )
                         })
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme.space(5.))
-                            .children(fields),
-                    )
+                    .child(col(&theme, 5.).children(fields))
                     .child(
                         dialog_footer(cx)
-                            .child(
-                                Button::new("interactive-dialog.cancel")
-                                    .variant(ButtonVariant::Outline)
-                                    .label("Cancel")
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.cancel(window, cx)),
-                                    ),
-                            )
+                            .child(outline("interactive-dialog.cancel", "Cancel").on_click(
+                                cx.listener(|this, _, window, cx| this.cancel(window, cx)),
+                            ))
                             .child(
                                 div()
                                     .debug_selector(|| "interactive-dialog-submit".into())
@@ -1128,10 +1061,7 @@ impl Render for InteractiveDialogView {
                                             .disabled(submitting)
                                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
                                             .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(theme.space(1.5))
+                                                row(&theme, 1.5)
                                                     .when(submitting, |label| {
                                                         label.child(Spinner::new(
                                                             "interactive-dialog.spinner",
@@ -1337,10 +1267,7 @@ mod tests {
     /// field after it; a refused submission goes to the first wrong field.
     #[gpui_kit::test]
     fn focus_goes_to_the_first_control_then_the_first_error(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let mut ask = (*request()).clone();
         ask.dialog.elements.insert(
             0,
@@ -1388,10 +1315,7 @@ mod tests {
     /// about a field shows under it, and its yes closes the dialog.
     #[gpui_kit::test]
     fn submitting_shows_field_errors_and_closes_when_taken(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let window = cx.add_window({
             let sent = sent.clone();
@@ -1546,10 +1470,7 @@ mod tests {
     /// answer leaves it open.
     #[gpui_kit::test]
     fn a_refresh_field_asks_for_the_form_again(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let window = cx.add_window({
             let sent = sent.clone();
@@ -1659,10 +1580,7 @@ mod tests {
     /// Cancel tells an integration that asked to hear.
     #[gpui_kit::test]
     fn cancel_notifies_when_asked(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let window = cx.add_window({
             let sent = sent.clone();

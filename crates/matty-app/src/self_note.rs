@@ -4,14 +4,15 @@
 //! what they were doing.
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, Focusable as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Window, div,
 };
 
+use crate::fields::{FocusSoon as _, TextEntity as _};
+use crate::style::{closes, col, outline, primary, row};
 use crate::t;
 use crate::ui::{
     UiTheme,
-    button::{Button, ButtonVariant},
     dialog::{DialogHandle, dialog_description, dialog_title},
     input::{Input, InputEvent, InputState},
 };
@@ -95,23 +96,19 @@ impl SelfNote {
     /// The window sent it: the field empties and the dialog closes.
     pub fn sent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.held = None;
-        self.input
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.input.set_text("", window, cx);
         self.handle.close(window, cx);
     }
 
     fn send(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.input.read(cx).value().trim().to_string();
+        let text = self.input.typed(cx);
         if text.is_empty() {
             return;
         }
         if text.chars().count() > self.max_chars {
             return self.hold(Held::TooLong, cx);
         }
-        let secret_check = crate::settings::SettingsStore::global(cx)
-            .read(cx)
-            .get()
-            .secret_check;
+        let secret_check = crate::settings::get(cx).secret_check;
         if secret_check && self.held != Some(Held::Secret) && crate::channel::mentions_secret(&text)
         {
             return self.hold(Held::Secret, cx);
@@ -123,10 +120,8 @@ impl SelfNote {
 impl Render for SelfNote {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if self.focus_input {
-            self.focus_input = false;
-            let focus = self.input.read(cx).focus_handle(cx);
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        if std::mem::take(&mut self.focus_input) {
+            self.input.focus_soon(window, cx);
         }
         let empty = self.input.read(cx).value().trim().is_empty();
         let held: Option<SharedString> = self.held.map(|held| match held {
@@ -134,10 +129,7 @@ impl Render for SelfNote {
             Held::TooLong => t!("self-note-too-long", max = self.max_chars),
             Held::Offline => t!("self-note-offline"),
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(2.))
+        col(&theme, 2.)
             .child(dialog_title("self-note.title", cx).child(t!("self-note-title")))
             .child(
                 dialog_description("self-note.description", cx).child(t!("self-note-description")),
@@ -154,29 +146,24 @@ impl Render for SelfNote {
                     .child(text)
             }))
             .child(
-                div()
-                    .flex()
-                    .items_center()
+                row(&theme, 2.)
                     .justify_end()
-                    .gap(theme.space(2.))
                     .pt(theme.space(2.))
                     .child(
-                        Button::new("self-note.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("self-note-cancel"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.handle.close(window, cx)),
-                            ),
+                        outline("self-note.cancel", t!("self-note-cancel"))
+                            .on_click(closes(&self.handle)),
                     )
                     .child(
-                        Button::new("self-note.send")
-                            .label(if self.held == Some(Held::Secret) {
+                        primary(
+                            "self-note.send",
+                            if self.held == Some(Held::Secret) {
                                 t!("self-note-send-anyway")
                             } else {
                                 t!("self-note-send")
-                            })
-                            .disabled(empty)
-                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                            },
+                        )
+                        .disabled(empty)
+                        .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     ),
             )
     }

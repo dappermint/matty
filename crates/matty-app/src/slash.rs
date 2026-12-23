@@ -632,46 +632,45 @@ pub fn sync_command(live: &crate::live::Live, request: &Request) -> Option<matty
             if team_id.is_empty() {
                 return None;
             }
-            matty_sync::Command::SuggestCommands {
+            matty_sync::Request::SuggestCommands {
                 team_id,
                 channel_id: channel_id.to_string(),
                 root_id: root_id.to_string(),
                 user_input: user_input.clone(),
             }
+            .into()
         }
         Request::Execute {
             channel_id,
             root_id,
             command,
-        } => matty_sync::Command::ExecuteCommand {
+        } => matty_sync::Request::ExecuteCommand {
             team_id,
             channel_id: channel_id.to_string(),
             root_id: root_id.to_string(),
             command: command.clone(),
-        },
-        Request::Status(presence) => matty_sync::Command::SetStatus {
+        }
+        .into(),
+        Request::Status(presence) => matty_sync::Request::SetStatus {
             status: crate::live::status(*presence).into(),
             dnd_end_time: None,
-        },
+        }
+        .into(),
         Request::Search(_) | Request::SignOut | Request::CollapsePreviews(_) => return None,
     })
 }
 
 /// The refusal above the composer, as the server worded it.
-pub fn error_line(id: &'static str, error: Option<&SharedString>, cx: &App) -> Option<AnyElement> {
+pub fn error_line(id: SharedString, error: Option<&SharedString>, cx: &App) -> Option<AnyElement> {
     let error = error?;
     let theme = UiTheme::read(cx).clone();
     Some(
-        div()
+        style::row(&theme, 1.5)
             .id(id)
             .role(gpui_kit::Role::Alert)
             .aria_label(error.clone())
-            .flex()
-            .items_center()
-            .gap(theme.space(1.5))
             .pb(theme.space(1.5))
-            .type_style(style::META, &theme)
-            .text_color(theme.colors.destructive)
+            .text(style::META, theme.colors.destructive, &theme)
             .child(
                 lucide(LucideIcon::CircleExclamationPoint)
                     .size(theme.space(3.5))

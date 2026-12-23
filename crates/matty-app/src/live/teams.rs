@@ -9,7 +9,7 @@ use gpui_kit::SharedString;
 use matty_sync::{ChangeSet, Command, CommandError, SidebarSection};
 
 use super::{Live, Update};
-use crate::sidebar::{ChannelKind, ChannelRow};
+use crate::sidebar::ChannelRow;
 
 /// A team's switcher rows and the sidebar sections they were built from.
 pub(super) type TeamRows = (Arc<[SidebarSection]>, Arc<[ChannelRow]>);
@@ -44,18 +44,6 @@ impl Live {
                     action: "browse teams",
                 },
             ) => update.joinable = Some(JoinableTeams::Unavailable),
-            ChangeSet::Failed(CommandError::Server {
-                action: action @ ("join team" | "leave team" | "create team"),
-                error,
-                ..
-            }) => {
-                let said = error.as_str();
-                update.refused = Some(match *action {
-                    "join team" => crate::t!("teams-join-failed", error = said),
-                    "create team" => crate::t!("teams-create-failed", error = said),
-                    _ => crate::t!("teams-leave-failed", error = said),
-                });
-            }
             _ => return false,
         }
         true
@@ -68,7 +56,7 @@ impl Live {
         if let Some(old) = std::mem::replace(&mut self.team, team) {
             self.send(Command::CloseThreadList { team_id: old });
         }
-        self.thread_list = None;
+        self.view.thread_list = None;
         if let Some(team_id) = self.team.clone() {
             self.send(Command::OpenThreadList { team_id });
         }
@@ -144,7 +132,7 @@ impl Live {
         let Some(sections) = self.sections.get(team_id) else {
             return Arc::from([]);
         };
-        let mut cache = self.switcher_rows.borrow_mut();
+        let mut cache = self.view.switcher_rows.borrow_mut();
         if let Some((from, rows)) = cache.get(team_id)
             && Arc::ptr_eq(from, sections)
         {
@@ -154,7 +142,7 @@ impl Live {
             .categories(sections)
             .into_iter()
             .flat_map(|category| category.rows)
-            .filter(|row| matches!(row.kind, ChannelKind::Public | ChannelKind::Private))
+            .filter(|row| !row.kind.is_direct())
             .collect();
         cache.insert(team_id.to_string(), (sections.clone(), rows.clone()));
         rows
@@ -164,13 +152,13 @@ impl Live {
     /// still on it, rather than the first on the rail: the team on screen
     /// when Matty last closed.
     pub fn open_on_team(&mut self, team_id: String) {
-        self.first_team = Some(team_id);
+        self.view.first_team = Some(team_id);
     }
 
     /// Opens `channel_id` once some team's sidebar holds it, as after
     /// switching to a server whose cache has not loaded yet (#206).
     pub fn open_when_ready(&mut self, channel_id: String) {
-        self.ready = Some(channel_id);
+        self.view.ready = Some(channel_id);
     }
 
     /// Whether the user is on `team_id`.

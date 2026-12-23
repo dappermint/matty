@@ -7,14 +7,9 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use crate::style::{self, TypeStyleExt as _};
+use crate::style::{self, TypeStyleExt as _, closes, col, outline, primary};
 use crate::t;
-use crate::ui::{
-    button::{Button, ButtonVariant},
-    dialog::{DialogHandle, dialog_description, dialog_title},
-    markdown::markdown,
-    theme::UiTheme,
-};
+use crate::ui::{dialog::DialogHandle, markdown::markdown, theme::UiTheme};
 
 /// Larger files open with the system instead.
 pub const MAX_BYTES: u64 = 512 * 1024;
@@ -457,35 +452,29 @@ impl Render for FilePreviewView {
                     .ok();
                 })
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(3.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.space(1.))
-                    .child(dialog_title("file-preview.title", cx).child(self.name.clone()))
-                    .child(dialog_description("file-preview.description", cx).child(
-                        if self.table && !self.code {
-                            match (self.rows_cut, self.columns_cut) {
-                                (Some(rows), true) => {
-                                    t!("file-preview-table-cut", rows = rows, columns = MAX_COLUMNS)
-                                }
-                                (Some(rows), false) => t!("file-preview-rows-cut", rows = rows),
-                                (None, true) => {
-                                    t!("file-preview-columns-cut", columns = MAX_COLUMNS)
-                                }
-                                (None, false) => t!("file-preview-detail"),
-                            }
-                        } else if self.cut {
-                            t!("file-preview-cut", lines = MAX_LINES)
-                        } else {
-                            t!("file-preview-detail")
-                        },
-                    )),
-            )
+        col(&theme, 3.)
+            .child(crate::style::heading(
+                &theme,
+                "file-preview",
+                self.name.clone(),
+                if self.table && !self.code {
+                    match (self.rows_cut, self.columns_cut) {
+                        (Some(rows), true) => {
+                            t!("file-preview-table-cut", rows = rows, columns = MAX_COLUMNS)
+                        }
+                        (Some(rows), false) => t!("file-preview-rows-cut", rows = rows),
+                        (None, true) => {
+                            t!("file-preview-columns-cut", columns = MAX_COLUMNS)
+                        }
+                        (None, false) => t!("file-preview-detail"),
+                    }
+                } else if self.cut {
+                    t!("file-preview-cut", lines = MAX_LINES)
+                } else {
+                    t!("file-preview-detail")
+                },
+                cx,
+            ))
             .child(
                 div()
                     .id("file-preview.body")
@@ -508,48 +497,40 @@ impl Render for FilePreviewView {
                     .type_style(style::UI, &theme),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
+                style::row(&theme, 2.)
                     .justify_end()
-                    .gap(theme.space(2.))
                     .children(switch)
                     .child(div().flex_1())
                     // Plain text and code show a code block, which has
                     // its own copy button.
                     .when(self.rendered.is_some() && !self.code && !self.json, |row| {
                         row.child(
-                            Button::new("file-preview.copy")
-                                .variant(ButtonVariant::Outline)
-                                .label(match (self.copied, self.cut) {
+                            outline(
+                                "file-preview.copy",
+                                match (self.copied, self.cut) {
                                     (true, _) => t!("file-preview-copied"),
                                     (false, true) => {
                                         t!("file-preview-copy-first", lines = MAX_LINES)
                                     }
                                     (false, false) => t!("file-preview-copy"),
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                                        this.text.to_string(),
-                                    ));
-                                    this.copied = true;
-                                    cx.notify();
-                                })),
+                                },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                    this.text.to_string(),
+                                ));
+                                this.copied = true;
+                                cx.notify();
+                            })),
                         )
                     })
                     .child(
-                        Button::new("file-preview.reveal")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("file-preview-reveal"))
+                        outline("file-preview.reveal", t!("file-preview-reveal"))
                             .on_click(move |_, _, cx| cx.reveal_path(&path)),
                     )
                     .child(
-                        Button::new("file-preview.close")
-                            .variant(ButtonVariant::Default)
-                            .label(t!("file-preview-close"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.handle.close(window, cx);
-                            })),
+                        primary("file-preview.close", t!("file-preview-close"))
+                            .on_click(closes(&self.handle)),
                     ),
             )
     }

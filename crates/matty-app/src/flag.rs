@@ -9,10 +9,11 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div,
 };
 
+use crate::fields::TextEntity as _;
+use crate::style::{closes, col, outline, primary};
 use crate::t;
 use crate::ui::{
-    button::{Button, ButtonVariant},
-    dialog::{DialogHandle, dialog_description, dialog_title},
+    dialog::DialogHandle,
     field::Field,
     input::{InputEvent, Textarea, TextareaState},
     select::{Select, SelectEvent, SelectItem, SelectState},
@@ -122,8 +123,7 @@ impl FlagView {
             );
             reason.set_value(None, window, cx);
         });
-        self.comment
-            .update(cx, |comment, cx| comment.set_value("", window, cx));
+        self.comment.set_text("", window, cx);
         self.handle.open(window, cx);
         cx.notify();
     }
@@ -169,10 +169,7 @@ impl Render for FlagView {
             Missing::default()
         };
         let preview = self.target.as_ref().map(|target| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme.space(1.))
+            col(&theme, 1.)
                 .child(
                     div()
                         .text_sm()
@@ -180,10 +177,7 @@ impl Render for FlagView {
                         .child(t!("flag-preview")),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme.space(0.5))
+                    col(&theme, 0.5)
                         .p(theme.space(3.))
                         .rounded(theme.radius.md)
                         .border_1()
@@ -218,20 +212,14 @@ impl Render for FlagView {
         if shown.comment {
             comment = comment.error(t!("flag-comment-missing"));
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(3.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.space(1.))
-                    .child(dialog_title("flag.title", cx).child(t!("flag-title")))
-                    .child(
-                        dialog_description("flag.description", cx).child(t!("flag-description")),
-                    ),
-            )
+        col(&theme, 3.)
+            .child(crate::style::heading(
+                &theme,
+                "flag",
+                t!("flag-title"),
+                t!("flag-description"),
+                cx,
+            ))
             .children(preview)
             .child(reason)
             .child(comment)
@@ -242,16 +230,10 @@ impl Render for FlagView {
                     .gap(theme.space(2.))
                     .pt(theme.space(1.))
                     .child(
-                        Button::new("flag.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("forward-cancel"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.handle.close(window, cx)),
-                            ),
+                        outline("flag.cancel", t!("forward-cancel")).on_click(closes(&self.handle)),
                     )
                     .child(
-                        Button::new("flag.send")
-                            .label(t!("flag-send"))
+                        primary("flag.send", t!("flag-send"))
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     ),
             )

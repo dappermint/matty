@@ -2,24 +2,27 @@
 //! someone; a team admin also makes or unmakes admins and removes people.
 //! A user group's people (#1057) show the same way, from its `@name`.
 
-use gpui_icons::{LucideIcon, lucide};
+use gpui_icons::LucideIcon;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::FluentBuilder as _,
+    AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, prelude::FluentBuilder as _,
 };
 
+use crate::fields::{FocusSoon as _, TextEntity as _};
 use crate::profile::UserProfile;
-use crate::style::{self, TypeStyleExt as _, metrics, scaled};
+use crate::style::{
+    self, TypeStyleExt as _, cancel, col, ghost_icon, ghost_sm, id, metrics, muted_icon, one_line,
+    outline, scaled,
+};
 use crate::t;
 use crate::ui::{
-    avatar::{Avatar, AvatarSize},
     badge::{Badge, BadgeVariant},
-    button::{Button, ButtonSize, ButtonVariant},
-    dialog::{DialogHandle, dialog_description, dialog_title},
+    dialog::DialogHandle,
     input::{Input, InputEvent, InputState},
     theme::UiTheme,
 };
+use matty_sync::Request;
 
 /// One person on the team.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,15 +37,6 @@ pub struct TeamPerson {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TeamMembersEvent {
     Message(Box<UserProfile>),
-    SetAdmin {
-        team_id: SharedString,
-        user_id: SharedString,
-        admin: bool,
-    },
-    Remove {
-        team_id: SharedString,
-        user_id: SharedString,
-    },
     /// "Edit group" on a custom user group (#1068), with its people.
     EditGroup {
         group_id: SharedString,
@@ -70,6 +64,7 @@ pub struct TeamMembersView {
 }
 
 impl EventEmitter<TeamMembersEvent> for TeamMembersView {}
+impl EventEmitter<Request> for TeamMembersView {}
 
 impl TeamMembersView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -133,8 +128,7 @@ impl TeamMembersView {
         self.group_synced = false;
         self.group = None;
         self.editable = false;
-        self.search
-            .update(cx, |search, cx| search.set_value("", window, cx));
+        self.search.set_text("", window, cx);
         self.handle.open(window, cx);
         self.focus_search = true;
         cx.notify();
@@ -206,17 +200,14 @@ impl TeamMembersView {
         let theme = UiTheme::read(cx).clone();
         let profile = &person.profile;
         let username = profile.username.clone();
-        let initial = profile.display_name.to_string();
         let chosen = profile.clone();
         let (team_id, user_id, admin) =
             (self.team_id.clone(), profile.user_id.clone(), person.admin);
         let (remove_team, remove_user) = (team_id.clone(), user_id.clone());
         let actions = self.manage && !person.me;
         let removable = !self.group_synced || profile.tag == Some(crate::profile::AuthorTag::Bot);
-        div()
-            .id(gpui_kit::ElementId::Name(
-                format!("team-members.{username}").into(),
-            ))
+        style::row(&theme, 3.)
+            .id(id!("team-members.{username}"))
             .role(gpui_kit::Role::Button)
             .aria_label(t!(
                 "new-message-person",
@@ -225,23 +216,14 @@ impl TeamMembersView {
             .h(scaled(&theme, metrics::ROW_HEIGHT + 8.))
             .px(theme.space(2.))
             .mx(theme.space(-2.))
-            .rounded(theme.radius.md)
-            .flex()
-            .items_center()
-            .gap(theme.space(3.))
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.colors.accent))
+            .pressable(&theme)
             .on_click(
                 cx.listener(move |this, _, window, cx| this.message(chosen.clone(), window, cx)),
             )
             .child(style::with_presence(
-                crate::avatars::with_picture(
-                    Avatar::new(gpui_kit::ElementId::Name(
-                        format!("team-members.{username}.avatar").into(),
-                    ))
-                    .size(AvatarSize::Sm)
-                    .initials(initial)
-                    .aria_label(profile.display_name.clone()),
+                crate::avatars::small(
+                    id!("team-members.{username}.avatar"),
+                    &profile.display_name,
                     &profile.user_id,
                     cx,
                 ),
@@ -256,18 +238,10 @@ impl TeamMembersView {
                     .flex_shrink_0()
                     .max_w(scaled(&theme, 160.))
                     .truncate()
-                    .type_style(style::UI, &theme)
-                    .text_color(theme.colors.foreground)
+                    .text(style::UI, theme.colors.foreground, &theme)
                     .child(profile.display_name.clone()),
             )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .type_style(style::META, &theme)
-                    .text_color(theme.colors.muted_foreground)
-                    .child(format!("@{username}")),
-            )
+            .child(one_line(format!("@{username}")).muted(&theme))
             .when(person.admin, |row| {
                 row.child(
                     Badge::new(t!("pane-admin"))
@@ -282,30 +256,26 @@ impl TeamMembersView {
             .when(actions, |row| {
                 row.child(
                     div()
-                        .id(gpui_kit::ElementId::Name(
-                            format!("team-members.{username}.actions").into(),
-                        ))
+                        .id(id!("team-members.{username}.actions"))
                         .flex()
                         .flex_shrink_0()
                         .gap(theme.space(1.))
                         // The buttons act on the person, never also message them.
                         .on_click(|_, _, cx| cx.stop_propagation())
                         .child(
-                            Button::new(gpui_kit::ElementId::Name(
-                                format!("team-members.{username}.admin").into(),
-                            ))
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::Sm)
-                            .label(if admin {
-                                t!("team-members-remove-admin")
-                            } else {
-                                t!("team-members-make-admin")
-                            })
+                            ghost_sm(
+                                id!("team-members.{username}.admin"),
+                                if admin {
+                                    t!("team-members-remove-admin")
+                                } else {
+                                    t!("team-members-make-admin")
+                                },
+                            )
                             .on_click(cx.listener(
                                 move |_, _, _, cx| {
-                                    cx.emit(TeamMembersEvent::SetAdmin {
-                                        team_id: team_id.clone(),
-                                        user_id: user_id.clone(),
+                                    cx.emit(Request::TeamAdmin {
+                                        team_id: team_id.to_string(),
+                                        user_id: user_id.to_string(),
                                         admin: !admin,
                                     });
                                 },
@@ -313,25 +283,19 @@ impl TeamMembersView {
                         )
                         .when(removable, |row| {
                             row.child(
-                                Button::new(gpui_kit::ElementId::Name(
-                                    format!("team-members.{username}.remove").into(),
-                                ))
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::IconSm)
-                                .aria_label(t!(
-                                    "team-members-remove",
-                                    name = profile.display_name.to_string()
-                                ))
-                                .child(
-                                    lucide(LucideIcon::UserMinus)
-                                        .size(scaled(&theme, metrics::ICON))
-                                        .text_color(theme.colors.muted_foreground),
+                                ghost_icon(
+                                    id!("team-members.{username}.remove"),
+                                    t!(
+                                        "team-members-remove",
+                                        name = profile.display_name.to_string()
+                                    ),
                                 )
+                                .child(muted_icon(LucideIcon::UserMinus, metrics::ICON, &theme))
                                 .on_click(cx.listener(
                                     move |_, _, _, cx| {
-                                        cx.emit(TeamMembersEvent::Remove {
-                                            team_id: remove_team.clone(),
-                                            user_id: remove_user.clone(),
+                                        cx.emit(Request::RemoveFromTeam {
+                                            team_id: remove_team.to_string(),
+                                            user_id: remove_user.to_string(),
                                         });
                                     },
                                 )),
@@ -345,12 +309,10 @@ impl TeamMembersView {
 impl Render for TeamMembersView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if self.focus_search {
-            self.focus_search = false;
-            let focus = self.search.read(cx).focus_handle(cx);
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        if std::mem::take(&mut self.focus_search) {
+            self.search.focus_soon(window, cx);
         }
-        let query = self.search.read(cx).value().trim().to_string();
+        let query = self.search.typed(cx);
         let matches = self.matches(cx);
         let rows: Vec<_> = matches
             .iter()
@@ -380,35 +342,27 @@ impl Render for TeamMembersView {
         } else {
             t!("team-members-title", team = self.team_name.to_string())
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(4.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.space(1.))
-                    .child(dialog_title("team-members.title", cx).child(title))
-                    .child(dialog_description("team-members.description", cx).child(description)),
-            )
+        col(&theme, 4.)
+            .child(crate::style::heading(
+                &theme,
+                "team-members",
+                title,
+                description,
+                cx,
+            ))
             .child(Input::new(&self.search).aria_label(t!("directory-search-people")))
             .child(
-                div()
+                col(&theme, 0.5)
                     .id("team-members.list")
                     .overflow_y_scroll()
                     .max_h(scaled(&theme, metrics::ROW_HEIGHT * 10.))
-                    .flex()
-                    .flex_col()
-                    .gap(theme.space(0.5))
                     .when_some(empty, |list, empty| {
                         list.child(
                             div()
                                 .w_full()
                                 .py(theme.space(6.))
                                 .text_center()
-                                .type_style(style::UI, &theme)
-                                .text_color(theme.colors.muted_foreground)
+                                .text(style::UI, theme.colors.muted_foreground, &theme)
                                 .child(empty),
                         )
                     })
@@ -420,9 +374,7 @@ impl Render for TeamMembersView {
                     .gap(theme.space(2.))
                     .when(self.editable && self.people.is_some(), |footer| {
                         footer.child(
-                            Button::new("team-members.edit-group")
-                                .variant(ButtonVariant::Outline)
-                                .label(t!("team-members-edit-group"))
+                            outline("team-members.edit-group", t!("team-members-edit-group"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     let people = this
                                         .people
@@ -439,14 +391,11 @@ impl Render for TeamMembersView {
                         )
                     })
                     .child(div().flex_1())
-                    .child(
-                        Button::new("team-members.close")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("team-members-close"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.handle.close(window, cx);
-                            })),
-                    ),
+                    .child(cancel(
+                        "team-members.close",
+                        t!("team-members-close"),
+                        &self.handle,
+                    )),
             )
     }
 }

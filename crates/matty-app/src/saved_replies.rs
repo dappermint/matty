@@ -13,16 +13,17 @@ use std::rc::Rc;
 
 use gpui_icons::LucideIcon;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, Global, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, Render,
+    SharedString, Window, div, prelude::FluentBuilder as _,
 };
 use matty_api::models::Preference;
 
+use crate::fields::{FocusSoon as _, TextEntity as _};
 use crate::menu_commands::act_in;
-use crate::style::{self, TypeStyleExt as _};
+use crate::people_lists::Save;
+use crate::style::{self, TypeStyleExt as _, actions_row, closes, col, id, outline, primary};
 use crate::t;
 use crate::ui::{
-    button::{Button, ButtonVariant},
     dialog::{DialogHandle, dialog_description, dialog_title},
     input::{Input, InputState, Textarea, TextareaState},
     menu::MenuItem,
@@ -35,9 +36,6 @@ pub const CATEGORY: &str = "matty_saved_replies";
 /// The longest reply a preference holds (Mattermost's limit on a
 /// preference's value, in characters).
 pub const MAX_CHARS: usize = 2000;
-
-/// Saves one reply's preference, or with `true` deletes it.
-pub type Save = Rc<dyn Fn(Preference, bool, &mut App)>;
 
 /// One saved reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,17 +71,16 @@ pub fn encode(name: &str, text: &str) -> String {
 
 /// The name and text kept in a preference value.
 fn decode(value: &str) -> (Option<SharedString>, SharedString) {
-    match value
-        .starts_with('{')
-        .then(|| serde_json::from_str::<Stored>(value).ok())
-        .flatten()
-    {
-        Some(stored) => {
-            let name = stored.name.trim().to_string();
-            ((!name.is_empty()).then(|| name.into()), stored.text.into())
-        }
-        None => (None, value.to_string().into()),
+    match serde_json::from_str::<Stored>(value) {
+        Ok(stored) if value.starts_with('{') => (named(&stored.name), stored.text.into()),
+        _ => (None, value.to_string().into()),
     }
+}
+
+/// A reply's name as typed; blank is none.
+fn named(name: &str) -> Option<SharedString> {
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_string().into())
 }
 
 /// Why a reply named `name` with `text` cannot be kept in `slot` (a new
@@ -111,13 +108,15 @@ impl Reply {
     /// The reply's name, or its first line with words in it, without
     /// Markdown's marks; either cut to fit a menu.
     pub fn title(&self) -> SharedString {
-        if let Some(name) = &self.name {
-            let mut title: String = name.chars().take(48).collect();
-            if name.chars().count() > 48 {
-                title = title.trim_end().to_string();
-                title.push('…');
+        let cut = |line: &str, more: bool| -> SharedString {
+            let title: String = line.chars().take(48).collect();
+            if more || line.chars().count() > 48 {
+                return format!("{}…", title.trim_end()).into();
             }
-            return title.into();
+            title.into()
+        };
+        if let Some(name) = &self.name {
+            return cut(name, false);
         }
         let plain = |line: &str| -> String {
             line.trim_start_matches(['#', '>', ' '])
@@ -138,12 +137,7 @@ impl Reply {
             .position(|line| line.chars().any(char::is_alphanumeric))
             .unwrap_or_default();
         let line = lines.get(first).map(String::as_str).unwrap_or_default();
-        let mut title: String = line.chars().take(48).collect();
-        if line.chars().count() > 48 || lines.len() > first + 1 {
-            title = title.trim_end().to_string();
-            title.push('…');
-        }
-        title.into()
+        cut(line, lines.len() > first + 1)
     }
 }
 
@@ -186,12 +180,7 @@ pub fn from_preferences(preferences: &[Preference]) -> Vec<Reply> {
 
 /// The preference that writes `value` (see [`encode`]) to `slot`.
 pub fn preference(slot: i64, value: &str) -> Preference {
-    Preference {
-        user_id: String::new(),
-        category: CATEGORY.to_string(),
-        name: slot.to_string(),
-        value: value.to_string(),
-    }
+    crate::people_lists::preference(CATEGORY, &slot.to_string(), value)
 }
 
 /// A name for a reply saved at `now` (ms): the time, or just after the
@@ -227,31 +216,27 @@ pub fn editable(cx: &App) -> bool {
 /// Whether `text` can be saved as a reply: something, within the limit,
 /// and not saved already.
 pub fn can_save(text: &str, cx: &App) -> bool {
-    let text = text.trim();
-    !text.is_empty()
-        && text.chars().count() <= MAX_CHARS
-        && editable(cx)
-        && replies(cx).iter().all(|reply| reply.text.trim() != text)
+    editable(cx) && problem(None, "", text.trim(), &replies(cx)).is_none()
 }
 
 /// Saves `text` as a new reply, at once here and then on the server.
 pub fn add(text: &str, cx: &mut App) {
-    if !can_save(text, cx) {
-        return;
+    if can_save(text, cx) {
+        add_named("", text.trim(), cx);
     }
-    let text = text.trim();
-    let Some(mut list) = cx.try_global::<SavedReplies>().cloned() else {
-        return;
-    };
-    let mut replies = (*list.replies).clone();
-    let slot = new_slot(&replies, crate::clock::now().timestamp().as_millisecond());
-    replies.push(Reply {
-        slot,
-        text: text.to_string().into(),
-        name: None,
+}
+
+fn add_named(name: &str, text: &str, cx: &mut App) {
+    update(true, cx, |replies| {
+        let reply = Reply {
+            slot: new_slot(replies, crate::clock::now().timestamp().as_millisecond()),
+            text: text.to_string().into(),
+            name: named(name),
+        };
+        let slot = reply.slot;
+        replies.push(reply);
+        Some(preference(slot, &encode(name, text)))
     });
-    replies.sort_by_key(|reply| reply.slot);
-    write(&mut list, replies, preference(slot, text), false, cx);
 }
 
 /// The replies as text to post for a teammate (#1760): each one's name,
@@ -321,67 +306,38 @@ pub fn add_shared(shared: Vec<(String, String)>, cx: &mut App) {
         return;
     }
     for (name, text) in shared {
-        let Some(mut list) = cx.try_global::<SavedReplies>().cloned() else {
-            return;
-        };
-        let mut replies = (*list.replies).clone();
-        if replies.iter().any(|reply| reply.text.trim() == text) {
+        if replies(cx).iter().any(|reply| reply.text.trim() == text) {
             continue;
         }
-        let slot = new_slot(&replies, crate::clock::now().timestamp().as_millisecond());
         // An unnamed reply travels under its title; it stays unnamed.
         let title = Reply {
-            slot,
+            slot: 0,
             text: text.clone().into(),
             name: None,
         }
         .title();
         let name = name.trim();
-        let name = if name == title.as_ref() { "" } else { name };
-        replies.push(Reply {
-            slot,
-            text: text.clone().into(),
-            name: (!name.is_empty()).then(|| name.to_string().into()),
-        });
-        replies.sort_by_key(|reply| reply.slot);
-        write(
-            &mut list,
-            replies,
-            preference(slot, &encode(name, &text)),
-            false,
-            cx,
-        );
+        add_named(if name == title.as_ref() { "" } else { name }, &text, cx);
     }
 }
 
 /// Changes the reply in `slot` to `name` and `text`, keeping its slot so
 /// its pins stay (#1721). Does nothing when [`problem`] has a reason.
 pub fn change(slot: i64, name: &str, text: &str, cx: &mut App) {
-    let Some(mut list) = cx.try_global::<SavedReplies>().cloned() else {
-        return;
-    };
-    if problem(Some(slot), name, text, &list.replies).is_some() {
+    if problem(Some(slot), name, text, &replies(cx)).is_some() {
         return;
     }
-    let text = text.trim();
-    let name = name.trim();
-    let mut replies = (*list.replies).clone();
-    let Some(reply) = replies.iter_mut().find(|reply| reply.slot == slot) else {
-        return;
-    };
-    let named = (!name.is_empty()).then(|| SharedString::from(name.to_string()));
-    if reply.text.as_ref() == text && reply.name == named {
-        return;
-    }
-    reply.text = text.to_string().into();
-    reply.name = named;
-    write(
-        &mut list,
-        replies,
-        preference(slot, &encode(name, text)),
-        false,
-        cx,
-    );
+    let (name, text) = (named(name), text.trim());
+    update(true, cx, |replies| {
+        let reply = replies.iter_mut().find(|reply| reply.slot == slot)?;
+        if reply.text.as_ref() == text && reply.name == name {
+            return None;
+        }
+        let value = encode(name.as_deref().unwrap_or(""), text);
+        reply.text = text.to_string().into();
+        reply.name = name;
+        Some(preference(slot, &value))
+    });
 }
 
 /// Deletes the reply in `slot`, with an Undo toast that puts it back
@@ -390,18 +346,12 @@ pub fn remove(slot: i64, cx: &mut App) {
     let Some(gone) = replies(cx).iter().find(|reply| reply.slot == slot).cloned() else {
         return;
     };
-    let pinned_in: Vec<String> = crate::settings::SettingsStore::try_global(cx)
-        .map(|store| {
-            store
-                .read(cx)
-                .get()
-                .reply_pins
-                .iter()
-                .filter(|(_, pins)| pins.contains(&slot))
-                .map(|(channel, _)| channel.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let pinned_in: Vec<String> = crate::settings::get(cx)
+        .reply_pins
+        .iter()
+        .filter(|(_, pins)| pins.contains(&slot))
+        .map(|(channel, _)| channel.clone())
+        .collect();
     drop_reply(slot, cx);
     crate::main_window::offer_undo(
         "saved-replies.deleted",
@@ -414,56 +364,37 @@ pub fn remove(slot: i64, cx: &mut App) {
 /// Puts a deleted reply back in its slot and on the channels it was
 /// pinned to.
 fn restore(reply: Reply, pinned_in: &[String], cx: &mut App) {
-    let Some(mut list) = cx.try_global::<SavedReplies>().cloned() else {
-        return;
-    };
-    if list.replies.iter().any(|kept| kept.slot == reply.slot) {
+    let slot = reply.slot;
+    if replies(cx).iter().any(|kept| kept.slot == slot) {
         return;
     }
-    let slot = reply.slot;
-    let value = encode(reply.name.as_deref().unwrap_or(""), &reply.text);
-    let mut replies = (*list.replies).clone();
-    replies.push(reply);
-    replies.sort_by_key(|reply| reply.slot);
-    write(&mut list, replies, preference(slot, &value), false, cx);
+    update(true, cx, |replies| {
+        let value = encode(reply.name.as_deref().unwrap_or(""), &reply.text);
+        replies.push(reply);
+        Some(preference(slot, &value))
+    });
     for channel in pinned_in {
         pin(channel, slot, true, cx);
     }
 }
 
 fn drop_reply(slot: i64, cx: &mut App) {
-    let Some(mut list) = cx.try_global::<SavedReplies>().cloned() else {
-        return;
-    };
-    let replies: Vec<Reply> = list
-        .replies
-        .iter()
-        .filter(|reply| reply.slot != slot)
-        .cloned()
-        .collect();
-    write(&mut list, replies, preference(slot, ""), true, cx);
-    if let Some(store) = crate::settings::SettingsStore::try_global(cx) {
-        store.update(cx, |store, cx| {
-            store.update(cx, |settings| settings.drop_reply_pins(slot))
-        });
-    }
+    update(false, cx, |replies| {
+        replies.retain(|reply| reply.slot != slot);
+        Some(preference(slot, ""))
+    });
+    crate::settings::change(cx, |settings| settings.drop_reply_pins(slot));
 }
 
 /// The slots of the replies pinned to `channel` that still exist, in the
 /// order pinned (#1681).
 fn pinned(channel: &str, replies: &[Reply], cx: &App) -> Vec<i64> {
-    crate::settings::SettingsStore::try_global(cx)
-        .map(|store| {
-            store
-                .read(cx)
-                .get()
-                .reply_pins(channel)
-                .iter()
-                .copied()
-                .filter(|slot| replies.iter().any(|reply| reply.slot == *slot))
-                .collect()
-        })
-        .unwrap_or_default()
+    crate::settings::get(cx)
+        .reply_pins(channel)
+        .iter()
+        .copied()
+        .filter(|slot| replies.iter().any(|reply| reply.slot == *slot))
+        .collect()
 }
 
 /// The replies for a channel's picker: those pinned to it first, in the
@@ -508,26 +439,27 @@ pub fn filled(text: &str, place: &Place, cx: &App) -> String {
 }
 
 fn pin(channel: &str, slot: i64, on: bool, cx: &mut App) {
-    if let Some(store) = crate::settings::SettingsStore::try_global(cx) {
-        let channel = channel.to_owned();
-        store.update(cx, |store, cx| {
-            store.update(cx, |settings| settings.pin_reply(&channel, slot, on))
-        });
-    }
+    let channel = channel.to_owned();
+    crate::settings::change(cx, |settings| settings.pin_reply(&channel, slot, on));
 }
 
-fn write(
-    list: &mut SavedReplies,
-    replies: Vec<Reply>,
-    change: Preference,
-    delete: bool,
-    cx: &mut App,
-) {
-    list.replies = Rc::new(replies);
-    let save = list.save.clone();
-    cx.set_global(list.clone());
+/// Changes the replies at once here, then saves the preference `change`
+/// gives on the server, or deletes it there unless `keep`.
+fn update(keep: bool, cx: &mut App, change: impl FnOnce(&mut Vec<Reply>) -> Option<Preference>) {
+    let Some(SavedReplies { replies, save }) = cx.try_global::<SavedReplies>().cloned() else {
+        return;
+    };
+    let mut replies = (*replies).clone();
+    let Some(change) = change(&mut replies) else {
+        return;
+    };
+    replies.sort_by_key(|reply| reply.slot);
+    cx.set_global(SavedReplies {
+        replies: Rc::new(replies),
+        save: save.clone(),
+    });
     if let Some(save) = save {
-        save(change, delete, cx);
+        save(vec![change], keep, cx);
     }
 }
 
@@ -598,14 +530,12 @@ pub fn menu_items(
     let mut items = Vec::new();
     let entry = |reply: &Reply| {
         let (insert, text, place) = (insert.clone(), reply.text.clone(), place.clone());
-        MenuItem::new(
-            gpui_kit::ElementId::Name(format!("saved-replies.{}", reply.slot).into()),
-            reply.title(),
+        MenuItem::new(id!("saved-replies.{}", reply.slot), reply.title()).on_click(
+            move |_, window, cx| {
+                let text = fill(&text, &place, &today_text(cx));
+                insert(text.into(), window, cx)
+            },
         )
-        .on_click(move |_, window, cx| {
-            let text = fill(&text, &place, &today_text(cx));
-            insert(text.into(), window, cx)
-        })
     };
     if !first.is_empty() {
         items.push(MenuItem::label(
@@ -631,13 +561,7 @@ pub fn menu_items(
     let draft = draft.to_string();
     let trimmed = draft.trim();
     // Say why saving is off, unless there is nothing to save.
-    let why_not = if trimmed.chars().count() > MAX_CHARS {
-        Some(t!("saved-replies-too-long", max = MAX_CHARS))
-    } else if !trimmed.is_empty() && replies.iter().any(|reply| reply.text.trim() == trimmed) {
-        Some(t!("saved-replies-already"))
-    } else {
-        None
-    };
+    let why_not = problem(None, "", trimmed, &replies).filter(|_| !trimmed.is_empty());
     let mut save = if can_save(&draft, cx) {
         act_in(
             &menu,
@@ -683,10 +607,8 @@ pub fn menu_items(
         );
     }
     // The user's own meeting room (#1739), from Settings.
-    let meeting = crate::settings::SettingsStore::try_global(cx)
-        .map(|store| store.read(cx).get().meeting_link.clone())
-        .filter(|link| crate::settings::is_web_link(link));
-    if let Some(url) = meeting {
+    let url = crate::settings::get(cx).meeting_link.clone();
+    if crate::settings::is_web_link(&url) {
         let insert = insert.clone();
         let link = crate::channel::titled_link(&t!("saved-replies-meeting-title"), &url);
         items.push(
@@ -735,73 +657,56 @@ pub fn menu_items(
             .description(t!("saved-replies-copy-hint")),
         );
     }
-    if !replies.is_empty() && !channel.is_empty() {
-        items.push(
-            MenuItem::submenu(
-                "saved-replies.pin",
-                t!("saved-replies-pin"),
-                replies
-                    .iter()
-                    .map(|reply| {
-                        let slot = reply.slot;
-                        let on = pins.contains(&slot);
-                        let channel = channel.to_owned();
-                        act_in(
-                            &t!("saved-replies-pin"),
-                            format!("saved-replies.pin.{slot}"),
-                            reply.title(),
-                            move |_, _, cx| pin(&channel, slot, !on, cx),
-                        )
-                        .checked(on)
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .icon(LucideIcon::Pin),
-        );
-    }
     if !replies.is_empty() {
+        // One item a reply under `label`, which does `act` with its slot.
+        let each = |id: &'static str, label: SharedString, act: Act| {
+            let items: Vec<MenuItem> = replies
+                .iter()
+                .map(|reply| {
+                    let (slot, act) = (reply.slot, act.clone());
+                    let item = act_in(
+                        &label,
+                        format!("{id}.{slot}"),
+                        reply.title(),
+                        move |_, window, cx| act(slot, window, cx),
+                    );
+                    match id {
+                        "saved-replies.pin" => item.checked(pins.contains(&slot)),
+                        "saved-replies.delete" => item.destructive(),
+                        _ => item,
+                    }
+                })
+                .collect();
+            MenuItem::submenu(id, label.clone(), items)
+        };
+        if !channel.is_empty() {
+            let (channel, pins) = (channel.to_owned(), pins.clone());
+            let pin: Act = Rc::new(move |slot, _, cx| {
+                pin(&channel, slot, !pins.contains(&slot), cx);
+            });
+            items.push(
+                each("saved-replies.pin", t!("saved-replies-pin"), pin).icon(LucideIcon::Pin),
+            );
+        }
         items.push(
-            MenuItem::submenu(
+            each(
                 "saved-replies.edit",
                 t!("saved-replies-edit"),
-                replies
-                    .iter()
-                    .map(|reply| {
-                        let (slot, edit) = (reply.slot, edit.clone());
-                        act_in(
-                            &t!("saved-replies-edit"),
-                            format!("saved-replies.edit.{slot}"),
-                            reply.title(),
-                            move |_, window, cx| edit(slot, window, cx),
-                        )
-                    })
-                    .collect::<Vec<_>>(),
+                Rc::new(edit),
             )
             .icon(LucideIcon::Pencil),
         );
+        let delete: Act = Rc::new(|slot, _, cx| remove(slot, cx));
         items.push(
-            MenuItem::submenu(
-                "saved-replies.delete",
-                t!("saved-replies-delete"),
-                replies
-                    .iter()
-                    .map(|reply| {
-                        let slot = reply.slot;
-                        act_in(
-                            &t!("saved-replies-delete"),
-                            format!("saved-replies.delete.{slot}"),
-                            reply.title(),
-                            move |_, _, cx| remove(slot, cx),
-                        )
-                        .destructive()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .icon(LucideIcon::Trash2),
+            each("saved-replies.delete", t!("saved-replies-delete"), delete)
+                .icon(LucideIcon::Trash2),
         );
     }
     items
 }
+
+/// What a reply's item in the menu does with its slot.
+type Act = Rc<dyn Fn(i64, &mut Window, &mut App)>;
 
 /// "Reply with saved reply" for a message's menu (#1727): the replies,
 /// pinned to `place`'s channel first, each filled in for `place` and
@@ -877,8 +782,7 @@ impl ReplyEditor {
             return;
         };
         let name = reply.name.clone().unwrap_or_default();
-        self.name
-            .update(cx, |input, cx| input.set_value(name, window, cx));
+        self.name.set_text(name, window, cx);
         self.text.update(cx, |input, cx| {
             input.set_value(reply.text.clone(), window, cx)
         });
@@ -911,17 +815,12 @@ impl ReplyEditor {
 impl Render for ReplyEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if self.focus_text {
-            self.focus_text = false;
-            let focus = self.text.read(cx).focus_handle(cx);
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        if std::mem::take(&mut self.focus_text) {
+            self.text.focus_soon(window, cx);
         }
         let (name, text) = self.typed(cx);
         let problem = problem(self.slot, &name, &text, &replies(cx));
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(2.))
+        col(&theme, 2.)
             .child(
                 dialog_title("saved-replies.editor.title", cx)
                     .child(t!("saved-replies-edit-title")),
@@ -935,28 +834,21 @@ impl Render for ReplyEditor {
             .when_some(problem.clone(), |this, problem| {
                 this.child(
                     div()
-                        .type_style(style::META, &theme)
-                        .text_color(theme.colors.destructive)
+                        .text(style::META, theme.colors.destructive, &theme)
                         .child(problem),
                 )
             })
             .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(theme.space(2.))
-                    .pt(theme.space(2.))
+                actions_row(&theme)
                     .child(
-                        Button::new("saved-replies.editor.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("saved-replies-edit-cancel"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.handle.close(window, cx)),
-                            ),
+                        outline(
+                            "saved-replies.editor.cancel",
+                            t!("saved-replies-edit-cancel"),
+                        )
+                        .on_click(closes(&self.handle)),
                     )
                     .child(
-                        Button::new("saved-replies.editor.save")
-                            .label(t!("saved-replies-edit-save"))
+                        primary("saved-replies.editor.save", t!("saved-replies-edit-save"))
                             .disabled(problem.is_some())
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),
@@ -1126,23 +1018,11 @@ mod tests {
             let gone = replies(cx)[1].clone();
             drop_reply(2, cx);
             assert_eq!(replies(cx).len(), 1);
-            assert!(
-                crate::settings::SettingsStore::global(cx)
-                    .read(cx)
-                    .get()
-                    .reply_pins("town")
-                    .is_empty()
-            );
+            assert!(crate::settings::get(cx).reply_pins("town").is_empty());
             restore(gone, &["town".to_string()], cx);
             let back: Vec<i64> = replies(cx).iter().map(|reply| reply.slot).collect();
             assert_eq!(back, [1, 2]);
-            assert_eq!(
-                crate::settings::SettingsStore::global(cx)
-                    .read(cx)
-                    .get()
-                    .reply_pins("town"),
-                [2]
-            );
+            assert_eq!(crate::settings::get(cx).reply_pins("town"), [2]);
         });
     }
 }

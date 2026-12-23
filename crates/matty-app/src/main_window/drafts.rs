@@ -3,18 +3,23 @@
 //! sync stores (this device, another one, the server's list) comes back
 //! into the book and the composer showing it.
 
+use crate::later::Later as _;
+use crate::window_host::WindowHost as _;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::{App, Context, SharedString, Window};
 
 use super::MainWindow;
+use crate::surface::PostHost as _;
 use crate::ui::toast::Notice;
 
 /// How long "Draft deleted · Undo" stays.
-const UNDO_DRAFTS: std::time::Duration = std::time::Duration::from_secs(8);
+const UNDO_DRAFTS: Duration = Duration::from_secs(8);
 use crate::composer_draft::{DraftBook, DraftKey, DraftSave, Kept};
 use crate::drafts::{Draft, DraftsModel};
+use crate::{clock, drafts, settings, t, threads, transcript};
 
 /// The book drops empty drafts, so even an entry with only files is newer work.
 fn restore_deleted_draft(key: DraftKey, kept: Kept, cx: &mut App) -> Option<DraftSave> {
@@ -35,14 +40,6 @@ fn restore_deleted_draft(key: DraftKey, kept: Kept, cx: &mut App) -> Option<Draf
 }
 
 impl MainWindow {
-    /// A composer's draft changed: sync stores it and the sidebar follows.
-    pub(super) fn save_draft(&mut self, save: &DraftSave, cx: &mut Context<Self>) {
-        if let Some(live) = &self.live {
-            live.save_draft(save);
-        }
-        self.refresh_drafts(cx);
-    }
-
     /// The app is quitting: what was typed since the last save goes now.
     /// A split pane and a pop-out save their own.
     #[cfg(not(target_family = "wasm"))]
@@ -193,19 +190,13 @@ impl MainWindow {
             },
             cx,
         );
-        self.offer_undo_drafts(key, kept, window, cx);
+        self.offer_undo_drafts(key, kept, cx);
     }
 
     /// "Draft deleted · Undo" (#1570): Mattermost's Delete is final, and
     /// Delete all (#1564) takes every draft at once. Deletes in the same
     /// few seconds share one toast, which brings them all back.
-    fn offer_undo_drafts(
-        &mut self,
-        key: DraftKey,
-        kept: Kept,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn offer_undo_drafts(&mut self, key: DraftKey, kept: Kept, cx: &mut Context<Self>) {
         if kept.text.trim().is_empty() && kept.uploads.is_empty() {
             return;
         }
@@ -213,27 +204,21 @@ impl MainWindow {
         self.deleted_drafts.push((key, kept));
         let count = self.deleted_drafts.len();
         let deleted = self.deleted_drafts.clone();
-        let view = cx.weak_entity();
-        self.toasts.update(cx, |toasts, cx| {
-            toasts.push(
-                "undo-drafts",
-                Notice::new(crate::t!("drafts-deleted", count = count))
-                    // Its own copy: a hovered toast outlives the batch's
-                    // timer.
-                    .action(crate::t!("drafts-deleted-undo"), move |window, cx| {
-                        let deleted = deleted.clone();
-                        view.update(cx, |this, cx| this.undo_drafts(deleted, window, cx))
-                            .ok();
-                    })
-                    .timeout(UNDO_DRAFTS),
-                cx,
-            );
+        let undo = Self::pressed(cx, move |this, window, cx| {
+            this.undo_drafts(deleted.clone(), window, cx)
         });
+        self.show_notice(
+            "undo-drafts",
+            Notice::new(t!("drafts-deleted", count = count))
+                // Its own copy: a hovered toast outlives the batch's
+                // timer.
+                .action(t!("drafts-deleted-undo"), undo)
+                .timeout(UNDO_DRAFTS),
+            cx,
+        );
         // The list goes with the toast.
-        self._deleted_drafts_task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(UNDO_DRAFTS).await;
-            this.update(cx, |this, _| this.deleted_drafts.clear()).ok();
-        }));
+        self._deleted_drafts_task =
+            Some(cx.after(UNDO_DRAFTS, |this, _| this.deleted_drafts.clear()));
     }
 
     /// Undo on "Draft deleted" restores each draft that hasn't been replaced.
@@ -277,14 +262,7 @@ impl MainWindow {
             return;
         };
         if !moving.uploads.is_empty() {
-            self.toasts.update(cx, |toasts, cx| {
-                toasts.push(
-                    "move-draft",
-                    Notice::new(crate::t!("drafts-move-files"))
-                        .timeout(std::time::Duration::from_secs(6)),
-                    cx,
-                );
-            });
+            self.toast("move-draft", t!("drafts-move-files"), 6, cx);
             return;
         }
         let there = DraftBook::get(cx, &target).unwrap_or_default();
@@ -338,26 +316,19 @@ impl MainWindow {
             .sidebar
             .read(cx)
             .model()
-            .categories
-            .iter()
-            .flat_map(|category| category.rows.iter())
-            .find(|row| row.id == to)
+            .row(&to)
             .map(|row| row.name.to_string())
             .unwrap_or_default();
-        let view = cx.weak_entity();
-        self.toasts.update(cx, |toasts, cx| {
-            toasts.push(
-                "move-draft",
-                Notice::new(crate::t!("drafts-moved", channel = name))
-                    .action(crate::t!("drafts-open"), move |window, cx| {
-                        let to = to.clone();
-                        view.update(cx, |this, cx| this.open_channel(to, window, cx))
-                            .ok();
-                    })
-                    .timeout(std::time::Duration::from_secs(6)),
-                cx,
-            );
+        let open = Self::pressed(cx, move |this, window, cx| {
+            this.open_channel(to.clone(), window, cx)
         });
+        self.show_notice(
+            "move-draft",
+            Notice::new(t!("drafts-moved", channel = name))
+                .action(t!("drafts-open"), open)
+                .timeout(Duration::from_secs(6)),
+            cx,
+        );
     }
 
     /// Check every attachment before consuming any upload jobs. Only a normal
@@ -393,14 +364,7 @@ impl MainWindow {
                 .as_ref()
                 .is_some_and(|live| !live.can_take_files(&files, scheduling))
         {
-            self.toasts.update(cx, |toasts, cx| {
-                toasts.push(
-                    "draft-files",
-                    Notice::new(crate::t!("chan-draft-files-pending"))
-                        .timeout(std::time::Duration::from_secs(6)),
-                    cx,
-                );
-            });
+            self.toast("draft-files", t!("chan-draft-files-pending"), 6, cx);
             return None;
         }
         Some((key, files))
@@ -476,21 +440,12 @@ impl MainWindow {
         if !self.channel.read(cx).draft_files_match(&key, &[])
             || DraftBook::get(cx, &key).is_some_and(|kept| !kept.uploads.is_empty())
         {
-            self.toasts.update(cx, |toasts, cx| {
-                toasts.push(
-                    "restore-aside",
-                    Notice::new(crate::t!("chan-restore-aside-files"))
-                        .timeout(std::time::Duration::from_secs(6)),
-                    cx,
-                );
-            });
+            self.toast("restore-aside", t!("chan-restore-aside-files"), 6, cx);
             return;
         }
         let mut taken = None;
-        crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(cx, |settings| {
-                taken = crate::drafts::take_aside(&mut settings.drafts_aside, at)
-            })
+        settings::change(cx, |settings| {
+            taken = drafts::take_aside(&mut settings.drafts_aside, at)
         });
         let Some(taken) = taken else {
             self.refresh_drafts(cx);
@@ -500,7 +455,7 @@ impl MainWindow {
         if let Some(current) = DraftBook::get(cx, &key)
             && !current.text.trim().is_empty()
         {
-            crate::drafts::put_aside(
+            drafts::put_aside(
                 taken.account.clone(),
                 taken.channel_id.clone(),
                 current.text.to_string(),
@@ -511,7 +466,7 @@ impl MainWindow {
             key.clone(),
             Kept {
                 text: taken.message.clone().into(),
-                update_at: crate::clock::now().timestamp().as_millisecond(),
+                update_at: clock::now().timestamp().as_millisecond(),
                 ..Kept::default()
             },
             cx,
@@ -534,10 +489,8 @@ impl MainWindow {
             return;
         };
         let mut taken = None;
-        crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(cx, |settings| {
-                taken = crate::drafts::take_aside(&mut settings.drafts_aside, at)
-            })
+        settings::change(cx, |settings| {
+            taken = drafts::take_aside(&mut settings.drafts_aside, at)
         });
         if send && let Some(taken) = taken {
             self.send_text(&taken.channel_id, &taken.message);
@@ -589,8 +542,8 @@ impl MainWindow {
         let mut away = 0;
         let sidebar = self.sidebar.read(cx).model();
         let clock = crate::settings::ClockFormat::current(cx);
-        let zone = crate::clock::zone();
-        let now = crate::clock::now();
+        let zone = clock::zone();
+        let now = clock::now();
         let today = now.date();
         let now_ms = now.timestamp().as_millisecond();
         let drafts = all
@@ -600,14 +553,9 @@ impl MainWindow {
                     Some(live) => live.row(&key.channel_id)?,
                     None => sidebar.row(&key.channel_id)?.clone(),
                 };
-                let direct = matches!(
-                    row.kind,
-                    crate::sidebar::ChannelKind::Direct { .. }
-                        | crate::sidebar::ChannelKind::Group { .. }
-                );
-                let (minutes, day, _) = crate::transcript::when(kept.update_at, &zone, today);
-                let stale =
-                    kept.uploads.is_empty() && crate::drafts::is_stale(kept.update_at, now_ms);
+                let direct = row.kind.is_direct();
+                let (minutes, day, _) = transcript::when(kept.update_at, &zone, today);
+                let stale = kept.uploads.is_empty() && drafts::is_stale(kept.update_at, now_ms);
                 if !self.shown_drafts.contains(&key) {
                     away += 1;
                 }
@@ -619,7 +567,7 @@ impl MainWindow {
                     thread_root,
                     body: kept.text,
                     // As Mattermost's Drafts says it: "6 days ago".
-                    updated: crate::threads::ago(kept.update_at, &now)
+                    updated: threads::ago(kept.update_at, &now)
                         .unwrap_or_else(|| format!("{day} {}", clock.format(minutes)).into()),
                     stale,
                     aside: None,
@@ -630,9 +578,9 @@ impl MainWindow {
         let mut drafts = drafts;
         // Then the ones set aside on this computer (#1886), newest first.
         if let Some(live) = &self.live
-            && let Some(account) = self.nudge_account(cx)
+            && let Some(account) = self.account_key(cx)
         {
-            let aside = self.settings.read(cx).get().drafts_aside.clone();
+            let aside = settings::get(cx).drafts_aside.clone();
             drafts.extend(
                 aside
                     .into_iter()
@@ -640,19 +588,15 @@ impl MainWindow {
                     .filter(|aside| aside.account == account)
                     .filter_map(|aside| {
                         let row = live.row(&aside.channel_id)?;
-                        let direct = matches!(
-                            row.kind,
-                            crate::sidebar::ChannelKind::Direct { .. }
-                                | crate::sidebar::ChannelKind::Group { .. }
-                        );
-                        let (minutes, day, _) = crate::transcript::when(aside.at, &zone, today);
+                        let direct = row.kind.is_direct();
+                        let (minutes, day, _) = transcript::when(aside.at, &zone, today);
                         Some(Draft {
                             channel_id: aside.channel_id.into(),
                             channel_name: row.name,
                             direct,
                             thread_root: None,
                             body: aside.message.into(),
-                            updated: crate::threads::ago(aside.at, &now).unwrap_or_else(|| {
+                            updated: threads::ago(aside.at, &now).unwrap_or_else(|| {
                                 format!("{day} {}", clock.format(minutes)).into()
                             }),
                             stale: false,
@@ -674,7 +618,7 @@ impl MainWindow {
 
     fn set_draft_marks(
         &mut self,
-        drafted: std::collections::HashSet<SharedString>,
+        drafted: HashSet<SharedString>,
         count: usize,
         cx: &mut Context<Self>,
     ) {
@@ -761,13 +705,8 @@ mod tests {
         // A delete in the Drafts view is the user's own: the box empties.
         let shown = Draft {
             channel_id: key.channel_id.clone(),
-            channel_name: SharedString::default(),
-            direct: false,
-            thread_root: None,
             body: "A longer answer goes on".into(),
-            updated: SharedString::default(),
-            stale: false,
-            aside: None,
+            ..Default::default()
         };
         cx.update(|window, cx| main.update(cx, |main, cx| main.drop_draft(&shown, window, cx)));
         cx.run_until_parked();

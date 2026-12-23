@@ -54,15 +54,13 @@ fn speller(cx: &mut App) -> Option<Rc<RefCell<Speller>>> {
         .try_global::<Spelling>()
         .is_some_and(|spelling| spelling.speller.is_some());
     if !loaded {
-        let (added, language) = SettingsStore::try_global(cx)
-            .map(|store| {
-                let settings = store.read(cx).get();
-                (
-                    settings.dictionary.clone(),
-                    settings.spelling_language.clone(),
-                )
-            })
-            .unwrap_or_default();
+        let (added, language) = {
+            let settings = crate::settings::get(cx);
+            (
+                settings.dictionary.clone(),
+                settings.spelling_language.clone(),
+            )
+        };
         let mut speller = match language {
             Some(language) => Speller::for_language(&language),
             None => Speller::system(),
@@ -197,12 +195,12 @@ impl gpui_kit::Global for IgnoreRegistered {}
 
 /// Whether Settings has spell checking on.
 fn enabled(cx: &App) -> bool {
-    SettingsStore::try_global(cx).is_none_or(|store| store.read(cx).get().check_spelling)
+    crate::settings::get(cx).check_spelling
 }
 
 /// The dictionary Settings picked, if any.
 fn language(cx: &App) -> Option<String> {
-    SettingsStore::try_global(cx).and_then(|store| store.read(cx).get().spelling_language.clone())
+    crate::settings::get(cx).spelling_language.clone()
 }
 
 /// The installed dictionaries Settings offers, found once.
@@ -248,23 +246,17 @@ fn ignore(word: &str, cx: &mut App) {
 }
 
 fn dictionary(cx: &App) -> Vec<String> {
-    SettingsStore::try_global(cx)
-        .map(|store| store.read(cx).get().dictionary.clone())
-        .unwrap_or_default()
+    crate::settings::get(cx).dictionary.clone()
 }
 
 /// Ignores `word` from now on, and keeps it in the settings so it stays
 /// ignored after Matty restarts.
 fn add_to_dictionary(word: &str, cx: &mut App) {
-    if let Some(store) = SettingsStore::try_global(cx) {
-        store.update(cx, |store, cx| {
-            store.update(cx, |settings| {
-                if !settings.dictionary.iter().any(|known| known == word) {
-                    settings.dictionary.push(word.to_owned());
-                }
-            })
-        });
-    }
+    crate::settings::change(cx, |settings| {
+        if !settings.dictionary.iter().any(|known| known == word) {
+            settings.dictionary.push(word.to_owned());
+        }
+    });
     ignore(word, cx);
 }
 
@@ -286,8 +278,7 @@ mod tests {
     #[gpui_kit::test]
     fn drafts_are_underlined_once_typing_pauses(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
+            crate::init_for_tests(cx);
             use_test_dictionary(cx);
         });
         let (composer, cx) = cx.add_window_view(|window, cx| ComposerState::new(4, window, cx));
@@ -367,8 +358,7 @@ mod tests {
         assert_eq!(underlined(cx), ["wrold"]);
         let set_checking = |on: bool, cx: &mut gpui_kit::VisualTestContext| {
             cx.update(|_, cx| {
-                SettingsStore::global(cx)
-                    .update(cx, |store, cx| store.update(cx, |s| s.check_spelling = on));
+                crate::settings::change(cx, |s| s.check_spelling = on);
             });
             cx.run_until_parked();
         };
@@ -391,7 +381,7 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(underlined(cx), ["wrold"], "added words are not underlined");
-        let kept = cx.update(|_, cx| SettingsStore::global(cx).read(cx).get().dictionary.clone());
+        let kept = cx.update(|_, cx| crate::settings::get(cx).dictionary.clone());
         assert_eq!(kept, ["agian"], "the settings keep added words");
     }
 }

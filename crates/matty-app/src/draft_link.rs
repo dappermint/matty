@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 
 use crate::embeds::{LinkCard, first_link};
+use crate::style::{id, muted_icon};
 
 /// How long typing pauses before the draft's link is asked about.
 pub const PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
@@ -89,7 +90,7 @@ impl DraftLink {
     /// title" while its link stands bare in the draft.
     pub fn preview(
         &self,
-        id: &'static str,
+        id: SharedString,
         cx: &App,
         on_remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
         on_title: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -99,15 +100,15 @@ impl DraftLink {
         let card = self.link.as_ref()?.1.as_ref()?;
         let title = self.titled().map(|_| {
             div().flex().justify_end().pt(theme.space(1.)).child(
-                Button::new(gpui_kit::ElementId::Name(format!("{id}.use-title").into()))
+                Button::new(id!("{id}.use-title"))
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm)
                     .aria_label(crate::t!("embed-use-title-label"))
-                    .child(
-                        gpui_icons::lucide(gpui_icons::LucideIcon::Link)
-                            .size(crate::style::scaled(&theme, crate::style::metrics::ICON))
-                            .text_color(theme.colors.muted_foreground),
-                    )
+                    .child(muted_icon(
+                        gpui_icons::LucideIcon::Link,
+                        crate::style::metrics::ICON,
+                        &theme,
+                    ))
                     .child(crate::t!("embed-use-title"))
                     .on_click(on_title),
             )

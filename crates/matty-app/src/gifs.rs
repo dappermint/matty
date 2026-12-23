@@ -11,12 +11,14 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui_kit::base::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, Global, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, Task, Window, div,
 };
 use matty_api::giphy::{Gif, GifPage};
 
+use crate::later::Later as _;
 use crate::t;
 use crate::ui::{
     emoji_picker::EmojiPicker,
@@ -100,14 +102,10 @@ impl GifSearch {
             cx.emit(Ask { query, offset: 0 });
             return;
         }
-        self.settle = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SETTLE).await;
-            this.update(cx, |this, cx| {
-                if this.query.as_deref() == Some(query.as_str()) {
-                    cx.emit(Ask { query, offset: 0 });
-                }
-            })
-            .ok();
+        self.settle = Some(cx.after(SETTLE, move |this, cx| {
+            if this.query.as_deref() == Some(query.as_str()) {
+                cx.emit(Ask { query, offset: 0 });
+            }
         }));
     }
 
@@ -385,9 +383,7 @@ impl ComposerGifs {
                 let show = value == "gifs";
                 gifs.update(cx, |gifs, cx| gifs.show(show, &emoji_state, window, cx));
             });
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .child(
                 div()
                     .px(theme.space(2.))

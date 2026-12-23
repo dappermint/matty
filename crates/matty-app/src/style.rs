@@ -12,14 +12,18 @@ pub mod palette;
 pub mod share;
 
 use gpui_kit::{
-    App, ElementId, FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Rgba, SharedString, Styled, div, prelude::FluentBuilder as _, px,
+    App, ClickEvent, Div, ElementId, FontWeight, Global, Hsla, InteractiveElement, IntoElement,
+    ParentElement as _, Pixels, Rgba, SharedString, Styled, Svg, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use gpui_icons::{LucideIcon, lucide};
 use serde::{Deserialize, Serialize};
 
 use crate::ui::avatar::Avatar;
+use crate::ui::badge::Badge;
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::dialog::{DialogHandle, dialog_description, dialog_title};
 use crate::ui::empty::{
     Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle,
 };
@@ -455,12 +459,6 @@ pub const LABEL: TypeStyle = TypeStyle {
     line: 16.,
     weight: FontWeight::MEDIUM,
 };
-/// Inline code and code blocks, in the mono font.
-pub const CODE: TypeStyle = TypeStyle {
-    size: 13.,
-    line: 20.,
-    weight: FontWeight::NORMAL,
-};
 
 /// Applies a [`TypeStyle`] to any styled element, scaled by the theme.
 pub trait TypeStyleExt: Styled + Sized {
@@ -469,6 +467,42 @@ pub trait TypeStyleExt: Styled + Sized {
         self.text_size(theme.text(style.size))
             .line_height(theme.text(style.line))
             .font_weight(style.weight)
+    }
+
+    /// Text in `style` and `color`.
+    fn text(self, style: TypeStyle, color: impl Into<Hsla>, theme: &UiTheme) -> Self {
+        self.type_style(style, theme).text_color(color)
+    }
+
+    /// Small quiet text: [`META`] in the muted color.
+    fn muted(self, theme: &UiTheme) -> Self {
+        self.text(META, theme.colors.muted_foreground, theme)
+    }
+
+    /// Takes the width its row has left, and shrinks below its content's.
+    fn fill_w(self) -> Self {
+        self.flex_1().min_w_0()
+    }
+
+    /// Takes the height its column has left, and shrinks below its content's.
+    fn fill_h(self) -> Self {
+        self.flex_1().min_h_0()
+    }
+
+    /// Puts its children in the middle, both ways.
+    fn centered(self) -> Self {
+        self.flex().items_center().justify_center()
+    }
+
+    /// A row or card that takes a click: rounded, tinted under the pointer.
+    fn pressable(self, theme: &UiTheme) -> Self
+    where
+        Self: InteractiveElement,
+    {
+        let hovered = theme.colors.accent;
+        self.rounded(theme.radius.md)
+            .cursor_pointer()
+            .hover(move |style| style.bg(hovered))
     }
 
     /// Draws emoji the body font lacks, such as ✅, ❤ or ⚠, from the
@@ -483,6 +517,128 @@ pub trait TypeStyleExt: Styled + Sized {
 }
 
 impl<T: Styled> TypeStyleExt for T {}
+
+/// Children side by side, centered on the row, `gap` spacing units apart.
+#[track_caller]
+pub fn row(theme: &UiTheme, gap: f32) -> Div {
+    div().flex().items_center().gap(theme.space(gap))
+}
+
+/// Children one under the other, `gap` spacing units apart.
+#[track_caller]
+pub fn col(theme: &UiTheme, gap: f32) -> Div {
+    div().flex().flex_col().gap(theme.space(gap))
+}
+
+/// The buttons at the end of a dialog.
+#[track_caller]
+pub fn actions_row(theme: &UiTheme) -> Div {
+    div()
+        .flex()
+        .justify_end()
+        .gap(theme.space(2.))
+        .pt(theme.space(2.))
+}
+
+/// What a dialog's Cancel or Close does when clicked.
+pub(crate) fn closes(
+    dialog: &DialogHandle,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static + use<> {
+    let dialog = dialog.clone();
+    move |_, window, cx| dialog.close(window, cx)
+}
+
+/// An outline button that closes `dialog`: its Cancel or Close.
+#[track_caller]
+pub(crate) fn cancel(id: &'static str, label: SharedString, dialog: &DialogHandle) -> Button {
+    outline(id, label).on_click(closes(dialog))
+}
+
+/// Text on one line that ends in an ellipsis where it doesn't fit.
+#[track_caller]
+pub fn one_line(text: impl IntoElement) -> Div {
+    div().min_w_0().truncate().child(text)
+}
+
+/// A dialog's title over the line that explains it, `{dialog}.title` and
+/// `{dialog}.description` by id.
+#[track_caller]
+pub fn heading(
+    theme: &UiTheme,
+    dialog: &str,
+    title: impl IntoElement,
+    description: impl IntoElement,
+    cx: &App,
+) -> Div {
+    col(theme, 1.)
+        .child(dialog_title(id!("{dialog}.title"), cx).child(title))
+        .child(dialog_description(id!("{dialog}.description"), cx).child(description))
+}
+
+/// `icon` in `color`, `size` px wide at zoom 1.
+pub fn glyph(icon: LucideIcon, size: f32, color: impl Into<Hsla>, theme: &UiTheme) -> Svg {
+    lucide(icon).size(scaled(theme, size)).text_color(color)
+}
+
+/// A quiet [`glyph`].
+pub fn muted_icon(icon: LucideIcon, size: f32, theme: &UiTheme) -> Svg {
+    glyph(icon, size, theme.colors.muted_foreground, theme)
+}
+
+macro_rules! labeled_buttons {
+    ($($(#[$doc:meta])* $name:ident: $variant:ident, $size:ident;)+) => {$(
+        $(#[$doc])*
+        pub fn $name(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+            Button::new(id)
+                .variant(ButtonVariant::$variant)
+                .size(ButtonSize::$size)
+                .label(label)
+        }
+    )+};
+}
+
+labeled_buttons! {
+    /// A view's or dialog's main action.
+    primary: Default, Default;
+    /// A plain outlined button, such as a dialog's Cancel.
+    outline: Outline, Default;
+    /// A small outlined button.
+    outline_sm: Outline, Sm;
+    /// A button without a frame.
+    ghost: Ghost, Default;
+    /// A small button without a frame.
+    ghost_sm: Ghost, Sm;
+    /// A small button that reads as a link.
+    link_sm: Link, Sm;
+    /// A link in a line of small text.
+    link_xs: Link, Xs;
+}
+
+/// A count beside a channel or thread, 4.5 units high.
+pub fn count_pill(badge: Badge, theme: &UiTheme) -> Badge {
+    badge
+        .h(theme.space(4.5))
+        .min_w(theme.space(4.5))
+        .px(theme.space(1.5))
+        .text_size(theme.text(11.))
+        .line_height(theme.text(11.))
+}
+
+/// A small icon button without a frame; `label` names it for a screen reader.
+pub fn ghost_icon(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::IconSm)
+        .aria_label(label)
+}
+
+/// An element id from a format string, as `id!("post.{id}.reply")`.
+macro_rules! id {
+    ($($arg:tt)+) => {
+        ::gpui_kit::ElementId::Name(format!($($arg)+).into())
+    };
+}
+pub(crate) use id;
 
 /// The color emoji fonts each platform ships, best first. Families that
 /// are not installed are skipped when the font loads.
@@ -616,6 +772,17 @@ pub fn centered_empty(
         .justify_center()
         .p(theme.space(6.))
         .child(empty_state(glyph, title, description, cx))
+}
+
+/// The row at the end of a list that says more is loading, or that it
+/// could not be loaded.
+pub fn more_row(theme: &UiTheme) -> gpui_kit::Div {
+    div()
+        .centered()
+        .gap(theme.space(2.))
+        .py(theme.space(3.))
+        .text_size(theme.text(12.))
+        .text_color(theme.colors.muted_foreground)
 }
 
 /// Wraps `child` so hovering it shows `tip` (DESIGN.md §5: every icon-only

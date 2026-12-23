@@ -126,7 +126,7 @@ pub enum ChangeSet {
     Ephemeral(Arc<Post>),
     /// The server took an interactive message's button press or menu
     /// choice: the answer to
-    /// [`Command::RunPostAction`](crate::Command::RunPostAction). A refusal
+    /// [`Request::RunPostAction`](crate::Request::RunPostAction). A refusal
     /// comes as [`ChangeSet::Failed`] with the action `run action`.
     PostActionDone {
         /// The post.
@@ -135,7 +135,7 @@ pub enum ChangeSet {
         action_id: String,
     },
     /// What the server suggests for a slash command being typed: the answer
-    /// to [`Command::SuggestCommands`](crate::Command::SuggestCommands),
+    /// to [`Request::SuggestCommands`](crate::Request::SuggestCommands),
     /// for that `user_input` where it was typed.
     CommandSuggestions {
         /// The channel.
@@ -148,7 +148,7 @@ pub enum ChangeSet {
         suggestions: Arc<[matty_api::models::CommandSuggestion]>,
     },
     /// The server ran a slash command, or refused it: the answer to
-    /// [`Command::ExecuteCommand`](crate::Command::ExecuteCommand). The
+    /// [`Request::ExecuteCommand`](crate::Request::ExecuteCommand). The
     /// refusal is the server's words, such as an unknown command's. A path
     /// in `goto_location` is made a URL on this server. An ephemeral answer
     /// also comes as [`ChangeSet::Ephemeral`] from the socket.
@@ -166,7 +166,7 @@ pub enum ChangeSet {
     /// button press or slash command of this user's.
     OpenDialog(Arc<matty_api::models::OpenDialogRequest>),
     /// The server passed on a dialog's submission or cancellation: the
-    /// answer to [`Command::SubmitDialog`](crate::Command::SubmitDialog).
+    /// answer to [`Request::SubmitDialog`](crate::Request::SubmitDialog).
     /// The integration's complaints are in `answer`; empty, it took it. A
     /// failure to reach it comes as [`ChangeSet::Failed`] with the action
     /// `submit dialog`.
@@ -244,11 +244,11 @@ pub enum ChangeSet {
         members: Arc<std::collections::HashMap<String, i64>>,
     },
     /// The server's teams open to join that the user is not in, by name:
-    /// the answer to [`Command::BrowseTeams`](crate::Command::BrowseTeams).
+    /// the answer to [`Request::BrowseTeams`](crate::Request::BrowseTeams).
     JoinableTeams(Arc<[matty_api::models::Team]>),
     /// A team the user joined is in the cache, channels and all: the
-    /// answer to [`Command::JoinTeam`](crate::Command::JoinTeam) and
-    /// [`Command::JoinTeamByInvite`](crate::Command::JoinTeamByInvite).
+    /// answer to [`Request::JoinTeam`](crate::Request::JoinTeam) and
+    /// [`Request::JoinTeamByInvite`](crate::Request::JoinTeamByInvite).
     TeamJoined {
         /// The team.
         team_id: String,
@@ -360,7 +360,7 @@ pub enum ChangeSet {
         mine: Arc<[String]>,
     },
     /// A public link to a file, the answer to
-    /// [`Command::FileLink`](crate::Command::FileLink).
+    /// [`Request::FileLink`](crate::Request::FileLink).
     FileLink {
         /// The file.
         file_id: String,
@@ -368,33 +368,11 @@ pub enum ChangeSet {
         link: String,
     },
     /// A team's incoming webhooks and custom slash commands (#1071), the
-    /// answer to [`Command::Integrations`](crate::Command::Integrations)
-    /// and [`Command::ChangeIntegration`](crate::Command::ChangeIntegration).
-    Integrations {
-        /// The team.
-        team_id: String,
-        /// Its incoming webhooks, oldest first.
-        hooks: Arc<[matty_api::models::IncomingWebhook]>,
-        /// Its custom slash commands, oldest first.
-        commands: Arc<[matty_api::models::CustomCommand]>,
-        /// Its outgoing webhooks, oldest first (#1073).
-        outgoing: Arc<[matty_api::models::OutgoingWebhook]>,
-        /// The bot accounts the user may see, disabled ones too (#1075).
-        bots: Arc<[matty_api::models::Bot]>,
-        /// The OAuth 2.0 applications the user may manage.
-        apps: Arc<[matty_api::models::OAuthApp]>,
-        /// The team's outgoing OAuth connections.
-        connections: Arc<[matty_api::models::OutgoingOAuthConnection]>,
-        /// The id of the webhook or command just made, so its URL or
-        /// token can be shown.
-        created: Option<String>,
-        /// A bot token just made, shown once (#1075).
-        secret: Option<String>,
-        /// The connection just checked works (#1317).
-        validated: bool,
-    },
+    /// answer to [`Request::Integrations`](crate::Request::Integrations)
+    /// and [`Request::ChangeIntegration`](crate::Request::ChangeIntegration).
+    Integrations(Arc<Integrations>),
     /// A group's people, the answer to
-    /// [`Command::GroupMembers`](crate::Command::GroupMembers).
+    /// [`Request::GroupMembers`](crate::Request::GroupMembers).
     GroupMembers {
         /// The group.
         group_id: String,
@@ -453,13 +431,13 @@ pub enum ChangeSet {
         users: Arc<[User]>,
     },
     /// Roles and the permissions they grant: the answer to
-    /// [`Command::Roles`](crate::Command::Roles).
+    /// [`Request::Roles`](crate::Request::Roles).
     Roles(Arc<[matty_api::models::Role]>),
     /// The user's team memberships, with their team roles: the answer to
-    /// [`Command::TeamRoles`](crate::Command::TeamRoles).
+    /// [`Request::TeamRoles`](crate::Request::TeamRoles).
     TeamMembers(Arc<[matty_api::models::TeamMember]>),
     /// The server's people who are not on a team, for Invite people: the
-    /// answer to [`Command::TeamNonMembers`](crate::Command::TeamNonMembers).
+    /// answer to [`Request::TeamNonMembers`](crate::Request::TeamNonMembers).
     TeamNonMembers {
         /// The team.
         team_id: String,
@@ -470,7 +448,7 @@ pub enum ChangeSet {
         users: Arc<[User]>,
     },
     /// The ids of a team's admins: the answer to
-    /// [`Command::TeamAdmins`](crate::Command::TeamAdmins).
+    /// [`Request::TeamAdmins`](crate::Request::TeamAdmins).
     TeamAdmins {
         /// The team.
         team_id: String,
@@ -478,7 +456,7 @@ pub enum ChangeSet {
         admins: Arc<[String]>,
     },
     /// A team's people and which are its admins, for Team members: the
-    /// answer to [`Command::TeamPeople`](crate::Command::TeamPeople) and to
+    /// answer to [`Request::TeamPeople`](crate::Request::TeamPeople) and to
     /// changing them.
     TeamPeople {
         /// The team.
@@ -490,34 +468,34 @@ pub enum ChangeSet {
     },
     /// A team's name, description, openness and invite link, for Team
     /// settings: the answer to
-    /// [`Command::TeamSettings`](crate::Command::TeamSettings) and to
+    /// [`Request::TeamSettings`](crate::Request::TeamSettings) and to
     /// changing them.
     TeamSettings(Arc<matty_api::models::Team>),
     /// The user's signed-in sessions, most recently active first: the
-    /// answer to [`Command::Sessions`](crate::Command::Sessions).
+    /// answer to [`Request::Sessions`](crate::Request::Sessions).
     Sessions(Arc<[matty_api::models::Session]>),
     /// The OAuth 2.0 apps the user let act for them: the answer to
-    /// [`Command::AuthorizedApps`](crate::Command::AuthorizedApps).
+    /// [`Request::AuthorizedApps`](crate::Request::AuthorizedApps).
     AuthorizedApps(Arc<[matty_api::models::OAuthApp]>),
     /// The server's custom terms of service, which the user must accept
     /// before going on, or `None` once they have: the answer to
-    /// [`Command::CheckTerms`](crate::Command::CheckTerms) and
-    /// [`Command::AnswerTerms`](crate::Command::AnswerTerms).
+    /// [`Request::CheckTerms`](crate::Request::CheckTerms) and
+    /// [`Request::AnswerTerms`](crate::Request::AnswerTerms).
     Terms(Option<Arc<matty_api::models::TermsOfService>>),
-    /// [`Command::ChangePassword`](crate::Command::ChangePassword) worked.
+    /// [`Request::ChangePassword`](crate::Request::ChangePassword) worked.
     PasswordChanged,
-    /// [`Command::DeactivateAccount`](crate::Command::DeactivateAccount)
+    /// [`Request::DeactivateAccount`](crate::Request::DeactivateAccount)
     /// worked: the server ended this session.
     Deactivated,
     /// A new multi-factor secret: the answer to
-    /// [`Command::MfaSecret`](crate::Command::MfaSecret).
+    /// [`Request::MfaSecret`](crate::Request::MfaSecret).
     MfaSecret(Arc<matty_api::MfaSecret>),
-    /// [`Command::SetMfa`](crate::Command::SetMfa) worked: whether
+    /// [`Request::SetMfa`](crate::Request::SetMfa) worked: whether
     /// multi-factor authentication is now on.
     Mfa(bool),
     /// How invites to a team went, the answer to
-    /// [`Command::AddTeamMembers`](crate::Command::AddTeamMembers) and
-    /// [`Command::InviteByEmail`](crate::Command::InviteByEmail): each
+    /// [`Request::AddTeamMembers`](crate::Request::AddTeamMembers) and
+    /// [`Request::InviteByEmail`](crate::Request::InviteByEmail): each
     /// person or address, with the server's reason when it was not sent.
     Invites {
         /// The team.
@@ -526,7 +504,7 @@ pub enum ChangeSet {
         outcomes: Arc<[matty_api::InviteOutcome]>,
     },
     /// The user's personal access tokens, the answer to
-    /// [`Command::AccessTokens`](crate::Command::AccessTokens) and the
+    /// [`Request::AccessTokens`](crate::Request::AccessTokens) and the
     /// changes to them. `created` carries the new token's secret, which
     /// the server shows only once.
     AccessTokens {
@@ -536,7 +514,7 @@ pub enum ChangeSet {
         tokens: Arc<[matty_api::AccessToken]>,
     },
     /// The team's people who are not in a channel, for Add members: the
-    /// answer to [`Command::NonMembers`](crate::Command::NonMembers).
+    /// answer to [`Request::NonMembers`](crate::Request::NonMembers).
     NonMembers {
         /// The channel.
         channel_id: String,
@@ -544,7 +522,7 @@ pub enum ChangeSet {
         users: Arc<[User]>,
     },
     /// A person's custom profile attributes, in order: the answer to
-    /// [`Command::ProfileAttributes`](crate::Command::ProfileAttributes).
+    /// [`Request::ProfileAttributes`](crate::Request::ProfileAttributes).
     ProfileAttributes {
         /// The person.
         user_id: String,
@@ -553,7 +531,7 @@ pub enum ChangeSet {
     },
     /// The user's own custom profile attributes, for editing: the fields
     /// the admin defined and the user's values by field id. The answer to
-    /// [`Command::OwnProfileAttributes`](crate::Command::OwnProfileAttributes);
+    /// [`Request::OwnProfileAttributes`](crate::Request::OwnProfileAttributes);
     /// no fields when the server has none.
     OwnProfileAttributes {
         /// Every field, in no particular order.
@@ -563,14 +541,14 @@ pub enum ChangeSet {
     },
     /// Whether people may report messages in a team's channels, and what
     /// reporting asks: the answer to
-    /// [`Command::ContentFlagging`](crate::Command::ContentFlagging).
+    /// [`Request::ContentFlagging`](crate::Request::ContentFlagging).
     ContentFlagging {
         /// The team.
         team_id: String,
         /// What a report asks; none when reporting is off there.
         config: Option<Arc<matty_api::models::FlagConfig>>,
     },
-    /// The answer to [`Command::JumpToDate`](crate::Command::JumpToDate):
+    /// The answer to [`Request::JumpToDate`](crate::Request::JumpToDate):
     /// the first post on `date` or a later day asked, if any.
     DateJump {
         /// The channel searched.
@@ -581,7 +559,7 @@ pub enum ChangeSet {
         post_id: Option<String>,
     },
     /// The teams everyone in a group message is in: the answer to
-    /// [`Command::CommonTeams`](crate::Command::CommonTeams).
+    /// [`Request::CommonTeams`](crate::Request::CommonTeams).
     CommonTeams {
         /// The group message.
         channel_id: String,
@@ -589,7 +567,7 @@ pub enum ChangeSet {
         team_ids: Arc<[String]>,
     },
     /// A channel's files, newest first: the answer to
-    /// [`Command::ChannelFiles`](crate::Command::ChannelFiles).
+    /// [`Request::ChannelFiles`](crate::Request::ChannelFiles).
     ChannelFiles {
         /// The channel.
         channel_id: String,
@@ -597,8 +575,8 @@ pub enum ChangeSet {
         files: Arc<[matty_api::models::FileInfo]>,
     },
     /// A channel's people, admins first, and which of them are its admins:
-    /// the answer to [`Command::ChannelMembers`](crate::Command::ChannelMembers)
-    /// and [`Command::SetChannelAdmin`](crate::Command::SetChannelAdmin).
+    /// the answer to [`Request::ChannelMembers`](crate::Request::ChannelMembers)
+    /// and [`Request::SetChannelAdmin`](crate::Request::SetChannelAdmin).
     ChannelMembers {
         /// The channel.
         channel_id: String,
@@ -619,11 +597,11 @@ pub enum ChangeSet {
     /// Someone else reacted to one of the user's posts, over the socket
     /// (#1495). Only for posts the cache holds.
     Reacted(Arc<Reacted>),
-    /// A channel the user asked to open ([`Command::OpenDirect`] or
-    /// [`Command::JoinChannel`](crate::Command::JoinChannel)) is ready: it is
+    /// A channel the user asked to open ([`Request::OpenDirect`] or
+    /// [`Request::JoinChannel`](crate::Request::JoinChannel)) is ready: it is
     /// in the sidebar, so the view can switch to it.
     ///
-    /// [`Command::OpenDirect`]: crate::Command::OpenDirect
+    /// [`Request::OpenDirect`]: crate::Request::OpenDirect
     ChannelReady {
         /// The channel.
         channel_id: String,
@@ -656,7 +634,7 @@ pub enum ChangeSet {
     /// The server's config or license was read.
     Config(Arc<ServerCapabilities>),
     /// Who matches a typed `@name`: the answer to
-    /// [`Command::SuggestPeople`](crate::Command::SuggestPeople), channel
+    /// [`Request::SuggestPeople`](crate::Request::SuggestPeople), channel
     /// members first. Empty when no one does or the server could not say.
     Suggested {
         /// What was asked.
@@ -710,6 +688,32 @@ pub enum ChangeSet {
         /// The options, in the App's order.
         options: Vec<matty_api::models::AppSelectOption>,
     },
+}
+
+/// A team's integrations as the server sent them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Integrations {
+    /// The team.
+    pub team_id: String,
+    /// Its incoming webhooks, oldest first.
+    pub hooks: Arc<[matty_api::models::IncomingWebhook]>,
+    /// Its custom slash commands, oldest first.
+    pub commands: Arc<[matty_api::models::CustomCommand]>,
+    /// Its outgoing webhooks, oldest first (#1073).
+    pub outgoing: Arc<[matty_api::models::OutgoingWebhook]>,
+    /// The bot accounts the user may see, disabled ones too (#1075).
+    pub bots: Arc<[matty_api::models::Bot]>,
+    /// The OAuth 2.0 applications the user may manage.
+    pub apps: Arc<[matty_api::models::OAuthApp]>,
+    /// The team's outgoing OAuth connections.
+    pub connections: Arc<[matty_api::models::OutgoingOAuthConnection]>,
+    /// The id of the webhook or command just made, so its URL or
+    /// token can be shown.
+    pub created: Option<String>,
+    /// A bot token just made, shown once (#1075).
+    pub secret: Option<String>,
+    /// The connection just checked works (#1317).
+    pub validated: bool,
 }
 
 /// Something a link names that the app cannot find on its own (#85, #103).
@@ -921,6 +925,16 @@ pub enum CommandError {
         /// Why, in words for the user (`ApiError::user_reason`).
         error: String,
     },
+}
+
+impl CommandError {
+    /// What was asked, where the server had to do it.
+    pub fn action(&self) -> Option<&'static str> {
+        match self {
+            Self::NotSentYet { .. } => None,
+            Self::Offline { action } | Self::Server { action, .. } => Some(action),
+        }
+    }
 }
 
 /// A list of posts the right pane shows outside their channel.

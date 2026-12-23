@@ -10,6 +10,7 @@
 //! server and come back at launch.
 
 use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::base::v_flex;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
@@ -18,10 +19,13 @@ use gpui_kit::{
 
 use super::{Layout, MainWindow, SPLIT_HANDLE, Seen};
 use crate::actions::{ClosePane, FocusOtherPane, OpenInSplitView, SwapPanes};
+use crate::channel::ChannelEvent;
 use crate::live::Live;
 use crate::popout::{Ask, PaneEvent, PopOutView};
 use crate::right_pane::RightPaneContent;
 use crate::settings::SplitPlace;
+use crate::style::TypeStyleExt as _;
+use crate::surface::PostHost as _;
 use crate::ui::{
     resizable::{PaneLimits, Resizable},
     theme::UiTheme,
@@ -494,10 +498,7 @@ impl MainWindow {
             return;
         }
         self.split.restored = Some(server.clone());
-        let saved = self
-            .settings
-            .read(cx)
-            .get()
+        let saved = crate::settings::get(cx)
             .splits
             .iter()
             .find(|place| place.server == server)
@@ -515,25 +516,23 @@ impl MainWindow {
             .pane
             .as_ref()
             .map(|pane| pane.read(cx).channel_id().to_string());
-        self.settings.update(cx, |store, cx| {
-            store.update(cx, |settings| {
-                let at = settings
-                    .splits
-                    .iter()
-                    .position(|place| place.server == server);
-                match (channel, at) {
-                    (Some(channel_id), Some(at)) => settings.splits[at].channel_id = channel_id,
-                    (Some(channel_id), None) => settings.splits.push(SplitPlace {
-                        server,
-                        channel_id,
-                        ratio: 0.5,
-                    }),
-                    (None, Some(at)) => {
-                        settings.splits.remove(at);
-                    }
-                    (None, None) => {}
+        crate::settings::change(cx, |settings| {
+            let at = settings
+                .splits
+                .iter()
+                .position(|place| place.server == server);
+            match (channel, at) {
+                (Some(channel_id), Some(at)) => settings.splits[at].channel_id = channel_id,
+                (Some(channel_id), None) => settings.splits.push(SplitPlace {
+                    server,
+                    channel_id,
+                    ratio: 0.5,
+                }),
+                (None, Some(at)) => {
+                    settings.splits.remove(at);
                 }
-            })
+                (None, None) => {}
+            }
         });
     }
 
@@ -577,7 +576,8 @@ impl MainWindow {
                 let post = post.clone();
                 let switcher = self.switcher.clone();
                 window.on_next_frame(move |window, cx| {
-                    switcher.update(cx, |switcher, cx| switcher.open_forward(post, window, cx));
+                    let pick = crate::switcher::Pick::Forward(post);
+                    switcher.update(cx, |switcher, cx| switcher.open_to(pick, window, cx));
                 });
             }
             PaneEvent::Ask(ask) => self.answer_ask(ask.clone(), window, cx),
@@ -722,7 +722,7 @@ impl MainWindow {
                 super::channel_pane(&self.channel)
             };
         }
-        let settings = self.settings.read(cx).get();
+        let settings = crate::settings::get(cx);
         let server = self.split_server();
         let ratio = settings
             .splits
@@ -803,7 +803,7 @@ impl MainWindow {
                 ..theme.colors.ring
             }
         };
-        div()
+        v_flex()
             .id(id)
             .test_support()
             .track_focus(focus)
@@ -811,14 +811,12 @@ impl MainWindow {
             .aria_label(label)
             .size_full()
             .min_w_0()
-            .flex()
-            .flex_col()
             .border_t_2()
             .border_color(line)
             .capture_any_mouse_down(
                 cx.listener(move |this, _, window, cx| this.focus_pane(which, window, cx)),
             )
-            .child(div().flex_1().min_h_0().w_full().child(content))
+            .child(div().fill_h().w_full().child(content))
             .into_any_element()
     }
 }
@@ -917,17 +915,14 @@ impl MainWindow {
     }
 
     /// The second pane's channel view asks to copy `post`'s link.
-    pub(crate) fn split_copy_link_for_tests(&mut self, post: &str, cx: &mut Context<Self>) {
+    pub(crate) fn split_event_for_tests(&mut self, event: ChannelEvent, cx: &mut Context<Self>) {
         let view = self
             .split
             .pane
             .as_ref()
             .and_then(|pane| pane.read(cx).channel_view().cloned());
         if let Some(view) = view {
-            let post = SharedString::from(post.to_owned());
-            view.update(cx, |_, cx| {
-                cx.emit(crate::channel::ChannelEvent::CopyLink(post))
-            });
+            view.update(cx, |_, cx| cx.emit(event));
         }
     }
 }

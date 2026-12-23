@@ -3,18 +3,21 @@
 //! channel view when the sidebar's Drafts row is chosen.
 
 use gpui_icons::{LucideIcon, lucide};
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, prelude::FluentBuilder as _,
 };
 
-use crate::style::{self, TypeStyleExt as _, metrics, scaled};
+use crate::style::{
+    self, TypeStyleExt as _, ghost_icon, glyph, id, metrics, muted_icon, one_line, scaled,
+};
+use crate::surface::sends;
 use crate::t;
 use crate::ui::{
-    alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
     button::{Button, ButtonSize, ButtonVariant},
-    dialog::{DialogHandle, dialog_description, dialog_popup, dialog_title},
+    dialog::DialogHandle,
     input::{Input, InputEvent, InputState},
     input_group::{InputGroup, InputGroupAddon, InputGroupAddonAlignment, InputGroupButton},
     menu::{MenuItem, MenuState},
@@ -22,7 +25,7 @@ use crate::ui::{
 };
 
 /// One unsent message, as the list shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Draft {
     pub channel_id: SharedString,
     pub channel_name: SharedString,
@@ -89,9 +92,7 @@ pub(crate) fn put_aside(
         message,
         at,
     };
-    store.update(cx, |store, cx| {
-        store.update(cx, |settings| set_aside(&mut settings.drafts_aside, draft))
-    });
+    crate::settings::change(cx, |settings| set_aside(&mut settings.drafts_aside, draft));
 }
 
 /// Takes the draft set aside at `at` back out.
@@ -158,34 +159,18 @@ pub struct DraftsView {
     sort: DraftSort,
 }
 
-/// How the Drafts list is ordered (#1848), for this window only.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum DraftSort {
-    #[default]
-    Newest,
-    Oldest,
-    Channel,
+crate::surface::choices! {
+    /// How the Drafts list is ordered (#1848), for this window only.
+    #[derive(Default)]
+    enum DraftSort {
+        #[default]
+        Newest = "drafts.sort.newest", t!("drafts-sort-newest");
+        Oldest = "drafts.sort.oldest", t!("drafts-sort-oldest");
+        Channel = "drafts.sort.channel", t!("drafts-sort-channel");
+    }
 }
 
 impl DraftSort {
-    const ALL: [Self; 3] = [Self::Newest, Self::Oldest, Self::Channel];
-
-    fn id(self) -> &'static str {
-        match self {
-            Self::Newest => "drafts.sort.newest",
-            Self::Oldest => "drafts.sort.oldest",
-            Self::Channel => "drafts.sort.channel",
-        }
-    }
-
-    fn label(self) -> SharedString {
-        match self {
-            Self::Newest => t!("drafts-sort-newest"),
-            Self::Oldest => t!("drafts-sort-oldest"),
-            Self::Channel => t!("drafts-sort-channel"),
-        }
-    }
-
     /// Orders `drafts`, which come newest first; a channel's drafts keep
     /// that order among themselves.
     fn sort(self, drafts: &mut [(usize, Draft)]) {
@@ -381,14 +366,13 @@ impl DraftsView {
 
     /// "Delete draft" or "Send message now", naming where it goes.
     fn confirm_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = UiTheme::read(cx).clone();
         let name = |draft: &Draft| draft.channel_name.to_string();
-        let (title, text, button, variant) = match &self.confirming {
+        let (title, detail, action, destructive) = match &self.confirming {
             Some(Confirm::DeleteAll) => (
                 t!("drafts-delete-all-title"),
                 t!("drafts-delete-all-text", count = self.model.drafts.len()),
                 t!("drafts-delete-all-confirm"),
-                ButtonVariant::Destructive,
+                true,
             ),
             Some(Confirm::DeleteOld) => {
                 let count = self.model.drafts.iter().filter(|draft| draft.stale).count();
@@ -396,53 +380,39 @@ impl DraftsView {
                     t!("drafts-delete-old-title"),
                     t!("drafts-delete-old-text", count = count, days = STALE_DAYS),
                     t!("drafts-delete-old-confirm", count = count),
-                    ButtonVariant::Destructive,
+                    true,
                 )
             }
             Some(Confirm::Send(draft)) => (
                 t!("drafts-send-title"),
                 t!("drafts-send-text", name = name(draft)),
                 t!("drafts-send-confirm"),
-                ButtonVariant::Default,
+                false,
             ),
             Some(Confirm::Delete(draft)) => (
                 t!("drafts-delete-title"),
                 t!("drafts-delete-text", name = name(draft)),
                 t!("drafts-delete-confirm"),
-                ButtonVariant::Destructive,
+                true,
             ),
             None => (
                 t!("drafts-delete-title"),
                 SharedString::default(),
                 t!("drafts-delete-confirm"),
-                ButtonVariant::Destructive,
+                true,
             ),
         };
-        let popup = dialog_popup("drafts.confirm.popup", title.clone(), cx)
-            .child(dialog_title("drafts.confirm.title", cx).child(title))
-            .child(dialog_description("drafts.confirm.description", cx).child(text))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(theme.space(2.))
-                    .pt(theme.space(2.))
-                    .child(
-                        alert_dialog_cancel("drafts.confirm.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("drafts-cancel")),
-                    )
-                    .child(
-                        alert_dialog_action("drafts.confirm.ok")
-                            .variant(variant)
-                            .label(button),
-                    ),
-            );
-        let view = cx.entity().downgrade();
-        alert_dialog("drafts.confirm", &self.confirm, popup, window, cx).on_ok(move |_, _, cx| {
-            view.update(cx, |this, cx| this.confirmed(cx)).ok();
-            true
-        })
+        crate::confirm::Confirm {
+            id: "drafts.confirm".into(),
+            title,
+            detail,
+            cancel: t!("drafts-cancel"),
+            action,
+            action_id: Some("drafts.confirm.ok"),
+            destructive,
+            ..Default::default()
+        }
+        .ask(&self.confirm, window, cx, |this, _, cx| this.confirmed(cx))
     }
 
     /// Gives the view its part in the window's chrome.
@@ -460,67 +430,50 @@ impl DraftsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let ask = |id: &'static str, label: SharedString, icon: LucideIcon, confirm: Confirm| {
+            MenuItem::new(id, label).icon(icon).on_click(
+                cx.listener(move |this, _, window, cx| this.ask(confirm.clone(), window, cx)),
+            )
+        };
         let mut items = Vec::new();
         if let Some(draft) = draft {
-            let open = draft.clone();
-            let send = draft.clone();
             items.push(
                 MenuItem::new("draft.open", t!("drafts-resume"))
                     .icon(LucideIcon::Pencil)
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| cx.emit(DraftsEvent::Open(open.clone()))),
-                    ),
+                    .on_click(sends(DraftsEvent::Open(draft.clone()), cx)),
             );
-            items.push(
-                MenuItem::new("draft.send", t!("drafts-send"))
-                    .icon(LucideIcon::Send)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.ask(Confirm::Send(send.clone()), window, cx)
-                    })),
-            );
-            let body = draft.body.clone();
+            let send = Confirm::Send(draft.clone());
+            items.push(ask("draft.send", t!("drafts-send"), LucideIcon::Send, send));
+            let body = draft.body.to_string();
             items.push(
                 MenuItem::new("draft.copy", t!("drafts-copy"))
                     .icon(LucideIcon::Copy)
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                            body.to_string(),
-                        ));
+                        let copied = gpui_kit::ClipboardItem::new_string(body.clone());
+                        cx.write_to_clipboard(copied);
                         cx.emit(DraftsEvent::Copied);
                     })),
             );
-            if draft.aside.is_none() {
-                if draft.thread_root.is_none() {
-                    let moving = draft.clone();
-                    items.push(
-                        MenuItem::new("draft.move", t!("drafts-move"))
-                            .icon(LucideIcon::MoveRight)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(DraftsEvent::Move(moving.clone()))
-                            })),
-                    );
-                }
-                if crate::priority::Features::read(cx).scheduled {
-                    let schedule = draft.clone();
-                    items.push(
-                        MenuItem::new("draft.schedule", t!("drafts-schedule"))
-                            .icon(LucideIcon::CalendarClock)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.pick_time(schedule.clone(), window, cx)
-                            })),
-                    );
-                }
+            if draft.aside.is_none() && draft.thread_root.is_none() {
+                items.push(
+                    MenuItem::new("draft.move", t!("drafts-move"))
+                        .icon(LucideIcon::MoveRight)
+                        .on_click(sends(DraftsEvent::Move(draft.clone()), cx)),
+                );
             }
-            let delete = draft.clone();
+            if draft.aside.is_none() && crate::priority::Features::read(cx).scheduled {
+                let schedule = draft.clone();
+                items.push(
+                    MenuItem::new("draft.schedule", t!("drafts-schedule"))
+                        .icon(LucideIcon::CalendarClock)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_time(schedule.clone(), window, cx)
+                        })),
+                );
+            }
             items.push(MenuItem::separator());
-            items.push(
-                MenuItem::new("draft.delete", t!("drafts-delete"))
-                    .icon(LucideIcon::Trash2)
-                    .destructive()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.ask(Confirm::Delete(delete.clone()), window, cx)
-                    })),
-            );
+            let (label, delete) = (t!("drafts-delete"), Confirm::Delete(draft.clone()));
+            items.push(ask("draft.delete", label, LucideIcon::Trash2, delete).destructive());
         } else {
             items.push(MenuItem::label("drafts.sort", t!("drafts-sort")));
             for sort in DraftSort::ALL {
@@ -543,22 +496,12 @@ impl DraftsView {
                 items.push(MenuItem::separator());
                 let stale = self.model.drafts.iter().filter(|draft| draft.stale).count();
                 if stale > 0 {
-                    items.push(
-                        MenuItem::new("drafts.delete-old", t!("drafts-delete-old", count = stale))
-                            .icon(LucideIcon::Trash2)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.ask(Confirm::DeleteOld, window, cx)
-                            })),
-                    );
+                    let label = t!("drafts-delete-old", count = stale);
+                    let old = Confirm::DeleteOld;
+                    items.push(ask("drafts.delete-old", label, LucideIcon::Trash2, old));
                 }
-                items.push(
-                    MenuItem::new("drafts.delete-all", t!("drafts-delete-all"))
-                        .icon(LucideIcon::Trash2)
-                        .destructive()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.ask(Confirm::DeleteAll, window, cx)
-                        })),
-                );
+                let (label, all) = (t!("drafts-delete-all"), Confirm::DeleteAll);
+                items.push(ask("drafts.delete-all", label, LucideIcon::Trash2, all).destructive());
             }
         }
         if let Some(menu) = &self.actions {
@@ -586,17 +529,10 @@ impl DraftsView {
         };
         let theme = UiTheme::read(cx);
         style::tipped(
-            gpui_kit::ElementId::Name(format!("{id}.tip").into()),
+            id!("{id}.tip"),
             label.clone(),
-            Button::new(gpui_kit::ElementId::Name(id.into()))
-                .size(ButtonSize::IconSm)
-                .variant(ButtonVariant::Ghost)
-                .aria_label(label)
-                .child(
-                    lucide(LucideIcon::Ellipsis)
-                        .size(scaled(theme, metrics::ICON))
-                        .text_color(theme.colors.muted_foreground),
-                )
+            ghost_icon(gpui_kit::ElementId::Name(id.into()), label)
+                .child(muted_icon(LucideIcon::Ellipsis, metrics::ICON, theme))
                 .opens_menu()
                 .on_click(cx.listener(move |this, event, window, cx| {
                     this.open_actions(draft.as_ref(), event, window, cx)
@@ -609,7 +545,6 @@ impl DraftsView {
         let count = self.model.drafts.len();
         let tabs = self.scheduled_tab(cx).map(|scheduled| {
             let scheduled = scheduled.read(cx).rows().len();
-            let view = cx.entity().downgrade();
             crate::ui::tabs::Tabs::new("drafts.tabs")
                 .when(self.chrome.stacked, |tabs| {
                     tabs.size(crate::ui::tabs::TabsSize::Sm)
@@ -636,13 +571,12 @@ impl DraftsView {
                         n => t!("drafts-scheduled-count", count = n),
                     },
                 ))
-                .on_change(move |value, _, cx| {
-                    view.update(cx, |this, cx| this.show_scheduled(value == "scheduled", cx))
-                        .ok();
-                })
+                .on_change(cx.listener(move |this, value, _, cx| {
+                    this.show_scheduled(value == "scheduled", cx)
+                }))
         });
         let tabbed = tabs.is_some();
-        div()
+        style::row(&theme, 2.)
             .flex_shrink_0()
             .min_h(scaled(&theme, metrics::HEADER_HEIGHT))
             .px(if self.chrome.stacked {
@@ -650,10 +584,7 @@ impl DraftsView {
             } else {
                 scaled(&theme, metrics::GUTTER)
             })
-            .flex()
             .flex_wrap()
-            .items_center()
-            .gap(theme.space(2.))
             .border_b(style::hairline())
             .border_color(theme.colors.border)
             .when(!tabbed, |header| {
@@ -663,23 +594,20 @@ impl DraftsView {
                             .type_style(style::TITLE, &theme)
                             .child(t!("drafts-title")),
                     )
-                    .child(
-                        div()
-                            .type_style(style::META, &theme)
-                            .text_color(theme.colors.muted_foreground)
-                            .child(match count {
-                                0 => SharedString::default(),
-                                n => t!("drafts-unsent", count = n),
-                            }),
-                    )
+                    .child(div().muted(&theme).child(match count {
+                        0 => SharedString::default(),
+                        n => t!("drafts-unsent", count = n),
+                    }))
             })
             .children(tabs.map(|tabs| crate::chrome::exclude_from_drag(div()).child(tabs)))
             .when(count > 0 && !(tabbed && self.scheduled_tab), |header| {
                 let open = self.filter.is_some();
-                let label = if open {
-                    t!("drafts-filter-close")
+                let (label, variant, color) = if open {
+                    let label = t!("drafts-filter-close");
+                    (label, ButtonVariant::Secondary, theme.colors.foreground)
                 } else {
-                    t!("drafts-filter-placeholder")
+                    let label = t!("drafts-filter-placeholder");
+                    (label, ButtonVariant::Ghost, theme.colors.muted_foreground)
                 };
                 header.child(
                     crate::chrome::exclude_from_drag(div())
@@ -692,21 +620,9 @@ impl DraftsView {
                                 label.clone(),
                                 Button::new("drafts.filter.toggle")
                                     .size(ButtonSize::IconSm)
-                                    .variant(if open {
-                                        ButtonVariant::Secondary
-                                    } else {
-                                        ButtonVariant::Ghost
-                                    })
+                                    .variant(variant)
                                     .aria_label(label)
-                                    .child(
-                                        lucide(LucideIcon::Search)
-                                            .size(scaled(&theme, metrics::ICON))
-                                            .text_color(if open {
-                                                theme.colors.foreground
-                                            } else {
-                                                theme.colors.muted_foreground
-                                            }),
-                                    )
+                                    .child(glyph(LucideIcon::Search, metrics::ICON, color, &theme))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_filter(window, cx)
                                     })),
@@ -718,12 +634,7 @@ impl DraftsView {
     }
 
     fn row(&self, index: usize, draft: &Draft, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let open = draft.clone();
-        let preview = self
-            .previews
-            .get(index)
-            .map(SharedString::as_ref)
-            .unwrap_or("");
+        let preview = self.previews.get(index).map_or("", SharedString::as_ref);
         MessageRow {
             destination: &draft.channel_name,
             direct: draft.direct,
@@ -741,7 +652,7 @@ impl DraftsView {
             t!("drafts-resume"),
             self.options(Some((index, draft)), cx),
             cx,
-            cx.listener(move |_, _, _, cx| cx.emit(DraftsEvent::Open(open.clone()))),
+            sends(DraftsEvent::Open(draft.clone()), cx),
         )
     }
 
@@ -816,8 +727,7 @@ impl MessageRow<'_> {
         let ring = theme.colors.ring;
         let content = gpui_kit::base::Button::new(gpui_kit::ElementId::Name(id.into()))
             .accessibility_label(label)
-            .flex_1()
-            .min_w_0()
+            .fill_w()
             .flex()
             .flex_col()
             .items_start()
@@ -832,51 +742,45 @@ impl MessageRow<'_> {
             .focus_visible(move |s| s.border_color(ring))
             .on_click(on_click)
             .child(
-                div()
+                h_flex()
                     .w_full()
-                    .flex()
                     .flex_wrap()
-                    .items_center()
                     .justify_between()
                     .gap_x(theme.space(2.))
                     .child(
-                        div()
+                        style::row(theme, 1.)
                             .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(theme.space(1.))
                             .child(
                                 lucide(icon)
                                     .flex_shrink_0()
                                     .size(scaled(theme, metrics::ICON_SMALL))
                                     .text_color(muted),
                             )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .type_style(style::UI_STRONG, theme)
-                                    .text_color(theme.colors.foreground)
-                                    .child(destination),
-                            ),
+                            .child(one_line(destination).text(
+                                style::UI_STRONG,
+                                theme.colors.foreground,
+                                theme,
+                            )),
                     )
                     .child(
                         div()
                             .min_w_0()
-                            .type_style(style::META, theme)
-                            .text_color(if self.failed {
-                                theme.colors.destructive
-                            } else {
-                                muted
-                            })
+                            .text(
+                                style::META,
+                                if self.failed {
+                                    theme.colors.destructive
+                                } else {
+                                    muted
+                                },
+                                theme,
+                            )
                             .child(self.when),
                     ),
             )
             .when(!preview.is_empty(), |el| {
                 el.child(
                     div()
-                        .type_style(style::BODY, theme)
-                        .text_color(theme.colors.foreground)
+                        .text(style::BODY, theme.colors.foreground, theme)
                         .w_full()
                         .truncate()
                         .child(preview),
@@ -885,16 +789,13 @@ impl MessageRow<'_> {
             .when(!self.details.is_empty(), |el| {
                 el.child(
                     div()
-                        .type_style(style::META, theme)
-                        .text_color(muted)
+                        .text(style::META, muted, theme)
                         .w_full()
                         .child(self.details),
                 )
             });
-        div()
+        h_flex()
             .flex_shrink_0()
-            .flex()
-            .items_center()
             .min_w_0()
             .mx(theme.space(2.))
             .pr(theme.space(1.))
@@ -918,11 +819,9 @@ impl Render for DraftsView {
         if self.model.drafts.is_empty() {
             self.filter = None;
         }
-        let root = div()
+        let root = v_flex()
             .size_full()
             .min_w_0()
-            .flex()
-            .flex_col()
             .bg(theme.colors.background)
             .child(crate::pointer_menu::host(&actions, t!("drafts-menu")))
             .child(self.confirm_dialog(window, cx))
@@ -968,11 +867,12 @@ impl Render for DraftsView {
                             .button(
                                 InputGroupButton::new("drafts.filter.clear")
                                     .aria_label(t!("drafts-filter-clear"))
-                                    .child(
-                                        lucide(LucideIcon::X)
-                                            .size(scaled(&theme, metrics::ICON_SMALL))
-                                            .text_color(theme.colors.foreground),
-                                    )
+                                    .child(glyph(
+                                        LucideIcon::X,
+                                        metrics::ICON_SMALL,
+                                        theme.colors.foreground,
+                                        &theme,
+                                    ))
                                     .on_click(cx.listener(move |_, _, window, cx| {
                                         input.update(cx, |input, cx| {
                                             input.set_value("", window, cx);
@@ -1001,15 +901,12 @@ impl Render for DraftsView {
             ));
         }
         root.child(
-            div()
+            v_flex()
                 .id("drafts.list")
                 .w_full()
-                .flex_1()
-                .min_h_0()
+                .fill_h()
                 .overflow_y_scroll()
                 .py(theme.space(1.))
-                .flex()
-                .flex_col()
                 .max_w(scaled(&theme, metrics::DRAFTS_MAX_WIDTH))
                 .ml_auto()
                 .mr_auto()
@@ -1053,12 +950,9 @@ mod tests {
         let draft = Draft {
             channel_id: "c".into(),
             channel_name: "Garden Club".into(),
-            direct: false,
-            thread_root: None,
             body: "Bring **seed trays** on Friday".into(),
             updated: "now".into(),
-            stale: false,
-            aside: None,
+            ..Default::default()
         };
         assert!(draft_matches(&draft, "seed"));
         assert!(draft_matches(&draft, "garden friday"));
@@ -1070,12 +964,9 @@ mod tests {
         let draft = |channel: &str, body: &str| Draft {
             channel_id: channel.to_lowercase().into(),
             channel_name: channel.into(),
-            direct: false,
-            thread_root: None,
             body: body.into(),
             updated: "now".into(),
-            stale: false,
-            aside: None,
+            ..Default::default()
         };
         let drafts = vec![
             (0, draft("Random", "newest")),

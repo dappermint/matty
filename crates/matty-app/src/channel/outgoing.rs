@@ -1,75 +1,66 @@
 //! The channel composer's message priority and scheduling (#220); see
 //! [`crate::priority`] and [`crate::scheduled`].
 
+use std::rc::Rc;
+
 use gpui_icons::LucideIcon;
-use gpui_kit::{AnyElement, AppContext as _, Context, Entity, SharedString, Window};
+use gpui_kit::{
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
+};
 
 use super::{
     ChannelCommand, ChannelEvent, ChannelView, Post, PostKind, PostStatus, format_bar, jump_date,
 };
-use crate::attachments::{PostFile, SendGate};
+use crate::confirm::Confirm;
 use crate::menu_commands;
 use crate::priority::{Choice, Features};
-use crate::scheduled::{ScheduleDialog, ScheduleDialogEvent};
+use crate::sidebar::{ChannelKind, Presence};
+use crate::style::{
+    TypeStyleExt as _, actions_row, link_xs, metrics, muted_icon, one_line, outline, row,
+};
+use crate::surface::{PostEvent, PostHost as _, sends};
 use crate::t;
 use crate::ui::menu::MenuItem;
-
-/// The schedule dialog for a channel composer, already wired to it.
-pub(super) fn schedule_dialog(
-    window: &mut Window,
-    cx: &mut Context<ChannelView>,
-) -> (Entity<ScheduleDialog>, gpui_kit::Subscription) {
-    let dialog = cx.new(|cx| ScheduleDialog::new(window, cx).with_repeat(window, cx));
-    let subscription = cx.subscribe_in(
-        &dialog,
-        window,
-        |this: &mut ChannelView, _, event: &ScheduleDialogEvent, window, cx| {
-            let ScheduleDialogEvent::Confirm { at, weeks, .. } = event;
-            this.schedule_weekly(*at, *weeks, window, cx);
-        },
-    );
-    (dialog, subscription)
-}
-
-/// The dialog behind "Remind me → Custom…" (#1021): its pick sets the
-/// reminder for the post it was opened on.
-pub(super) fn remind_dialog(
-    window: &mut Window,
-    cx: &mut Context<ChannelView>,
-) -> (Entity<ScheduleDialog>, gpui_kit::Subscription) {
-    let dialog = cx.new(|cx| ScheduleDialog::new(window, cx).for_reminder());
-    let subscription = cx.subscribe(
-        &dialog,
-        |this: &mut ChannelView, _, event: &ScheduleDialogEvent, cx| {
-            let ScheduleDialogEvent::Confirm { at, .. } = event;
-            if let Some(post) = this.remind_post.take() {
-                cx.emit(ChannelEvent::Remind {
-                    post,
-                    at: crate::channel::RemindAt::At(at / 1000),
-                });
-            }
-        },
-    );
-    (dialog, subscription)
-}
-
-impl ChannelView {
-    /// Opens the reminder dialog for `post`.
-    pub(super) fn pick_reminder(
-        &mut self,
-        post: SharedString,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.remind_post = Some(post);
-        self.remind_dialog
-            .update(cx, |dialog, cx| dialog.open(None, None, window, cx));
-    }
-}
+use crate::ui::theme::UiTheme;
+use crate::ui::tooltip::{AnchoredTooltip as _, text_tooltip};
+use crate::user_groups::UserGroups;
 
 /// Mattermost asks before a channel-wide mention in a channel with more
 /// members than this (`Constants.NOTIFY_ALL_MEMBERS`).
 const CHANNEL_WIDE_ASK_ABOVE: usize = 5;
+
+/// The mentions that reach a whole channel.
+const CHANNEL_WIDE: [&str; 3] = ["all", "channel", "here"];
+
+/// The group `handle` names.
+fn group_named<'a>(
+    handle: &str,
+    groups: &'a [matty_api::models::Group],
+) -> Option<&'a matty_api::models::Group> {
+    groups
+        .iter()
+        .find(|group| group.name.eq_ignore_ascii_case(handle))
+}
+
+/// A quiet line above the composer: `icon`, then `text`.
+fn hint(icon: LucideIcon, text: impl IntoElement, theme: &UiTheme) -> Div {
+    row(theme, 1.5)
+        .pb(theme.space(1.5))
+        .muted(theme)
+        .child(muted_icon(icon, metrics::ICON_TINY, theme))
+        .child(text)
+}
+
+/// A link in a line around the composer.
+fn hint_link(id: &'static str, label: SharedString, theme: &UiTheme) -> Stateful<Div> {
+    div()
+        .id(id)
+        .text_color(theme.colors.link())
+        .cursor_pointer()
+        .hover(|link| link.underline())
+        .child(label)
+}
 
 /// Whether `text` says @all, @channel or @here outside code, as the web
 /// app's `containsAtChannel` reads it.
@@ -121,22 +112,11 @@ fn groups_to_ask_about(
 ) -> Option<(Vec<String>, i64)> {
     let mentioned: Vec<&matty_api::models::Group> = mentioned_handles(text)
         .iter()
-        .filter_map(|handle| {
-            groups
-                .iter()
-                .find(|group| group.name.eq_ignore_ascii_case(handle))
-        })
+        .filter_map(|handle| group_named(handle, groups))
         .collect();
     let members: i64 = mentioned.iter().map(|group| group.member_count).sum();
-    (members > CHANNEL_WIDE_ASK_ABOVE as i64).then(|| {
-        (
-            mentioned
-                .iter()
-                .map(|group| format!("@{}", group.name))
-                .collect(),
-            members,
-        )
-    })
+    let names = mentioned.iter().map(|group| format!("@{}", group.name));
+    (members > CHANNEL_WIDE_ASK_ABOVE as i64).then(|| (names.collect(), members))
 }
 
 /// Whom sending `text` reaches (#1531), for the line above the composer:
@@ -166,10 +146,7 @@ pub(super) fn reach(
             "all" | "channel" | "here" => {}
             _ if handle.eq_ignore_ascii_case(me) => {}
             _ => {
-                if let Some(group) = groups
-                    .iter()
-                    .find(|group| group.name.eq_ignore_ascii_case(&handle))
-                {
+                if let Some(group) = group_named(&handle, groups) {
                     if !no_group_mentions {
                         push(Reach::Group {
                             name: group.name.clone(),
@@ -208,7 +185,6 @@ pub(super) enum Reach {
 impl Reach {
     /// A name in a list: a person, or a group with its size.
     fn name(&self) -> Option<String> {
-        use crate::t;
         match self {
             Self::Group { name, members } => {
                 Some(t!("chan-reach-group", name = name.clone(), count = *members).to_string())
@@ -225,7 +201,6 @@ const REACH_NAMED: usize = 4;
 /// "Notifies Ada Lovelace, @backend (14)", or `None` when the draft
 /// notifies nobody. Everyone in the channel covers every other name.
 pub(super) fn reach_line(reached: &[Reach]) -> Option<SharedString> {
-    use crate::t;
     if let Some(Reach::Everyone(count)) = reached.first() {
         return Some(t!("chan-reach-everyone", count = *count));
     }
@@ -266,11 +241,9 @@ pub(super) enum PersistentAsk {
 fn persistent_recipients(text: &str, groups: &[matty_api::models::Group]) -> u64 {
     mentioned_handles(text)
         .iter()
-        .filter(|handle| !["all", "channel", "here"].contains(&handle.as_str()))
+        .filter(|handle| !CHANNEL_WIDE.contains(&handle.as_str()))
         .map(|handle| {
-            groups
-                .iter()
-                .find(|group| group.name.eq_ignore_ascii_case(handle))
+            group_named(handle, groups)
                 .map_or(1, |group| u64::try_from(group.member_count).unwrap_or(0))
         })
         .sum()
@@ -301,7 +274,7 @@ pub(super) fn persistent_ask(
 fn first_channel_wide(text: &str) -> Option<String> {
     mentioned_handles(text)
         .into_iter()
-        .find(|handle| ["all", "channel", "here"].contains(&handle.as_str()))
+        .find(|handle| CHANNEL_WIDE.contains(&handle.as_str()))
         .map(|handle| format!("@{handle}"))
 }
 
@@ -313,7 +286,7 @@ fn channel_wide_in(text: &str) -> bool {
             return false;
         }
         let rest = &text[at + 1..];
-        ["all", "channel", "here"].iter().any(|name| {
+        CHANNEL_WIDE.iter().any(|name| {
             rest.get(..name.len())
                 .is_some_and(|head| head.eq_ignore_ascii_case(name))
                 && !rest[name.len()..].chars().next().is_some_and(word)
@@ -363,47 +336,6 @@ static SECRET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
 /// Whether `text` looks like it holds a secret (#1504).
 pub(crate) fn mentions_secret(text: &str) -> bool {
     SECRET.is_match(text)
-}
-
-/// A question asked before a message goes (#1492, #1504): its title,
-/// what it says, and its two buttons.
-pub(crate) struct CheckTexts {
-    pub title: SharedString,
-    pub description: SharedString,
-    pub back: SharedString,
-    pub send: SharedString,
-}
-
-impl CheckTexts {
-    pub(crate) fn no_file() -> Self {
-        use crate::t;
-        Self {
-            title: t!("chan-no-file-title"),
-            description: t!("chan-no-file-description"),
-            back: t!("chan-no-file-back"),
-            send: t!("chan-no-file-send"),
-        }
-    }
-
-    pub(crate) fn duplicate() -> Self {
-        use crate::t;
-        Self {
-            title: t!("chan-duplicate-title"),
-            description: t!("chan-duplicate-description"),
-            back: t!("chan-no-file-back"),
-            send: t!("chan-duplicate-send"),
-        }
-    }
-
-    pub(crate) fn secret() -> Self {
-        use crate::t;
-        Self {
-            title: t!("chan-secret-title"),
-            description: t!("chan-secret-description"),
-            back: t!("chan-no-file-back"),
-            send: t!("chan-no-file-send"),
-        }
-    }
 }
 
 /// How long a message counts as just sent, for the duplicate check.
@@ -517,10 +449,9 @@ pub(crate) fn mistyped_mention(
     names: &[&str],
     others: &[&str],
 ) -> Option<(String, String)> {
-    const SPECIAL: [&str; 3] = ["here", "channel", "all"];
     for (_, typed) in typed_handles(text) {
         let lower = typed.to_lowercase();
-        if SPECIAL.contains(&lower.as_str())
+        if CHANNEL_WIDE.contains(&lower.as_str())
             || names
                 .iter()
                 .chain(others)
@@ -529,26 +460,16 @@ pub(crate) fn mistyped_mention(
             continue;
         }
         let limit = if lower.chars().count() <= 5 { 1 } else { 2 };
-        let mut best: Option<(usize, &str)> = None;
-        let mut tied = false;
-        for name in names {
-            let distance = edit_distance(&lower, &name.to_lowercase(), limit);
-            if distance > limit {
-                continue;
-            }
-            match best {
-                Some((closest, _)) if distance > closest => {}
-                Some((closest, _)) if distance == closest => tied = true,
-                _ => {
-                    best = Some((distance, name));
-                    tied = false;
-                }
-            }
-        }
-        if let Some((_, meant)) = best
-            && !tied
-        {
-            return Some((typed.to_owned(), meant.to_owned()));
+        let mut near: Vec<(usize, &str)> = names
+            .iter()
+            .map(|name| (edit_distance(&lower, &name.to_lowercase(), limit), *name))
+            .filter(|(distance, _)| *distance <= limit)
+            .collect();
+        near.sort_by_key(|(distance, _)| *distance);
+        match near[..] {
+            [] => {}
+            [(closest, _), (next, _), ..] if closest == next => {}
+            [(_, meant), ..] => return Some((typed.to_owned(), meant.to_owned())),
         }
     }
     None
@@ -567,58 +488,6 @@ pub(crate) fn fix_mention(text: &str, typed: &str, meant: &str) -> String {
     }
     fixed.push_str(&text[kept..]);
     fixed
-}
-
-/// The dialog for a question asked before a message goes; the caller
-/// says what OK does. `prefix` scopes its element ids.
-pub(crate) fn check_dialog(
-    prefix: &str,
-    handle: &crate::ui::dialog::DialogHandle,
-    texts: CheckTexts,
-    window: &mut Window,
-    cx: &mut gpui_kit::App,
-) -> crate::ui::alert_dialog::AlertDialog {
-    use crate::ui::{
-        alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
-        button::ButtonVariant,
-        dialog::{dialog_description, dialog_popup, dialog_title},
-        theme::UiTheme,
-    };
-    use gpui_kit::{ElementId, ParentElement as _, Styled as _, div};
-    if !handle.is_open() {
-        return alert_dialog(
-            ElementId::Name(prefix.to_string().into()),
-            handle,
-            div(),
-            window,
-            cx,
-        );
-    }
-    let id = |part: &str| ElementId::Name(format!("{prefix}.{part}").into());
-    let theme = UiTheme::read(cx).clone();
-    let popup = dialog_popup(id("popup"), texts.title.clone(), cx)
-        .child(dialog_title(id("title"), cx).child(texts.title))
-        .child(dialog_description(id("description"), cx).child(texts.description))
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(theme.space(2.))
-                .pt(theme.space(2.))
-                .child(
-                    alert_dialog_cancel(id("cancel"))
-                        .variant(ButtonVariant::Outline)
-                        .label(texts.back),
-                )
-                .child(alert_dialog_action(id("confirm")).label(texts.send)),
-        );
-    alert_dialog(
-        ElementId::Name(prefix.to_string().into()),
-        handle,
-        popup,
-        window,
-        cx,
-    )
 }
 
 /// Whether `text` says a file is attached (#1492), as Gmail's check
@@ -671,8 +540,7 @@ impl ChannelView {
                 .as_ref()
                 .is_some_and(|channel| channel.members > CHANNEL_WIDE_ASK_ABOVE);
         }
-        !rights.no_group_mentions
-            && groups_to_ask_about(text, crate::user_groups::UserGroups::read(cx)).is_some()
+        !rights.no_group_mentions && groups_to_ask_about(text, UserGroups::read(cx)).is_some()
     }
 
     /// Whether the post about to go asks for persistent notifications:
@@ -687,13 +555,13 @@ impl ChannelView {
             return None;
         }
         let person = self.model.as_ref().and_then(|channel| {
-            matches!(channel.kind, super::ChannelKind::Direct { .. }).then(|| channel.name.clone())
+            matches!(channel.kind, ChannelKind::Direct { .. }).then(|| channel.name.clone())
         });
         Some(persistent_ask(
             text,
             person,
             features.max_recipients,
-            crate::user_groups::UserGroups::read(cx),
+            UserGroups::read(cx),
         ))
     }
 
@@ -701,83 +569,65 @@ impl ChannelView {
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        use crate::t;
+    ) -> impl IntoElement + use<> {
         use crate::ui::{
             alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
             button::ButtonVariant,
             dialog::{dialog_description, dialog_popup, dialog_title},
-            theme::UiTheme,
         };
-        use gpui_kit::{ParentElement as _, Styled as _, div, prelude::FluentBuilder as _};
         let theme = UiTheme::read(cx).clone();
         let interval = Features::read(cx).interval_minutes;
         let ask = self.persistent_ask.clone().unwrap_or(PersistentAsk::TooFew);
-        let (title, description, sends) = match &ask {
-            PersistentAsk::Confirm {
-                person: Some(person),
-            } => (
-                t!("persistent-confirm-title"),
-                t!(
-                    "persistent-confirm-person",
-                    person = person.to_string(),
-                    count = interval
-                ),
-                true,
-            ),
-            PersistentAsk::Confirm { person: None } => (
-                t!("persistent-confirm-title"),
-                t!("persistent-confirm-description", count = interval),
-                true,
-            ),
-            PersistentAsk::ChannelWide(mention) => (
-                t!("persistent-channel-wide", mention = mention.clone()),
-                SharedString::default(),
-                false,
-            ),
-            PersistentAsk::TooFew => (
-                t!("persistent-too-few-title"),
-                t!("persistent-too-few-description"),
-                false,
-            ),
-            PersistentAsk::TooMany { max, count } => (
-                t!("persistent-too-many-title"),
-                t!(
-                    "persistent-too-many-description",
-                    max = *max,
-                    count = *count
-                ),
-                false,
-            ),
+        let (title, description) = match &ask {
+            PersistentAsk::Confirm { person } => {
+                let detail = match person {
+                    Some(person) => {
+                        let person = person.to_string();
+                        t!(
+                            "persistent-confirm-person",
+                            person = person,
+                            count = interval
+                        )
+                    }
+                    None => t!("persistent-confirm-description", count = interval),
+                };
+                (t!("persistent-confirm-title"), Some(detail))
+            }
+            PersistentAsk::ChannelWide(mention) => {
+                let title = t!("persistent-channel-wide", mention = mention.clone());
+                (title, None)
+            }
+            PersistentAsk::TooFew => {
+                let detail = t!("persistent-too-few-description");
+                (t!("persistent-too-few-title"), Some(detail))
+            }
+            PersistentAsk::TooMany { max, count } => {
+                let (max, count) = (*max, *count);
+                let detail = t!("persistent-too-many-description", max = max, count = count);
+                (t!("persistent-too-many-title"), Some(detail))
+            }
         };
-        let mut buttons = div()
-            .flex()
-            .justify_end()
-            .gap(theme.space(2.))
-            .pt(theme.space(2.));
-        if sends {
-            buttons = buttons
-                .child(
-                    alert_dialog_cancel("channel.persistent.cancel")
-                        .variant(ButtonVariant::Outline)
-                        .label(t!("chan-cancel")),
-                )
-                .child(
-                    alert_dialog_action("channel.persistent.confirm").label(t!("persistent-send")),
-                );
+        let sends = matches!(ask, PersistentAsk::Confirm { .. });
+        let cancel = sends.then(|| {
+            alert_dialog_cancel("channel.persistent.cancel")
+                .variant(ButtonVariant::Outline)
+                .label(t!("chan-cancel"))
+        });
+        let confirm = if sends {
+            t!("persistent-send")
         } else {
-            buttons = buttons.child(
-                alert_dialog_action("channel.persistent.confirm").label(t!("persistent-got-it")),
-            );
-        }
+            t!("persistent-got-it")
+        };
         let popup = dialog_popup("channel.persistent.popup", t!("priority-persistent"), cx)
             .child(dialog_title("channel.persistent.title", cx).child(title))
-            .when(!description.is_empty(), |popup| {
-                popup.child(
-                    dialog_description("channel.persistent.description", cx).child(description),
-                )
-            })
-            .child(buttons);
+            .children(description.map(|description| {
+                dialog_description("channel.persistent.description", cx).child(description)
+            }))
+            .child(
+                actions_row(&theme)
+                    .children(cancel)
+                    .child(alert_dialog_action("channel.persistent.confirm").label(confirm)),
+            );
         let view = cx.entity().downgrade();
         alert_dialog("channel.persistent", &self.persistent, popup, window, cx).on_ok(
             move |_, window, cx| {
@@ -798,23 +648,14 @@ impl ChannelView {
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        use crate::t;
-        use crate::ui::{
-            alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
-            button::ButtonVariant,
-            dialog::{dialog_description, dialog_popup, dialog_title},
-            theme::UiTheme,
-        };
-        use gpui_kit::{ParentElement as _, Styled as _, div};
-        let theme = UiTheme::read(cx).clone();
+    ) -> impl IntoElement + use<> {
         let members = self.model.as_ref().map_or(0, |channel| channel.members);
         let timezones = self.model.as_ref().map_or(0, |channel| channel.timezones);
         let groups = self
             .held_send
             .as_ref()
             .filter(|text| !mentions_channel_wide(text))
-            .and_then(|text| groups_to_ask_about(text, crate::user_groups::UserGroups::read(cx)));
+            .and_then(|text| groups_to_ask_about(text, UserGroups::read(cx)));
         let asks_groups = groups.is_some();
         let (title, description) = match groups {
             Some((names, people)) => (
@@ -853,9 +694,7 @@ impl ChannelView {
                 let out = channel
                     .profiles
                     .iter()
-                    .filter(|profile| {
-                        !profile.own && profile.presence == crate::sidebar::Presence::OutOfOffice
-                    })
+                    .filter(|profile| !profile.own && profile.presence == Presence::OutOfOffice)
                     .count();
                 (out > 0).then(|| {
                     if channel.profiles.len() < channel.members {
@@ -865,119 +704,47 @@ impl ChannelView {
                     }
                 })
             });
-        let popup = dialog_popup("channel.wide.popup", t!("chan-wide-label"), cx)
-            .child(dialog_title("channel.wide.title", cx).child(title))
-            .child(dialog_description("channel.wide.description", cx).child(description))
-            .children(away.map(|away| dialog_description("channel.wide.away", cx).child(away)))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(theme.space(2.))
-                    .pt(theme.space(2.))
-                    .child(
-                        alert_dialog_cancel("channel.wide.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("chan-cancel")),
-                    )
-                    .child(alert_dialog_action("channel.wide.confirm").label(t!("chan-wide-send"))),
-            );
-        let view = cx.entity().downgrade();
-        alert_dialog("channel.wide", &self.channel_wide, popup, window, cx).on_ok(
-            move |_, window, cx| {
-                view.update(cx, |this, cx| {
-                    if let Some(text) = this.held_send.take() {
-                        this.send_confirmed(text, window, cx);
-                    }
-                })
-                .ok();
-                true
-            },
-        )
-    }
-    /// "Send without a file?" (#1492): the message mentions an
-    /// attachment and the tray is empty.
-    pub(super) fn no_attachment_dialog(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        check_dialog(
-            "channel.no-file",
-            &self.no_attachment,
-            CheckTexts::no_file(),
-            window,
-            cx,
-        )
-        .on_ok(move |_, window, cx| {
-            view.update(cx, |this, cx| {
-                if let Some(text) = this.held_send.take() {
-                    this.send_checked(text, window, cx);
-                }
-            })
-            .ok();
-            true
+        Confirm {
+            id: "channel.wide".into(),
+            name: Some(t!("chan-wide-label")),
+            title,
+            detail: description,
+            cancel: t!("chan-cancel"),
+            action: t!("chan-wide-send"),
+            body: away.map(|away| {
+                crate::ui::dialog::dialog_description("channel.wide.away", cx)
+                    .child(away)
+                    .into_any_element()
+            }),
+            ..Default::default()
+        }
+        .ask(&self.channel_wide, window, cx, |this, window, cx| {
+            if let Some(text) = this.held_send.take() {
+                this.send_confirmed(text, window, cx);
+            }
         })
     }
-
-    /// "You just sent this" (#1537): sends past it to the other
-    /// questions.
-    pub(super) fn duplicate_dialog(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        check_dialog(
-            "channel.duplicate",
-            &self.duplicate,
-            CheckTexts::duplicate(),
-            window,
-            cx,
-        )
-        .on_ok(move |_, window, cx| {
-            view.update(cx, |this, cx| {
-                if let Some(text) = this.held_send.take() {
-                    this.send_past_duplicate(text, window, cx);
-                }
-            })
-            .ok();
-            true
-        })
-    }
-
     /// "Share a link to a private message?" (#2035): Send anyway goes
     /// on to the other questions, Go back keeps the draft.
     pub(super) fn private_link_dialog(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        use crate::t;
-        let view = cx.entity().downgrade();
+    ) -> impl IntoElement + use<> {
         let place = self.private_link.clone().unwrap_or_default();
-        check_dialog(
-            "channel.private-link",
-            &self.private_link_check,
-            CheckTexts {
-                title: t!("chan-private-link-title"),
-                description: t!("chan-private-link-description", place = place.to_string()),
-                back: t!("chan-no-file-back"),
-                send: t!("chan-private-link-send"),
-            },
-            window,
-            cx,
-        )
-        .on_ok(move |_, window, cx| {
-            view.update(cx, |this, cx| {
-                this.private_link = None;
-                if let Some(text) = this.held_send.take() {
-                    this.send_past_private_link(text, window, cx);
-                }
-            })
-            .ok();
-            true
+        Confirm {
+            id: "channel.private-link".into(),
+            title: t!("chan-private-link-title"),
+            detail: t!("chan-private-link-description", place = place.to_string()),
+            cancel: t!("chan-no-file-back"),
+            action: t!("chan-private-link-send"),
+            ..Default::default()
+        }
+        .ask(&self.private_link_check, window, cx, |this, window, cx| {
+            this.private_link = None;
+            if let Some(text) = this.held_send.take() {
+                this.send_past_private_link(text, window, cx);
+            }
         })
     }
 
@@ -988,144 +755,35 @@ impl ChannelView {
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        use crate::t;
-        use crate::ui::{
-            alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
-            button::{Button, ButtonVariant},
-            dialog::{dialog_description, dialog_popup, dialog_title},
-            theme::UiTheme,
-        };
-        use gpui_kit::{ParentElement as _, Styled as _, div};
+    ) -> impl IntoElement + use<> {
         let (typed, meant) = self.mistyped.clone().unwrap_or_default();
-        let theme = UiTheme::read(cx).clone();
-        let title = t!("chan-mistyped-title", name = meant.clone());
-        let view = cx.entity().downgrade();
-        let popup = dialog_popup("channel.mistyped.popup", title.clone(), cx)
-            .child(dialog_title("channel.mistyped.title", cx).child(title))
-            .child(
-                dialog_description("channel.mistyped.description", cx)
-                    .child(t!("chan-mistyped-description", typed = typed.clone())),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(theme.space(2.))
-                    .pt(theme.space(2.))
-                    .child(
-                        alert_dialog_cancel("channel.mistyped.cancel")
-                            .label(t!("chan-no-file-back")),
-                    )
-                    .child(
-                        Button::new("channel.mistyped.as-written")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("chan-mistyped-as-written"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.mistyped_check.close(window, cx);
-                                this.mistyped = None;
-                                if let Some(text) = this.held_send.take() {
-                                    this.send_past_mistyped(text, window, cx);
-                                }
-                            })),
-                    )
-                    .child(
-                        alert_dialog_action("channel.mistyped.fix")
-                            .label(t!("chan-mistyped-fix", name = meant)),
-                    ),
-            );
-        alert_dialog("channel.mistyped", &self.mistyped_check, popup, window, cx).on_ok(
-            move |_, window, cx| {
-                view.update(cx, |this, cx| {
-                    let fix = this.mistyped.take();
-                    if let (Some(text), Some((typed, meant))) = (this.held_send.take(), fix) {
-                        let fixed: SharedString = fix_mention(&text, &typed, &meant).into();
-                        this.send_past_mistyped(fixed, window, cx);
-                    }
-                })
-                .ok();
-                true
-            },
+        let as_written = outline(
+            "channel.mistyped.as-written",
+            t!("chan-mistyped-as-written"),
         )
-    }
-
-    /// "Send to this channel?" (#1669): names the channel by its own
-    /// name, not one the user gave it, then sends past it to the secret
-    /// check, or schedules the message held for it.
-    pub(super) fn guard_dialog(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        use crate::t;
-        let view = cx.entity().downgrade();
-        let name = self
-            .model
-            .as_ref()
-            .map(|model| model.name.to_string())
-            .unwrap_or_default();
-        // Asked by the rule for channels others read (#1812): say why.
-        let by_rule = self.model.as_ref().and_then(|model| {
-            let settings = crate::settings::SettingsStore::global(cx).read(cx).get();
-            (!settings.guards(&model.id)).then_some(model)
-        });
-        let description = match by_rule {
-            Some(model) if model.shared => t!("chan-guard-shared", channel = name.clone()),
-            Some(model) => t!(
-                "chan-guard-guests",
-                channel = name.clone(),
-                count = model.guests
-            ),
-            None => t!("chan-guard-description", channel = name.clone()),
-        };
-        let texts = CheckTexts {
-            title: t!("chan-guard-title", channel = name.clone()),
-            description,
-            back: t!("chan-no-file-back"),
-            send: t!("chan-guard-send"),
-        };
-        check_dialog("channel.guard", &self.send_guard, texts, window, cx).on_ok(
-            move |_, window, cx| {
-                view.update(cx, |this, cx| match this.held_schedule.take() {
-                    Some(at) => this.schedule_past_guard(at, window, cx),
-                    None => {
-                        if let Some(text) = this.held_send.take() {
-                            this.send_past_guard(text, window, cx);
-                        }
-                    }
-                })
-                .ok();
-                true
-            },
-        )
-    }
-
-    /// "This looks like a secret" (#1504): sends past it to the
-    /// attachment check, or schedules the message held for it.
-    pub(super) fn secret_dialog(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl gpui_kit::IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        check_dialog(
-            "channel.secret",
-            &self.secret_check,
-            CheckTexts::secret(),
-            window,
-            cx,
-        )
-        .on_ok(move |_, window, cx| {
-            view.update(cx, |this, cx| match this.held_schedule.take() {
-                Some(at) => this.schedule_unchecked(at, window, cx),
-                None => {
-                    if let Some(text) = this.held_send.take() {
-                        this.send_past_secret(text, window, cx);
-                    }
-                }
-            })
-            .ok();
-            true
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.mistyped_check.close(window, cx);
+            this.mistyped = None;
+            if let Some(text) = this.held_send.take() {
+                this.send_past_mistyped(text, window, cx);
+            }
+        }));
+        Confirm {
+            id: "channel.mistyped".into(),
+            title: t!("chan-mistyped-title", name = meant.clone()),
+            detail: t!("chan-mistyped-description", typed = typed),
+            cancel: t!("chan-no-file-back"),
+            action: t!("chan-mistyped-fix", name = meant),
+            action_id: Some("channel.mistyped.fix"),
+            other: Some(as_written.into_any_element()),
+            ..Default::default()
+        }
+        .ask(&self.mistyped_check, window, cx, |this, window, cx| {
+            let fix = this.mistyped.take();
+            if let (Some(text), Some((typed, meant))) = (this.held_send.take(), fix) {
+                let fixed: SharedString = fix_mention(&text, &typed, &meant).into();
+                this.send_past_mistyped(fixed, window, cx);
+            }
         })
     }
 
@@ -1150,19 +808,31 @@ impl ChannelView {
         crate::priority::Shown::of(&metadata, "", |_| String::new())
     }
 
+    /// Makes `change` to the view and draws it again, for a control that
+    /// only has the window.
+    fn changes(
+        cx: &Context<Self>,
+        change: fn(&mut Self),
+    ) -> impl Fn(&mut Window, &mut App) + 'static + use<> {
+        let view = cx.weak_entity();
+        move |_, cx| {
+            view.update(cx, |this, cx| {
+                change(this);
+                cx.notify();
+            })
+            .ok();
+        }
+    }
+
     /// The composer's priority button.
     pub(super) fn priority_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = cx.entity().downgrade();
         crate::priority::composer_button(
             "composer.priority",
             self.priority,
-            move |at, window, cx| {
-                view.update(cx, |this, cx| {
-                    let items = this.priority_items(cx);
-                    this.open_menu("composer.priority", items, at, window, cx)
-                })
-                .ok();
-            },
+            cx.processor(move |this, at, window, cx| {
+                let items = this.priority_items(cx);
+                this.open_menu("composer.priority", items, at, window, cx)
+            }),
             cx,
         )
     }
@@ -1172,7 +842,7 @@ impl ChannelView {
         crate::priority::menu_items(
             self.priority,
             Features::read(cx),
-            std::rc::Rc::new(move |choice, _, cx| {
+            Rc::new(move |choice, _, cx| {
                 view.update(cx, |this, cx| {
                     this.priority = choice;
                     cx.notify();
@@ -1210,21 +880,15 @@ impl ChannelView {
                 commands.extend(menu_commands::record(|| self.saved_replies_items(cx)));
             }
             if self.may_burn(cx) {
-                let view = cx.weak_entity();
+                let label = if self.burn {
+                    t!("palette-burn-off")
+                } else {
+                    t!("palette-burn-on")
+                };
                 commands.push(ChannelCommand {
                     id: "composer.burn".into(),
-                    label: if self.burn {
-                        t!("palette-burn-off")
-                    } else {
-                        t!("palette-burn-on")
-                    },
-                    run: std::rc::Rc::new(move |_, cx| {
-                        view.update(cx, |this, cx| {
-                            this.burn = !this.burn;
-                            cx.notify();
-                        })
-                        .ok();
-                    }),
+                    label,
+                    run: Rc::new(Self::changes(cx, |this| this.burn = !this.burn)),
                 });
             }
         }
@@ -1262,18 +926,12 @@ impl ChannelView {
         if !self.may_burn(cx) {
             return None;
         }
-        let view = cx.entity().downgrade();
+        let flip = Self::changes(cx, |this| this.burn = !this.burn);
         Some(crate::burn::menu_item(
             "composer.burn",
             self.burn,
             secs,
-            move |_, cx| {
-                view.update(cx, |this, cx| {
-                    this.burn = !this.burn;
-                    cx.notify();
-                })
-                .ok();
-            },
+            flip,
         ))
     }
 
@@ -1283,154 +941,26 @@ impl ChannelView {
         if !self.burn || !self.may_burn(cx) {
             return None;
         }
-        let view = cx.entity().downgrade();
+        let stop = Self::changes(cx, |this| this.burn = false);
         Some(crate::burn::composer_tag(
             "composer.burn.chosen",
             secs,
-            move |_, cx| {
-                view.update(cx, |this, cx| {
-                    this.burn = false;
-                    cx.notify();
-                })
-                .ok();
-            },
+            stop,
             cx,
         ))
     }
 
     /// The chosen priority above the composer, with its remove button.
     pub(super) fn priority_tag(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = cx.entity().downgrade();
-        crate::priority::choice_tag(
-            "composer.priority.chosen",
-            self.priority,
-            move |_, cx| {
-                view.update(cx, |this, cx| {
-                    this.priority = Choice::default();
-                    cx.notify();
-                })
-                .ok();
-            },
-            cx,
-        )
+        let clear = Self::changes(cx, |this| this.priority = Choice::default());
+        crate::priority::choice_tag("composer.priority.chosen", self.priority, clear, cx)
     }
 
-    /// "Schedule message" beside Send: the presets and "Custom time…".
-    pub(super) fn schedule_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        // A scheduled post goes as a regular one.
-        if self.burn {
-            return None;
-        }
-        let view = cx.entity().downgrade();
-        let teammate = self.model.as_ref().and_then(|model| model.person.clone());
-        // Without the server's scheduling, the message waits here (#1890).
-        let local = !crate::priority::Features::read(cx).scheduled;
-        crate::scheduled::composer_button(
-            "composer.schedule",
-            self.can_send() && self.draft_len > 0 && !(local && !self.tray.is_empty()),
-            true,
-            move |at, window, cx| {
-                let pick = view.clone();
-                let items = crate::scheduled::menu_items(
-                    move |time, window, cx| {
-                        pick.update(cx, |this, cx| match time {
-                            Some(time) => this.schedule(time, window, cx),
-                            None => this
-                                .schedule_dialog
-                                .update(cx, |dialog, cx| dialog.open(None, None, window, cx)),
-                        })
-                        .ok();
-                    },
-                    teammate.as_deref(),
-                    cx,
-                );
-                view.update(cx, |this, cx| {
-                    let mut items = items;
-                    if local {
-                        items.insert(
-                            1,
-                            crate::ui::menu::MenuItem::label(
-                                "schedule.local",
-                                crate::t!("chan-send-later-local"),
-                            ),
-                        );
-                    }
-                    items.push(crate::ui::menu::MenuItem::separator());
-                    items.push(
-                        crate::ui::menu::MenuItem::submenu(
-                            "composer.send-remind",
-                            crate::t!("nudge-send-and-remind"),
-                            this.send_and_remind_items(false, cx),
-                        )
-                        .icon(gpui_icons::LucideIcon::Clock),
-                    );
-                    items.extend(this.send_online_item(cx));
-                    items.extend(this.also_send_item(cx));
-                    items.extend(this.set_aside_item(cx));
-                    this.open_menu("composer.schedule", items, at, window, cx)
-                })
-                .ok();
-            },
-            cx,
-        )
-    }
-
-    /// The composer's saved replies button: its menu puts a reply at the
-    /// cursor or saves what the composer holds as one.
-    pub(super) fn saved_replies_row(&self, cx: &mut Context<Self>) -> Option<MenuItem> {
-        crate::saved_replies::composer_menu(|| self.saved_replies_items(cx), cx)
-    }
-
-    fn saved_replies_items(&self, cx: &gpui_kit::App) -> Vec<MenuItem> {
-        let draft = self.composer.read(cx).value(cx);
-        let composer = self.composer.downgrade();
-        let editor = self.reply_editor.downgrade();
-        let place = self
-            .model
-            .as_ref()
-            .map(|model| crate::saved_replies::Place {
-                channel: model.id.to_string(),
-                channel_name: model.name.to_string(),
-                person: model
-                    .person
-                    .as_ref()
-                    .map(|person| person.display_name.to_string()),
-            })
-            .unwrap_or_default();
-        crate::saved_replies::menu_items(
-            &draft,
-            &place,
-            move |text, window, cx| {
-                composer
-                    .update(cx, |composer, cx| {
-                        composer.insert(&text, window, cx);
-                        composer.focus(window, cx);
-                    })
-                    .ok();
-            },
-            move |slot, window, cx| {
-                editor
-                    .update(cx, |editor, cx| editor.open(slot, window, cx))
-                    .ok();
-            },
-            cx,
-        )
-    }
-
-    /// "Message scheduled for …" or "2 scheduled messages in this channel"
-    /// above the composer, with See all.
     /// Who sending the draft notifies, above the composer of a channel
     /// (#1531).
     pub(super) fn reach_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::style::{self, TypeStyleExt as _, metrics, scaled};
-        use gpui_icons::{LucideIcon, lucide};
-        use gpui_kit::{IntoElement as _, ParentElement as _, Styled as _, div};
         let channel = self.model.as_ref()?;
-        if !matches!(
-            channel.kind,
-            super::ChannelKind::Public | super::ChannelKind::Private
-        ) || self.draft_len == 0
-        {
+        if channel.kind.is_direct() || self.draft_len == 0 {
             return None;
         }
         let text = self.composer.read(cx).value(cx);
@@ -1468,39 +998,20 @@ impl ChannelView {
                 channel.rights.no_group_mentions,
             ),
             person,
-            crate::user_groups::UserGroups::read(cx),
+            UserGroups::read(cx),
             &me,
         );
         let line = reach_line(&reached)?;
-        let theme = crate::ui::UiTheme::read(cx);
-        Some(
-            div()
-                .pb(theme.space(1.5))
-                .flex()
-                .items_center()
-                .gap(theme.space(1.5))
-                .type_style(style::META, theme)
-                .text_color(theme.colors.muted_foreground)
-                .child(
-                    lucide(LucideIcon::Bell)
-                        .size(scaled(theme, metrics::ICON_TINY))
-                        .text_color(theme.colors.muted_foreground),
-                )
-                .child(div().min_w_0().truncate().child(line))
-                .into_any_element(),
-        )
+        let hint = hint(LucideIcon::Bell, one_line(line), UiTheme::read(cx));
+        Some(hint.into_any_element())
     }
 
     /// In a direct message with someone in another time zone, the first
     /// time the draft names ("3pm", "15:30") as their time, with Add,
     /// which writes it after the time: "15:30 (10:00 for Grace)".
     pub(super) fn time_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::style::{self, TypeStyleExt as _, metrics, scaled};
-        use crate::ui::button::{Button, ButtonSize, ButtonVariant};
-        use gpui_icons::{LucideIcon, lucide};
-        use gpui_kit::{IntoElement as _, ParentElement as _, Styled as _, div};
         let channel = self.model.as_ref()?;
-        if !matches!(channel.kind, super::ChannelKind::Direct { .. }) || self.draft_len == 0 {
+        if !matches!(channel.kind, ChannelKind::Direct { .. }) || self.draft_len == 0 {
             return None;
         }
         let person = channel.person.as_deref().filter(|person| !person.own)?;
@@ -1511,64 +1022,33 @@ impl ChannelView {
         let (theirs, days) = their_time(&now, minutes, &their_zone)?;
         let clock = crate::settings::ClockFormat::current(cx);
         let name = person.display_name.to_string();
-        let their_text = match days {
-            0 => clock.format(theirs).to_string(),
-            1 => crate::t!(
-                "chan-time-next-day",
-                time = clock.format(theirs).to_string()
-            )
-            .to_string(),
-            _ => crate::t!(
-                "chan-time-day-before",
-                time = clock.format(theirs).to_string()
-            )
-            .to_string(),
+        let theirs = clock.format(theirs).to_string();
+        let theirs = match days {
+            0 => theirs,
+            1 => t!("chan-time-next-day", time = theirs).to_string(),
+            _ => t!("chan-time-day-before", time = theirs).to_string(),
         };
-        let added = crate::t!(
+        let added = t!(
             "chan-time-added",
-            time = their_text.clone(),
+            time = theirs.clone(),
             name = name.clone()
         );
-        let line = crate::t!(
-            "chan-time-hint",
-            mine = clock.format(minutes).to_string(),
-            theirs = their_text,
-            name = name
-        );
-        let theme = crate::ui::UiTheme::read(cx);
+        let added = format!(" ({added})"); // i18n-ignore
+        let mine = clock.format(minutes).to_string();
+        let line = t!("chan-time-hint", mine = mine, theirs = theirs, name = name);
+        let theme = UiTheme::read(cx);
         let composer = self.composer.clone();
         let at = range.end;
+        let add = link_xs("composer.time-hint.add", t!("chan-time-add"));
+        let add = add.on_click(move |_, window, cx| {
+            composer.update(cx, |composer, cx| {
+                let end = at + added.len();
+                format_bar::put(composer, at..at, added.clone(), end..end, window, cx)
+            });
+        });
         Some(
-            div()
-                .pb(theme.space(1.5))
-                .flex()
-                .items_center()
-                .gap(theme.space(1.5))
-                .type_style(style::META, theme)
-                .text_color(theme.colors.muted_foreground)
-                .child(
-                    lucide(LucideIcon::Clock)
-                        .size(scaled(theme, metrics::ICON_TINY))
-                        .text_color(theme.colors.muted_foreground),
-                )
-                .child(div().min_w_0().truncate().child(line))
-                .child(
-                    Button::new("composer.time-hint.add")
-                        .variant(ButtonVariant::Link)
-                        .size(ButtonSize::Xs)
-                        .label(crate::t!("chan-time-add"))
-                        .on_click(move |_, window, cx| {
-                            let added = format!(" ({added})"); // i18n-ignore
-                            composer.update(cx, |composer, cx| {
-                                composer.input().update(cx, |input, cx| {
-                                    input.set_selected_range(at..at, cx);
-                                    input.replace(added.clone(), window, cx);
-                                    let end = at + added.len();
-                                    input.set_selected_range(end..end, cx);
-                                });
-                            });
-                        }),
-                )
+            hint(LucideIcon::Clock, one_line(line), theme)
+                .child(add)
                 .into_any_element(),
         )
     }
@@ -1577,59 +1057,45 @@ impl ChannelView {
     /// person, while they are not online.
     fn awaited_reader(&self) -> Option<&crate::profile::UserProfile> {
         let model = self.model.as_ref()?;
-        if !matches!(model.kind, crate::sidebar::ChannelKind::Direct { .. }) {
+        if !matches!(model.kind, ChannelKind::Direct { .. }) {
             return None;
         }
         model
             .person
             .as_deref()
-            .filter(|person| person.presence != crate::sidebar::Presence::Online)
+            .filter(|person| person.presence != Presence::Online)
     }
 
     /// "Send when Grace is online" in the send menus (#1641), while the
     /// composer holds text alone.
-    pub(super) fn send_online_item(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<crate::ui::menu::MenuItem> {
+    pub(super) fn send_online_item(&self, cx: &mut Context<Self>) -> Option<MenuItem> {
         let person = self.awaited_reader()?;
         if !self.tray.is_empty() || self.burn {
             return None;
         }
-        let view = cx.entity().downgrade();
         Some(
-            crate::ui::menu::MenuItem::new(
+            MenuItem::new(
                 "composer.send-online",
-                crate::t!(
+                t!(
                     "chan-send-when-online",
                     name = person.display_name.to_string()
                 ),
             )
-            .icon(gpui_icons::LucideIcon::UserCheck)
-            .on_click(move |_, window, cx| {
-                view.update(cx, |this, cx| this.hold_for_online(window, cx))
-                    .ok();
-            }),
+            .icon(LucideIcon::UserCheck)
+            .on_click(cx.listener(move |this, _, window, cx| this.hold_for_online(window, cx))),
         )
     }
 
     /// "Set draft aside" (#1886) for the send menus: the text waits in
     /// Drafts and the composer is free. Files stay with their composer.
-    pub(super) fn set_aside_item(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<crate::ui::menu::MenuItem> {
+    pub(super) fn set_aside_item(&self, cx: &mut Context<Self>) -> Option<MenuItem> {
         if !self.tray.is_empty() || self.burn {
             return None;
         }
-        let view = cx.entity().downgrade();
         Some(
-            crate::ui::menu::MenuItem::new("composer.set-aside", crate::t!("chan-set-draft-aside"))
-                .icon(gpui_icons::LucideIcon::FilePenLine)
-                .on_click(move |_, window, cx| {
-                    view.update(cx, |this, cx| this.set_draft_aside(window, cx))
-                        .ok();
-                }),
+            MenuItem::new("composer.set-aside", t!("chan-set-draft-aside"))
+                .icon(LucideIcon::FilePenLine)
+                .on_click(cx.listener(move |this, _, window, cx| this.set_draft_aside(window, cx))),
         )
     }
 
@@ -1640,33 +1106,20 @@ impl ChannelView {
         if text.trim().is_empty() {
             return;
         }
-        self._draft_task = None;
-        if let Some(cleared) = self.draft.sent(cx) {
-            cx.emit(ChannelEvent::SaveDraft(cleared));
-        }
-        self.composer
-            .update(cx, |composer, cx| composer.set_value("", window, cx));
-        self.draft_len = 0;
+        self.clear_draft(window, cx);
         cx.emit(ChannelEvent::SetDraftAside(text.to_string().into()));
         cx.notify();
     }
 
     /// "Send here and to…" (#1737) for the send menus.
-    pub(super) fn also_send_item(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<crate::ui::menu::MenuItem> {
+    pub(super) fn also_send_item(&self, cx: &mut Context<Self>) -> Option<MenuItem> {
         if self.burn {
             return None;
         }
-        let pick = cx.entity().downgrade();
         Some(
-            crate::ui::menu::MenuItem::new("composer.also-send", crate::t!("chan-also-send"))
-                .icon(gpui_icons::LucideIcon::Share2)
-                .on_click(move |_, _, cx| {
-                    pick.update(cx, |_, cx| cx.emit(ChannelEvent::PickAlsoSend))
-                        .ok();
-                }),
+            MenuItem::new("composer.also-send", t!("chan-also-send"))
+                .icon(LucideIcon::Share2)
+                .on_click(sends(ChannelEvent::PickAlsoSend, cx)),
         )
     }
 
@@ -1680,13 +1133,7 @@ impl ChannelView {
             return;
         }
         let body: SharedString = body.to_string().into();
-        self._draft_task = None;
-        if let Some(cleared) = self.draft.sent(cx) {
-            cx.emit(ChannelEvent::SaveDraft(cleared));
-        }
-        self.composer
-            .update(cx, |composer, cx| composer.set_value("", window, cx));
-        self.draft_len = 0;
+        self.clear_draft(window, cx);
         cx.emit(ChannelEvent::HoldForOnline(body));
         cx.notify();
     }
@@ -1695,12 +1142,6 @@ impl ChannelView {
     /// come online (#1641): how many, Send now, and Cancel, which takes
     /// the newest back into the composer, as Undo send does.
     pub(super) fn held_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::style::{TypeStyleExt as _, metrics, scaled};
-        use gpui_icons::{LucideIcon, lucide};
-        use gpui_kit::{
-            InteractiveElement as _, IntoElement as _, ParentElement as _,
-            StatefulInteractiveElement as _, Styled as _,
-        };
         let model = self.model.as_ref()?;
         let held = crate::send_online::in_channel(&model.id, cx);
         if held.is_empty() {
@@ -1711,48 +1152,23 @@ impl ChannelView {
             .as_ref()
             .map(|person| person.display_name.to_string())
             .unwrap_or_default();
-        let theme = crate::ui::theme::UiTheme::read(cx).clone();
-        let link = |id: &'static str, label: SharedString| {
-            gpui_kit::div()
-                .id(id)
-                .text_color(theme.colors.link())
-                .cursor_pointer()
-                .hover(|link| link.underline())
-                .child(label)
+        let theme = UiTheme::read(cx).clone();
+        let count = held.len();
+        let line = match held.iter().filter_map(|held| held.due_ms).min() {
+            // Sent at a time (#1890), soonest first.
+            Some(due) => {
+                let clock = crate::settings::ClockFormat::current(cx);
+                let time = crate::scheduled::when_label(due, &crate::clock::now(), clock);
+                t!("chan-held-until", count = count, time = time.to_string())
+            }
+            None => t!("chan-held-for-online", count = count, name = name),
         };
+        let send = hint_link("composer.held.send-now", t!("chan-held-send-now"), &theme);
         Some(
-            gpui_kit::div()
-                .pb(theme.space(1.5))
-                .flex()
-                .items_center()
-                .gap(theme.space(1.5))
-                .type_style(crate::style::META, &theme)
-                .text_color(theme.colors.muted_foreground)
+            hint(LucideIcon::Clock, line, &theme)
+                .child(send.on_click(sends(ChannelEvent::SendHeldNow, cx)))
                 .child(
-                    lucide(LucideIcon::Clock)
-                        .size(scaled(&theme, metrics::ICON_TINY))
-                        .text_color(theme.colors.muted_foreground),
-                )
-                .child(match held.iter().filter_map(|held| held.due_ms).min() {
-                    // Sent at a time (#1890), soonest first.
-                    Some(due) => crate::t!(
-                        "chan-held-until",
-                        count = held.len(),
-                        time = crate::scheduled::when_label(
-                            due,
-                            &crate::clock::now(),
-                            crate::settings::ClockFormat::current(cx)
-                        )
-                        .to_string()
-                    ),
-                    None => crate::t!("chan-held-for-online", count = held.len(), name = name),
-                })
-                .child(
-                    link("composer.held.send-now", crate::t!("chan-held-send-now"))
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChannelEvent::SendHeldNow))),
-                )
-                .child(
-                    link("composer.held.cancel", crate::t!("chan-held-cancel")).on_click(
+                    hint_link("composer.held.cancel", t!("chan-held-cancel"), &theme).on_click(
                         cx.listener(move |this, _, window, cx| {
                             if let Some(last) = held.last() {
                                 this.put_back(&last.message, window, cx);
@@ -1771,12 +1187,6 @@ impl ChannelView {
     /// along with today's. The first edit makes the draft current and the
     /// line goes.
     pub(super) fn old_draft_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::style::{TypeStyleExt as _, metrics, scaled};
-        use gpui_icons::{LucideIcon, lucide};
-        use gpui_kit::{
-            InteractiveElement as _, IntoElement as _, ParentElement as _,
-            StatefulInteractiveElement as _, Styled as _,
-        };
         let key = self.draft.key()?;
         let kept = crate::composer_draft::DraftBook::get(cx, key)?;
         let text = self.composer.read(cx).value(cx);
@@ -1788,38 +1198,29 @@ impl ChannelView {
             return None;
         }
         let ago = crate::threads::ago(kept.update_at, &now)?;
-        let theme = crate::ui::theme::UiTheme::read(cx).clone();
+        let theme = UiTheme::read(cx).clone();
         Some(
-            gpui_kit::div()
-                .pb(theme.space(1.5))
-                .flex()
-                .items_center()
-                .gap(theme.space(1.5))
-                .type_style(crate::style::META, &theme)
-                .text_color(theme.colors.muted_foreground)
-                .child(
-                    lucide(LucideIcon::Clock)
-                        .size(scaled(&theme, metrics::ICON_TINY))
-                        .text_color(theme.colors.muted_foreground),
+            hint(
+                LucideIcon::Clock,
+                t!("chan-old-draft", ago = ago.to_string()),
+                &theme,
+            )
+            .child(
+                hint_link(
+                    "composer.old-draft.discard",
+                    t!("chan-old-draft-discard"),
+                    &theme,
                 )
-                .child(crate::t!("chan-old-draft", ago = ago.to_string()))
-                .child(
-                    gpui_kit::div()
-                        .id("composer.old-draft.discard")
-                        .text_color(theme.colors.link())
-                        .cursor_pointer()
-                        .hover(|link| link.underline())
-                        .child(crate::t!("chan-old-draft-discard"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.composer.update(cx, |composer, cx| {
-                                composer.set_value("", window, cx);
-                                composer.focus(window, cx);
-                            });
-                            this.draft_len = 0;
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.composer.update(cx, |composer, cx| {
+                        composer.set_value("", window, cx);
+                        composer.focus(window, cx);
+                    });
+                    this.draft_len = 0;
+                    cx.notify();
+                })),
+            )
+            .into_any_element(),
         )
     }
 
@@ -1890,46 +1291,36 @@ impl ChannelView {
     /// so an answer doesn't land out of date. It sits in the typing line's
     /// reserved space under the composer, so nothing moves when it shows.
     pub(super) fn written_meanwhile_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::style::{metrics, scaled};
-        use gpui_icons::{LucideIcon, lucide};
-        use gpui_kit::{
-            InteractiveElement as _, IntoElement as _, ParentElement as _,
-            StatefulInteractiveElement as _, Styled as _,
-        };
         let count = self.written_meanwhile_count();
         if count == 0 {
             return None;
         }
-        let theme = crate::ui::theme::UiTheme::read(cx).clone();
+        let theme = UiTheme::read(cx).clone();
         Some(
-            gpui_kit::div()
+            row(&theme, 1.5)
                 .id("composer.written-meanwhile")
                 .ml_auto()
-                .flex()
-                .items_center()
-                .gap(theme.space(1.5))
+                .child(muted_icon(
+                    LucideIcon::MessagesSquare,
+                    metrics::ICON_TINY,
+                    &theme,
+                ))
+                .child(t!("chan-written-meanwhile", count = count))
                 .child(
-                    lucide(LucideIcon::MessagesSquare)
-                        .size(scaled(&theme, metrics::ICON_TINY))
-                        .text_color(theme.colors.muted_foreground),
-                )
-                .child(crate::t!("chan-written-meanwhile", count = count))
-                .child(
-                    gpui_kit::div()
-                        .id("composer.written-meanwhile.show")
-                        .text_color(theme.colors.link())
-                        .cursor_pointer()
-                        .hover(|link| link.underline())
-                        .child(crate::t!("chan-written-meanwhile-show"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.history.at_end {
-                                this.list.update(cx, |list, cx| list.scroll_to_end(cx));
-                            } else {
-                                this.jump_latest(cx);
-                            }
-                            this.seen_while_writing(cx);
-                            cx.notify();
-                        })),
+                    hint_link(
+                        "composer.written-meanwhile.show",
+                        t!("chan-written-meanwhile-show"),
+                        &theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.history.at_end {
+                            this.list.update(cx, |list, cx| list.scroll_to_end(cx));
+                        } else {
+                            this.jump_latest(cx);
+                        }
+                        this.seen_while_writing(cx);
+                        cx.notify();
+                    })),
                 )
                 .into_any_element(),
         )
@@ -1940,22 +1331,11 @@ impl ChannelView {
     /// is there while writing. The whole note shows on hover, and a click
     /// edits it. Screen sharing hides it with the other notes.
     pub(super) fn note_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::style::{TypeStyleExt as _, metrics, scaled};
-        use crate::ui::tooltip::AnchoredTooltip as _;
-        use gpui_icons::{LucideIcon, lucide};
-        use gpui_kit::{
-            InteractiveElement as _, IntoElement as _, ParentElement as _,
-            StatefulInteractiveElement as _, Styled as _,
-        };
         let model = self.model.as_ref()?;
-        let on = crate::settings::SettingsStore::try_global(cx).is_some_and(|store| {
-            store
-                .read(cx)
-                .get()
-                .notes_on_composer
-                .iter()
-                .any(|id| *id == *model.id)
-        });
+        let on = crate::settings::get(cx)
+            .notes_on_composer
+            .iter()
+            .any(|id| *id == *model.id);
         if !on {
             return None;
         }
@@ -1967,28 +1347,18 @@ impl ChannelView {
             .trim()
             .to_string();
         let name = model.name.clone();
-        let theme = crate::ui::theme::UiTheme::read(cx).clone();
+        let theme = UiTheme::read(cx).clone();
+        let icon = muted_icon(LucideIcon::StickyNote, metrics::ICON_TINY, &theme);
         Some(
-            gpui_kit::div()
+            row(&theme, 1.5)
                 .id("composer.note")
                 .pb(theme.space(1.5))
-                .flex()
-                .items_center()
-                .gap(theme.space(1.5))
                 .min_w_0()
                 .cursor_pointer()
-                .type_style(crate::style::META, &theme)
-                .text_color(theme.colors.muted_foreground)
-                .child(
-                    lucide(LucideIcon::StickyNote)
-                        .size(scaled(&theme, metrics::ICON_TINY))
-                        .flex_shrink_0()
-                        .text_color(theme.colors.muted_foreground),
-                )
-                .child(gpui_kit::div().min_w_0().truncate().child(first))
-                .anchored_tooltip(move |_, cx| {
-                    crate::ui::tooltip::text_tooltip(note.clone().into(), cx)
-                })
+                .muted(&theme)
+                .child(icon.flex_shrink_0())
+                .child(one_line(first))
+                .anchored_tooltip(move |_, cx| text_tooltip(note.clone().into(), cx))
                 .on_click(move |_, window, cx| {
                     crate::user_notes::edit(key.clone().into(), name.clone(), window, cx)
                 })
@@ -1996,81 +1366,17 @@ impl ChannelView {
         )
     }
 
+    /// "Message scheduled for …" or "2 scheduled messages in this channel"
+    /// above the composer, with See all.
     pub(super) fn scheduled_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel_id = self.model.as_ref()?.id.clone();
-        let view = cx.entity().downgrade();
-        crate::scheduled::composer_hint(
-            "composer.scheduled.all",
-            &channel_id,
-            "",
-            move |_, cx| {
-                view.update(cx, |_, cx| cx.emit(ChannelEvent::OpenScheduled))
-                    .ok();
-            },
-            cx,
-        )
-    }
-
-    /// Acknowledges `post`, or takes the acknowledgement back.
-    pub(super) fn acknowledge(
-        &mut self,
-        post: SharedString,
-        acknowledged: bool,
-        cx: &mut Context<Self>,
-    ) {
-        cx.emit(ChannelEvent::Acknowledge { post, acknowledged });
-    }
-
-    /// Schedules what the composer holds for `at` (ms) and clears it, as a
-    /// send does. Blank text, text over the limit, or files still
-    /// uploading stay in the composer.
-    pub(crate) fn schedule(&mut self, at: i64, window: &mut Window, cx: &mut Context<Self>) {
-        self.schedule_weekly(at, 1, window, cx);
-    }
-
-    /// Schedules the composer's message for `at` and the same time in
-    /// each of the next weeks, `weeks` in all (#1784).
-    pub(super) fn schedule_weekly(
-        &mut self,
-        at: i64,
-        weeks: u8,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.schedule_weeks = weeks;
-        if self.guarded(cx) {
-            self.held_send = None;
-            self.held_schedule = Some(at);
-            self.send_guard.open(window, cx);
-            return;
-        }
-        self.schedule_past_guard(at, window, cx);
-    }
-
-    /// Schedules past "Send to this channel?": the secret check, then the
-    /// message.
-    pub(super) fn schedule_past_guard(
-        &mut self,
-        at: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let text = self.composer.read(cx).value(cx);
-        if crate::settings::SettingsStore::global(cx)
-            .read(cx)
-            .get()
-            .secret_check
-            && mentions_secret(&text)
-        {
-            self.held_schedule = Some(at);
-            self.secret_check.open(window, cx);
-            return;
-        }
-        self.schedule_unchecked(at, window, cx);
+        let open = sends::<_, ChannelEvent>(PostEvent::OpenScheduled.into(), cx);
+        let open = move |window: &mut Window, cx: &mut App| open(&Default::default(), window, cx);
+        crate::scheduled::composer_hint("composer.scheduled.all", &channel_id, "", open, cx)
     }
 
     /// Schedules the composer's message past the secret check (#1504).
-    pub(super) fn schedule_unchecked(
+    pub(super) fn schedule_message(
         &mut self,
         at: i64,
         window: &mut Window,
@@ -2091,40 +1397,20 @@ impl ChannelView {
             if !self.tray.is_empty() {
                 return;
             }
-            self._draft_task = None;
-            if let Some(cleared) = self.draft.sent(cx) {
-                cx.emit(ChannelEvent::SaveDraft(cleared));
-            }
-            self.composer
-                .update(cx, |composer, cx| composer.set_value("", window, cx));
-            self.draft_len = 0;
+            self.clear_draft(window, cx);
             self.schedule_weeks = 1;
             cx.emit(ChannelEvent::HoldUntil { text: body, at });
             cx.notify();
             return;
         }
-        if self.tray.request_send(true) != SendGate::Now {
-            cx.notify();
+        let Some(files) = self.take_files(true, cx) else {
             return;
-        }
-        let files: Vec<SharedString> = self
-            .tray
-            .take()
-            .into_iter()
-            .map(PostFile::from_upload)
-            .map(|file| file.id)
-            .collect();
-        self._draft_task = None;
-        if let Some(cleared) = self.draft.sent(cx) {
-            cx.emit(ChannelEvent::SaveDraft(cleared));
-        }
-        self.composer
-            .update(cx, |composer, cx| composer.set_value("", window, cx));
-        self.draft_len = 0;
+        };
+        self.clear_sent(&body, window, cx);
         let priority = self.take_priority(cx);
         cx.emit(ChannelEvent::Schedule {
             text: body,
-            files,
+            files: files.into_iter().map(|file| file.id).collect(),
             at,
             priority,
             weeks: std::mem::replace(&mut self.schedule_weeks, 1),
@@ -2552,20 +1838,11 @@ mod tests {
     #[test]
     fn reach_names_whom_the_draft_notifies() {
         let ada = crate::profile::UserProfile {
-            attributes: None,
             user_id: "u1".into(),
             username: "ada".into(),
             display_name: "Ada Lovelace".into(),
-            position: None,
             presence: crate::sidebar::Presence::Offline,
-            status: None,
-            time_zone: None,
-            tag: None,
-            email: None,
-            last_active: None,
-            full_name: None,
-            role: None,
-            own: false,
+            ..Default::default()
         };
         let backend = matty_api::models::Group {
             name: "backend".into(),
@@ -2640,6 +1917,7 @@ mod tests {
         );
     }
     use super::*;
+    use gpui_kit::{AppContext as _, Entity};
 
     #[test]
     fn a_mention_a_letter_off_a_member_is_caught_and_fixed() {
@@ -2706,24 +1984,20 @@ mod tests {
         Rc<RefCell<Vec<ChannelEvent>>>,
     ) {
         cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
+            crate::init_for_tests(cx);
             cx.set_global(features);
         });
         let general = crate::preview::channel("general").unwrap();
         let (view, cx) = cx.add_window_view(|window, cx| {
             ChannelView::new(Some(general.clone()), "me", window, cx)
         });
-        let events = Rc::new(RefCell::new(Vec::new()));
-        cx.update(|_, cx| {
-            let events = events.clone();
-            cx.subscribe(&view, move |_, event: &ChannelEvent, _| match event {
+        let events = cx.update(|_, cx| {
+            crate::surface::heard(&view, cx, |event: &ChannelEvent| match event {
                 ChannelEvent::Send { .. }
                 | ChannelEvent::Schedule { .. }
-                | ChannelEvent::Acknowledge { .. } => events.borrow_mut().push(event.clone()),
-                _ => {}
+                | ChannelEvent::Post(PostEvent::Acknowledge { .. }) => Some(event.clone()),
+                _ => None,
             })
-            .detach();
         });
         (view, cx, events)
     }
@@ -2792,17 +2066,33 @@ mod tests {
             requested_ack: true,
             ..Default::default()
         };
-        cx.update(|_, cx| {
-            let bar = crate::priority::ack_bar("p1", Some(&shown), true, Rc::new(|_, _, _| {}), cx);
-            assert!(bar.is_some(), "the Acknowledge bar shows");
-            view.update(cx, |view, cx| view.acknowledge("p1".into(), true, cx));
+        let id = cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                let post = Rc::make_mut(view.model.as_mut().unwrap())
+                    .posts
+                    .last_mut()
+                    .unwrap();
+                post.priority = Some(shown);
+                post.status = PostStatus::Sent;
+                let id = post.id.clone();
+                view.remeasure(cx);
+                id
+            })
         });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let button = cx.update(|window, _| {
+            use gpui_kit::test::TestWindowExt as _;
+            window
+                .find(crate::style::id!("post.post.{id}.ack"))
+                .bounds()
+        });
+        cx.simulate_click(button.center(), Default::default());
         assert_eq!(
             events.borrow().as_slice(),
-            [ChannelEvent::Acknowledge {
-                post: "p1".into(),
+            [ChannelEvent::Post(PostEvent::Acknowledge {
+                post: id,
                 acknowledged: true
-            }]
+            })]
         );
     }
 
@@ -2854,16 +2144,12 @@ mod tests {
         };
         let list =
             cx.update(|window, cx| cx.new(|cx| crate::scheduled::ScheduledView::new(window, cx)));
-        let deleted = Rc::new(RefCell::new(Vec::new()));
+        let deleted = cx.update(|_, cx| {
+            crate::surface::heard(&list, cx, |event: &crate::scheduled::ScheduledEvent| {
+                Some(event.clone())
+            })
+        });
         cx.update(|_, cx| {
-            let deleted = deleted.clone();
-            cx.subscribe(
-                &list,
-                move |_, event: &crate::scheduled::ScheduledEvent, _| {
-                    deleted.borrow_mut().push(event.clone())
-                },
-            )
-            .detach();
             list.update(cx, |list, cx| {
                 list.set_rows(
                     vec![crate::scheduled::Row {

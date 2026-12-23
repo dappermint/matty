@@ -22,7 +22,8 @@ use std::sync::Arc;
 
 use gpui_kit::{App, ElementId, Global, Image, SharedString};
 
-use crate::ui::avatar::Avatar;
+use crate::style::id;
+use crate::ui::avatar::{Avatar, AvatarSize};
 use crate::ui::avatar_group::AvatarGroup;
 
 /// Sends sync the request for one picture: the version the app knows of,
@@ -217,12 +218,6 @@ impl Pictures {
     }
 }
 
-/// A team's icon from the app's [`TeamIcons`], if it has one up. The rail
-/// tells the store the icon's version first.
-pub fn team_icon(team_id: &str, cx: &App) -> Option<Arc<Image>> {
-    cx.try_global::<TeamIcons>()?.image(team_id)
-}
-
 /// The user's picture from the app's [`Avatars`], if one is up.
 pub fn image(user_id: &str, cx: &App) -> Option<Arc<Image>> {
     cx.try_global::<Avatars>()?.image(user_id)
@@ -263,6 +258,16 @@ pub fn notification_file(_user_id: &str, _cx: &App) -> Option<std::path::PathBuf
     None
 }
 
+/// Someone's small avatar in a list: their picture, or the initial of
+/// `name`, which also names it.
+pub fn small(id: impl Into<ElementId>, name: &SharedString, user_id: &str, cx: &App) -> Avatar {
+    let face = Avatar::new(id)
+        .size(AvatarSize::Sm)
+        .initials(name.to_string())
+        .aria_label(name.clone());
+    with_picture(face, user_id, cx)
+}
+
 /// `avatar` with the user's picture once it has one; until then it keeps
 /// its initials.
 pub fn with_picture(avatar: Avatar, user_id: &str, cx: &App) -> Avatar {
@@ -283,7 +288,7 @@ pub fn group<'a>(
         AvatarGroup::new(ElementId::Name(id.to_owned().into())),
         |group, (index, (name, user_id))| {
             let initial = name.to_string();
-            let face = Avatar::new(ElementId::Name(format!("{id}.{index}").into()))
+            let face = Avatar::new(id!("{id}.{index}"))
                 .initials(initial)
                 .aria_label(name.clone());
             group.person(name.clone(), with_picture(face, user_id, cx))

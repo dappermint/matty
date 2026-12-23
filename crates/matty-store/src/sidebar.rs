@@ -11,12 +11,7 @@ use matty_api::models::{
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
 
-use crate::Result;
-
-/// Serializes a value the server sent so it can be read back later.
-fn json<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_string(value).unwrap_or_else(|_| "{}".to_owned())
-}
+use crate::{Result, json};
 
 /// Inserts or replaces teams.
 pub fn upsert_teams(conn: &Connection, teams: &[Team]) -> Result<()> {
@@ -54,17 +49,16 @@ pub fn set_team_order(conn: &Connection, team_ids: &[String]) -> Result<()> {
 /// Removes a team the user left, with its channels, categories and
 /// followed threads.
 pub fn delete_team(conn: &Connection, team_id: &str) -> Result<()> {
-    conn.execute(
-        "DELETE FROM threads WHERE channel_id IN (SELECT id FROM channels WHERE team_id = ?1)",
-        [team_id],
-    )?;
-    conn.execute(
-        "DELETE FROM channel_members WHERE channel_id IN (SELECT id FROM channels WHERE team_id = ?1)",
-        [team_id],
-    )?;
-    conn.execute("DELETE FROM channels WHERE team_id = ?1", [team_id])?;
-    conn.execute("DELETE FROM categories WHERE team_id = ?1", [team_id])?;
-    conn.execute("DELETE FROM teams WHERE id = ?1", [team_id])?;
+    let in_team = "channel_id IN (SELECT id FROM channels WHERE team_id = ?1)";
+    for gone in [
+        &format!("threads WHERE {in_team}"),
+        &format!("channel_members WHERE {in_team}"),
+        "channels WHERE team_id = ?1",
+        "categories WHERE team_id = ?1",
+        "teams WHERE id = ?1",
+    ] {
+        conn.execute(&format!("DELETE FROM {gone}"), [team_id])?;
+    }
     Ok(())
 }
 
@@ -123,15 +117,12 @@ pub fn upsert_channels(conn: &Connection, channels: &[Channel]) -> Result<bool> 
 /// Removes a channel the user left, their membership and the threads they
 /// followed in it, as the web app drops them.
 pub fn delete_channel(conn: &Connection, channel_id: &str) -> Result<()> {
-    conn.execute("DELETE FROM threads WHERE channel_id = ?1", [channel_id])?;
-    conn.execute(
-        "DELETE FROM channel_members WHERE channel_id = ?1",
-        [channel_id],
-    )?;
-    conn.execute(
-        "DELETE FROM category_channels WHERE channel_id = ?1",
-        [channel_id],
-    )?;
+    for table in ["threads", "channel_members", "category_channels"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE channel_id = ?1"),
+            [channel_id],
+        )?;
+    }
     conn.execute("DELETE FROM channels WHERE id = ?1", [channel_id])?;
     Ok(())
 }
@@ -592,11 +583,8 @@ const SNAPSHOT: &str = "
 
 #[derive(Default, serde::Deserialize)]
 struct ChannelMeta {
-    #[serde(default)]
     create_at: Option<i64>,
-    #[serde(default)]
     shared: Option<bool>,
-    #[serde(default)]
     purpose: Option<String>,
 }
 
@@ -978,6 +966,19 @@ pub fn channel_team_id(conn: &Connection, channel_id: &str) -> Result<Option<Str
         .prepare_cached("SELECT team_id FROM channels WHERE id = ?1")?
         .query_row([channel_id], |row| row.get(0))
         .optional()?)
+}
+
+/// Whether a direct or group message in the sidebar is with this person, as
+/// the cache knows them.
+pub fn in_sidebar(conn: &Connection, user_id: &str) -> Result<bool> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM channels
+             WHERE (kind = 'D' AND instr(name, ?1) > 0)
+                OR (kind = 'G' AND instr(display_name,
+                        (SELECT username FROM users WHERE id = ?1)) > 0))",
+        )?
+        .query_row([user_id], |row| row.get(0))?)
 }
 
 /// A cached custom emoji's `update_at` timestamp.

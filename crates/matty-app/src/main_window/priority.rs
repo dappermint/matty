@@ -1,37 +1,10 @@
 //! Message priority, acknowledgements, persistent notifications and
 //! scheduled messages in the main window (#220).
 
+use crate::window_host::WindowHost as _;
 use gpui_kit::{Context, SharedString};
 
 use super::MainWindow;
-
-impl MainWindow {
-    /// The user acknowledged a post, or took it back; sync shows it.
-    pub(super) fn acknowledge(
-        &mut self,
-        post: &SharedString,
-        acknowledged: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let action = if acknowledged {
-            "acknowledge"
-        } else {
-            "remove acknowledgement"
-        };
-        if self.refused_offline(action, cx) {
-            return;
-        }
-        if acknowledged {
-            self.persistent.stop(post.as_ref());
-        }
-        if let Some(live) = &self.live {
-            live.send(matty_sync::Command::Acknowledge {
-                post_id: post.to_string(),
-                acknowledged,
-            });
-        }
-    }
-}
 
 /// How often repeating notifications are checked.
 const PERSISTENT_TICK: std::time::Duration = std::time::Duration::from_secs(20);
@@ -160,7 +133,11 @@ impl MainWindow {
         }
     }
 
-    pub(super) fn scheduling_unavailable(&mut self, action: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn scheduling_unavailable(
+        &mut self,
+        action: &'static str,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if matches!(
             self.connection,
             super::ConnectionState::Offline | super::ConnectionState::Reconnecting { .. }
@@ -184,34 +161,18 @@ impl MainWindow {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        let (file_ids, _) = live.take_files(files);
-        live.send(matty_sync::Command::Schedule(Box::new(
-            matty_api::models::ScheduledPost {
-                channel_id,
-                root_id,
-                message: text.to_string(),
-                file_ids,
-                scheduled_at: at,
-                metadata: matty_api::models::ScheduledMetadata { priority },
-                ..Default::default()
-            },
-        )));
+        live.schedule(&channel_id, &root_id, (text, files, at), priority);
         let when = crate::scheduled::when_label(
             at,
             &crate::clock::now(),
             crate::settings::ClockFormat::current(cx),
         );
-        self.toasts.update(cx, |toasts, cx| {
-            toasts.push(
-                "scheduled",
-                crate::ui::toast::Notice::new(format!(
-                    "Message scheduled for {}",
-                    when.to_lowercase()
-                ))
+        self.show_notice(
+            "scheduled",
+            crate::ui::toast::Notice::new(format!("Message scheduled for {}", when.to_lowercase()))
                 .timeout(std::time::Duration::from_secs(4)),
-                cx,
-            );
-        });
+            cx,
+        );
     }
 
     /// "See all" above a composer: the Scheduled tab of Drafts.
@@ -246,11 +207,7 @@ impl MainWindow {
             .iter()
             .filter_map(|post| {
                 let row = live.row(&post.channel_id)?;
-                let direct = matches!(
-                    row.kind,
-                    crate::sidebar::ChannelKind::Direct { .. }
-                        | crate::sidebar::ChannelKind::Group { .. }
-                );
+                let direct = row.kind.is_direct();
                 Some(crate::scheduled::Row {
                     post: post.clone(),
                     place: row.name,

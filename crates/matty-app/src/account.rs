@@ -3,24 +3,32 @@
 //! status, Preferences, Add a server and Sign out, nothing else.
 
 use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, Context, ElementId, Entity, EventEmitter, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
-use gpui_icons::{LucideIcon, lucide};
+use gpui_icons::LucideIcon;
 
 use crate::actions::{AddServer, OpenSettings};
+use crate::channel::ChannelCommand;
+use crate::confirm::Confirm;
 use crate::custom_status::{self, Duration, StatusLine};
 use crate::dnd::{self, DURATIONS, DndDuration};
+use crate::fields::{FocusSoon as _, TextEntity as _};
 use crate::menu_commands::{self, Recording};
-use crate::settings::ClockFormat;
+use crate::settings::{ClockFormat, STATUS_PRESETS_MAX, StatusPreset};
 use crate::sidebar::Presence;
-use crate::style::{self, Palette, TypeStyleExt as _, metrics, scaled};
-use crate::t;
+use crate::style::{
+    self, Palette, TypeStyleExt as _, actions_row, closes, ghost, ghost_icon, metrics, muted_icon,
+    one_line, outline, primary, row, scaled,
+};
+use crate::ui::checkbox::Checkbox;
+use crate::ui::date_time_picker::{DateTimeEvent, DateTimeState};
 use crate::ui::{
-    alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel},
     avatar::{Avatar, AvatarSize},
     button::{Button, ButtonSize, ButtonVariant, style_button},
     date_time_picker::DateTimePicker,
@@ -33,6 +41,9 @@ use crate::ui::{
     select::{Select, SelectItem, SelectState},
     theme::UiTheme,
 };
+use crate::{clock, emoji, settings, t, when};
+use jiff::Timestamp;
+use matty_api::models::CustomStatus;
 
 /// The signed-in user as the menu shows them; sync fills it from the
 /// session and keeps presence current.
@@ -56,7 +67,7 @@ pub enum AccountEvent {
     /// A presence, and for Do not disturb when it ends.
     SetPresence(Presence, Option<i64>),
     /// A custom status, or `None` to clear it (#221).
-    SetStatus(Option<matty_api::models::CustomStatus>),
+    SetStatus(Option<CustomStatus>),
     /// "Edit profile…" (#212).
     EditProfile,
     /// "Security…" (#964).
@@ -95,10 +106,7 @@ fn with_presence_mark(item: MenuItem, presence: Presence) -> MenuItem {
                 (LucideIcon::Circle, theme.colors.muted_foreground)
             }
         };
-        lucide(glyph)
-            .size(scaled(theme, metrics::ICON_SMALL))
-            .text_color(color)
-            .into_any_element()
+        style::glyph(glyph, metrics::ICON_SMALL, color, theme).into_any_element()
     })
 }
 
@@ -128,7 +136,7 @@ pub struct AccountView {
     loading: bool,
     menu: Entity<MenuState>,
     /// What the menu offers, for the command palette.
-    commands: Vec<crate::channel::ChannelCommand>,
+    commands: Vec<ChannelCommand>,
     status: DialogHandle,
     status_input: Entity<InputState>,
     /// The emoji the status dialog will set, and its picker.
@@ -138,13 +146,13 @@ pub struct AccountView {
     /// When the status clears.
     status_duration: Entity<SelectState>,
     /// When a status with "Choose date and time" clears.
-    status_end: Entity<crate::ui::date_time_picker::DateTimeState>,
+    status_end: Entity<DateTimeState>,
     /// The statuses the user set lately, newest first, from the server.
     recent: Vec<StatusLine>,
     sign_out: DialogHandle,
     /// The custom Do not disturb picker: a date and time still ahead.
     custom: DialogHandle,
-    custom_end: Entity<crate::ui::date_time_picker::DateTimeState>,
+    custom_end: Entity<DateTimeState>,
     /// Set when the status dialog opens: the next frame moves the cursor
     /// into the field, after the dialog has taken focus for itself.
     focus_status_input: bool,
@@ -165,8 +173,7 @@ impl AccountView {
         let menu = cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press());
         let status_input =
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("status-placeholder")));
-        let status_picker =
-            cx.new(|cx| EmojiPickerState::new(crate::emoji::categories(), window, cx));
+        let status_picker = cx.new(|cx| EmojiPickerState::new(emoji::categories(), window, cx));
         let status_duration = cx.new(|cx| {
             SelectState::new(
                 Duration::ALL
@@ -175,15 +182,12 @@ impl AccountView {
                 cx,
             )
         });
-        let custom_end = crate::when::state(cx);
-        let status_end = crate::when::state(cx);
+        let custom_end = when::state(cx);
+        let status_end = when::state(cx);
         let subscriptions = vec![
             // The picker shows while "Choose date and time" is picked.
             cx.observe(&status_duration, |_, _, cx| cx.notify()),
-            cx.subscribe(
-                &status_end,
-                |_, _, _: &crate::ui::date_time_picker::DateTimeEvent, cx| cx.notify(),
-            ),
+            cx.subscribe(&status_end, |_, _, _: &DateTimeEvent, cx| cx.notify()),
             cx.subscribe_in(
                 &status_input,
                 window,
@@ -198,21 +202,18 @@ impl AccountView {
                 window,
                 |this, _, event: &EmojiPickerEvent, window, cx| match event {
                     EmojiPickerEvent::Pick(name) => {
-                        crate::emoji::record_pick(name, cx);
+                        emoji::record_pick(name, cx);
                         this.status_emoji = name.clone();
                         this.close_status_picker(window, cx);
                     }
                     EmojiPickerEvent::Cancel => this.close_status_picker(window, cx),
-                    EmojiPickerEvent::SkinTone(tone) => crate::emoji::save_skin_tone(*tone, cx),
+                    EmojiPickerEvent::SkinTone(tone) => emoji::save_skin_tone(*tone, cx),
                 },
             ),
             // The suggestions show while the field is empty.
             cx.subscribe(&status_input, |_, _, _: &InputEvent, cx| cx.notify()),
             // The Done button follows whether the pick is still ahead.
-            cx.subscribe(
-                &custom_end,
-                |_, _, _: &crate::ui::date_time_picker::DateTimeEvent, cx| cx.notify(),
-            ),
+            cx.subscribe(&custom_end, |_, _, _: &DateTimeEvent, cx| cx.notify()),
         ];
         let mut this = Self {
             account,
@@ -310,7 +311,7 @@ impl AccountView {
     }
 
     fn set_dnd(&mut self, duration: DndDuration, cx: &mut Context<Self>) {
-        let end = dnd::end_time(duration, &crate::clock::now());
+        let end = dnd::end_time(duration, &clock::now());
         self.set_presence(Presence::Dnd, end, cx);
     }
 
@@ -320,7 +321,7 @@ impl AccountView {
             .account
             .dnd_end
             .filter(|_| self.account.presence == Presence::Dnd)?;
-        let now = crate::clock::now();
+        let now = clock::now();
         if end <= now.timestamp().as_second() {
             return None;
         }
@@ -328,16 +329,16 @@ impl AccountView {
     }
 
     fn open_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = crate::clock::now();
+        let now = clock::now();
         let clock = ClockFormat::current(cx);
-        crate::when::reset(&self.custom_end, None, &now, clock, cx);
+        when::reset(&self.custom_end, None, &now, clock, cx);
         self.custom.open(window, cx);
         cx.notify();
     }
 
     /// The custom pick in seconds since the epoch, if it is still ahead.
     fn custom_end(&self, cx: &App) -> Option<i64> {
-        crate::when::picked(&self.custom_end, &crate::clock::now(), cx)
+        when::picked(&self.custom_end, &clock::now(), cx)
     }
 
     /// Takes the user's own custom status and recent ones from the server.
@@ -347,22 +348,21 @@ impl AccountView {
         recent: Vec<StatusLine>,
         cx: &mut Context<Self>,
     ) {
-        self.recent = recent;
+        if self.recent != recent {
+            self.recent = recent;
+            cx.notify();
+        }
         if self.account.status != status {
             self.account.status = status;
             self.refresh_items(cx);
+            cx.notify();
         }
-        cx.notify();
     }
 
-    fn set_status(
-        &mut self,
-        status: Option<matty_api::models::CustomStatus>,
-        cx: &mut Context<Self>,
-    ) {
+    fn set_status(&mut self, status: Option<CustomStatus>, cx: &mut Context<Self>) {
         self.account.status = status
             .as_ref()
-            .and_then(|status| StatusLine::from_server(status, jiff::Timestamp::now()));
+            .and_then(|status| StatusLine::from_server(status, Timestamp::now()));
         self.refresh_items(cx);
         cx.emit(AccountEvent::SetStatus(status));
         // A status that paused notifications lets them back when it goes.
@@ -391,12 +391,12 @@ impl AccountView {
             ),
         };
         self.fill_status(emoji, text, duration, window, cx);
-        let now = crate::clock::now();
+        let now = clock::now();
         let at = until
             .filter(|_| duration == Duration::DateAndTime)
-            .and_then(|at| jiff::Timestamp::from_second(at).ok())
+            .and_then(|at| Timestamp::from_second(at).ok())
             .map(|at| at.to_zoned(now.time_zone().clone()));
-        crate::when::reset(
+        when::reset(
             &self.status_end,
             at.as_ref(),
             &now,
@@ -420,9 +420,7 @@ impl AccountView {
         cx: &mut Context<Self>,
     ) {
         self.status_emoji = emoji;
-        self.status_input.update(cx, |input, cx| {
-            input.set_value(text, window, cx);
-        });
+        self.status_input.set_text(text, window, cx);
         self.status_duration.update(cx, |select, cx| {
             select.set_value(Some(duration.server_name().into()), window, cx)
         });
@@ -431,7 +429,7 @@ impl AccountView {
     /// Keeps the status in the dialog's fields as a preset (#1834). A picked
     /// date means nothing next time, so it keeps as Today.
     fn keep_preset(&mut self, cx: &mut Context<Self>) {
-        let text = self.status_input.read(cx).value().trim().to_string();
+        let text = self.status_input.typed(cx);
         if text.is_empty() {
             return;
         }
@@ -445,14 +443,14 @@ impl AccountView {
             Duration::DateAndTime => Duration::Today,
             duration => duration,
         };
-        let preset = crate::settings::StatusPreset {
+        let preset = StatusPreset {
             emoji: self.status_emoji.to_string(),
             text,
             duration: duration.server_name().to_string(),
             pauses: self.status_pauses,
         };
         update_status_presets(cx, move |presets| {
-            if presets.len() < crate::settings::STATUS_PRESETS_MAX
+            if presets.len() < STATUS_PRESETS_MAX
                 && !presets.iter().any(|kept| kept.text == preset.text)
             {
                 presets.push(preset);
@@ -474,15 +472,15 @@ impl AccountView {
         if !self.status.is_open() {
             return;
         }
-        let text = self.status_input.read(cx).value().trim().to_string();
+        let text = self.status_input.typed(cx);
         let duration = self
             .status_duration
             .read(cx)
             .value()
             .map(|name| Duration::from_server(name))
             .unwrap_or_default();
-        let now = crate::clock::now();
-        let picked = crate::when::picked(&self.status_end, &now, cx);
+        let now = clock::now();
+        let picked = when::picked(&self.status_end, &now, cx);
         if duration == Duration::DateAndTime && picked.is_none() && !text.is_empty() {
             return;
         }
@@ -673,7 +671,7 @@ impl AccountView {
     }
 
     /// The account menu's items, for the command palette.
-    pub fn commands(&self) -> &[crate::channel::ChannelCommand] {
+    pub fn commands(&self) -> &[ChannelCommand] {
         &self.commands
     }
 
@@ -683,14 +681,12 @@ impl AccountView {
         let mut durations: Vec<MenuItem> = DURATIONS
             .iter()
             .map(|(duration, name)| {
-                let (view, duration) = (view.clone(), *duration);
+                let duration = *duration;
                 menu_commands::act_in(
                     label,
                     format!("account.dnd.{name}"),
                     duration.label(),
-                    move |_, _, cx| {
-                        view.update(cx, |this, cx| this.set_dnd(duration, cx)).ok();
-                    },
+                    cx.listener(move |this, _, _, cx| this.set_dnd(duration, cx)),
                 )
             })
             .collect();
@@ -711,7 +707,7 @@ impl AccountView {
             Some(until) => format!("{label} · {until}"),
             None => label.to_string(),
         };
-        MenuItem::submenu(gpui_kit::ElementId::Name(id), label, durations)
+        MenuItem::submenu(ElementId::Name(id), label, durations)
             .radio(self.account.presence == Presence::Dnd)
     }
 
@@ -731,23 +727,13 @@ impl AccountView {
                 ),
             )
             .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(theme.space(2.))
-                    .pt(theme.space(2.))
+                actions_row(&theme)
                     .child(
-                        Button::new("account.dnd.custom.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("account-cancel"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.custom.close(window, cx);
-                            })),
+                        outline("account.dnd.custom.cancel", t!("account-cancel"))
+                            .on_click(closes(&self.custom)),
                     )
                     .child(
-                        Button::new("account.dnd.custom.save")
-                            .variant(ButtonVariant::Default)
-                            .label(t!("account-done"))
+                        primary("account.dnd.custom.save", t!("account-done"))
                             .disabled(end.is_none())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(end) = this.custom_end(cx) {
@@ -821,43 +807,30 @@ impl AccountView {
             theme.colors.sidebar,
             cx,
         );
-        div()
-            .flex()
-            .items_center()
-            .gap(theme.space(2.5))
-            .min_w_0()
-            .child(avatar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .text_left()
-                    .child(
-                        div()
-                            .truncate()
-                            .type_style(style::UI_STRONG, &theme)
-                            .text_color(theme.colors.sidebar_foreground)
-                            .child(self.account.display_name.clone()),
-                    )
-                    .child(
-                        div()
-                            .id("account.status.line")
-                            .role(gpui_kit::Role::Status)
-                            .aria_label(label)
-                            .test_support()
-                            .flex()
-                            .items_center()
-                            .gap(theme.space(1.))
-                            .min_w_0()
-                            .type_style(style::META, &theme)
-                            .text_color(theme.colors.sidebar_muted_foreground())
-                            .children(emoji)
-                            .when_some((!line.is_empty()).then_some(line), |this, line| {
-                                this.child(div().min_w_0().truncate().child(line))
-                            }),
-                    ),
-            )
+        row(&theme, 2.5).min_w_0().child(avatar).child(
+            v_flex()
+                .min_w_0()
+                .text_left()
+                .child(
+                    div()
+                        .truncate()
+                        .text(style::UI_STRONG, theme.colors.sidebar_foreground, &theme)
+                        .child(self.account.display_name.clone()),
+                )
+                .child(
+                    row(&theme, 1.)
+                        .id("account.status.line")
+                        .role(gpui_kit::Role::Status)
+                        .aria_label(label)
+                        .test_support()
+                        .min_w_0()
+                        .text(style::META, theme.colors.sidebar_muted_foreground(), &theme)
+                        .children(emoji)
+                        .when_some((!line.is_empty()).then_some(line), |this, line| {
+                            this.child(one_line(line))
+                        }),
+                ),
+        )
     }
 
     fn status_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -880,7 +853,7 @@ impl AccountView {
             })
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
                 if *open {
-                    this.status_picker.update(cx, crate::emoji::prepare_picker);
+                    this.status_picker.update(cx, emoji::prepare_picker);
                     this.status_picker_open = true;
                     cx.notify();
                 } else {
@@ -904,7 +877,7 @@ impl AccountView {
             .read(cx)
             .value()
             .is_some_and(|name| Duration::from_server(name) == Duration::DateAndTime);
-        let picked_end = crate::when::picked(&self.status_end, &crate::clock::now(), cx);
+        let picked_end = when::picked(&self.status_end, &clock::now(), cx);
         // With nothing typed, the recent statuses and Mattermost's
         // suggestions offer a one-click start.
         let empty = self.status_input.read(cx).value().trim().is_empty();
@@ -943,7 +916,7 @@ impl AccountView {
                 duration = duration.label().to_lowercase()
             );
             let (fill_emoji, fill_text) = (emoji.clone(), text.clone());
-            Button::new(gpui_kit::ElementId::NamedInteger(
+            Button::new(ElementId::NamedInteger(
                 "account.status.offer".into(),
                 index as u64,
             ))
@@ -953,7 +926,7 @@ impl AccountView {
             .justify_start()
             .gap(theme.space(2.))
             .child(custom_status::emoji(&emoji, scaled(&theme, 16.), cx))
-            .child(div().flex_1().min_w_0().truncate().text_left().child(text))
+            .child(div().fill_w().truncate().text_left().child(text))
             .child(
                 div()
                     .flex_shrink_0()
@@ -971,11 +944,10 @@ impl AccountView {
             div()
                 .pt(theme.space(2.))
                 .px(theme.space(3.))
-                .type_style(crate::style::LABEL, &theme)
-                .text_color(theme.colors.muted_foreground)
+                .text(crate::style::LABEL, theme.colors.muted_foreground, &theme)
                 .child(label.to_uppercase())
         };
-        let mut suggestions = div().flex().flex_col();
+        let mut suggestions = v_flex();
         if empty && !presets.is_empty() {
             suggestions = suggestions.child(heading(t!("status-presets")));
             for (index, preset) in presets.iter().enumerate() {
@@ -988,14 +960,10 @@ impl AccountView {
                 let pauses = preset.pauses;
                 let text = preset.text.clone();
                 suggestions = suggestions.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(theme.space(1.))
+                    style::row(&theme, 1.)
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
+                                .fill_w()
                                 .on_any_mouse_down(cx.listener(
                                     move |this, _: &gpui_kit::MouseDownEvent, _, cx| {
                                         this.status_pauses = pauses;
@@ -1005,18 +973,14 @@ impl AccountView {
                                 .child(offer(PRESET_OFFSET + index, item, cx)),
                         )
                         .child(
-                            Button::new(gpui_kit::ElementId::NamedInteger(
-                                "account.status.preset.remove".into(),
-                                index as u64,
-                            ))
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::IconSm)
-                            .aria_label(t!("status-preset-remove", text = text.clone()))
-                            .child(
-                                lucide(LucideIcon::X)
-                                    .size(scaled(&theme, 14.))
-                                    .text_color(theme.colors.muted_foreground),
+                            ghost_icon(
+                                ElementId::NamedInteger(
+                                    "account.status.preset.remove".into(),
+                                    index as u64,
+                                ),
+                                t!("status-preset-remove", text = text.clone()),
                             )
+                            .child(muted_icon(LucideIcon::X, 14., &theme))
                             .on_click(cx.listener(
                                 move |_, _, _, cx| {
                                     let text = text.clone();
@@ -1041,10 +1005,10 @@ impl AccountView {
                 suggestions = suggestions.child(offer(index, item, cx));
             }
         }
-        let typed = self.status_input.read(cx).value().trim().to_string();
+        let typed = self.status_input.typed(cx);
         let can_keep = !typed.is_empty()
             && !presets.iter().any(|preset| preset.text == typed)
-            && presets.len() < crate::settings::STATUS_PRESETS_MAX;
+            && presets.len() < STATUS_PRESETS_MAX;
         let popup = dialog_popup("account.status.popup", t!("status-title"), cx)
             .child(dialog_title("account.status.title", cx).child(t!("status-title")))
             .child(dialog_description("account.status.description", cx).child(t!("status-hint")))
@@ -1064,11 +1028,8 @@ impl AccountView {
             )
             .child(suggestions)
             .child(
-                div()
+                style::row(&theme, 2.)
                     .pt(theme.space(2.))
-                    .flex()
-                    .items_center()
-                    .gap(theme.space(2.))
                     .child(
                         div()
                             .type_style(crate::style::UI, &theme)
@@ -1086,9 +1047,9 @@ impl AccountView {
             })
             .child(
                 div().pt(theme.space(2.)).child(
-                    crate::ui::field::Field::from_control(
+                    Field::from_control(
                         "account.status.pause",
-                        crate::ui::checkbox::Checkbox::new("account.status.pause.box")
+                        Checkbox::new("account.status.pause.box")
                             .checked(self.status_pauses)
                             .on_change(cx.listener(|this, &next: &bool, _, cx| {
                                 this.status_pauses = next;
@@ -1101,19 +1062,17 @@ impl AccountView {
             )
             // With more than one server signed in (#1785).
             .children(
-                crate::settings::SettingsStore::try_global(cx)
-                    .filter(|store| store.read(cx).get().servers.len() > 1)
-                    .map(|store| {
-                        let everywhere = store.read(cx).get().status_everywhere;
+                Some(settings::get(cx))
+                    .filter(|settings| settings.servers.len() > 1)
+                    .map(|settings| {
+                        let everywhere = settings.status_everywhere;
                         div().pt(theme.space(2.)).child(
-                            crate::ui::field::Field::from_control(
+                            Field::from_control(
                                 "account.status.everywhere",
-                                crate::ui::checkbox::Checkbox::new("account.status.everywhere.box")
+                                Checkbox::new("account.status.everywhere.box")
                                     .checked(everywhere)
                                     .on_change(move |&next, _, cx| {
-                                        store.update(cx, |store, cx| {
-                                            store.update(cx, |s| s.status_everywhere = next)
-                                        });
+                                        settings::change(cx, |s| s.status_everywhere = next);
                                     }),
                             )
                             .label(t!("status-everywhere"))
@@ -1122,43 +1081,30 @@ impl AccountView {
                     }),
             )
             .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(theme.space(2.))
-                    .pt(theme.space(2.))
+                actions_row(&theme)
                     .child(
                         div().flex_1().child(
-                            Button::new("account.status.keep")
-                                .variant(ButtonVariant::Ghost)
-                                .label(t!("status-preset-keep"))
+                            ghost("account.status.keep", t!("status-preset-keep"))
                                 .disabled(!can_keep)
                                 .on_click(cx.listener(|this, _, _, cx| this.keep_preset(cx))),
                         ),
                     )
                     .when(has_status, |row| {
                         row.child(
-                            Button::new("account.status.clear-button")
-                                .variant(ButtonVariant::Ghost)
-                                .label(t!("status-clear"))
-                                .on_click(cx.listener(|this, _, window, cx| {
+                            ghost("account.status.clear-button", t!("status-clear")).on_click(
+                                cx.listener(|this, _, window, cx| {
                                     this.set_status(None, cx);
                                     this.status.close(window, cx);
-                                })),
+                                }),
+                            ),
                         )
                     })
                     .child(
-                        Button::new("account.status.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("account-cancel"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.status.close(window, cx);
-                            })),
+                        outline("account.status.cancel", t!("account-cancel"))
+                            .on_click(closes(&self.status)),
                     )
                     .child(
-                        Button::new("account.status.save")
-                            .variant(ButtonVariant::Default)
-                            .label(t!("account-done"))
+                        primary("account.status.save", t!("account-done"))
                             .disabled(picks_date && picked_end.is_none())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.save_status(window, cx);
@@ -1168,60 +1114,36 @@ impl AccountView {
         let element = dialog("account.status", &self.status, popup, window, cx);
         if self.focus_status_input && self.status.is_open() {
             self.focus_status_input = false;
-            let focus = self.status_input.read(cx).focus_handle(cx);
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+            self.status_input.focus_soon(window, cx);
         }
         element
     }
 
     fn sign_out_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = UiTheme::read(cx).clone();
-        let popup = dialog_popup("account.sign-out.popup", t!("account-sign-out"), cx)
-            .child(dialog_title("account.sign-out.title", cx).child(sign_out_title(cx)))
-            .child(
-                dialog_description("account.sign-out.description", cx)
-                    .child(t!("account-sign-out-hint")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(theme.space(2.))
-                    .pt(theme.space(2.))
-                    .child(
-                        alert_dialog_cancel("account.sign-out.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("account-cancel")),
-                    )
-                    .child(
-                        alert_dialog_action("account.sign-out.confirm")
-                            .variant(ButtonVariant::Destructive)
-                            .label(t!("account-sign-out")),
-                    ),
-            );
-        let view = cx.entity().downgrade();
-        alert_dialog("account.sign-out", &self.sign_out, popup, window, cx).on_ok(
-            move |_, _, cx| {
-                view.update(cx, |_, cx| cx.emit(AccountEvent::SignOut)).ok();
-                true
-            },
-        )
+        Confirm {
+            id: "account.sign-out".into(),
+            name: Some(t!("account-sign-out")),
+            title: sign_out_title(cx),
+            detail: t!("account-sign-out-hint"),
+            cancel: t!("account-cancel"),
+            action: t!("account-sign-out"),
+            destructive: true,
+            ..Default::default()
+        }
+        .ask(&self.sign_out, window, cx, |_, _, cx| {
+            cx.emit(AccountEvent::SignOut)
+        })
     }
 }
 
-impl AccountView {
-    /// The "Sign out of {server}?" dialog the menu's Sign out opens, for
-    /// the Sign out button in Preferences to open too (#160).
-    pub fn sign_out_dialog_handle(&self) -> DialogHandle {
-        self.sign_out.clone()
-    }
-}
+impl AccountView {}
 
 /// "Sign out of chat.example.com?", naming the signed-in server, or
 /// "Sign out of Matty?" when there is none on file.
 fn sign_out_title(cx: &App) -> SharedString {
-    let server = crate::settings::SettingsStore::try_global(cx)
-        .and_then(|store| store.read(cx).get().account.clone())
+    let server = settings::get(cx)
+        .account
+        .clone()
         .map(|account| crate::live::url_host(&account.server).to_owned());
     t!(
         "account-sign-out-title",
@@ -1243,17 +1165,13 @@ impl Render for AccountView {
             ),
             None => t!("account-trigger", name = name, presence = presence),
         };
-        div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .items_center()
+        h_flex()
+            .fill_w()
             .child(
                 // The whole row up to the footer's buttons opens the menu,
                 // not just the avatar and name.
                 Menu::new(&self.menu, label)
-                    .flex_1()
-                    .min_w_0()
+                    .fill_w()
                     .trigger(self.trigger(cx))
                     .trigger_style_with(move |button| {
                         style_button(
@@ -1280,21 +1198,12 @@ impl Render for AccountView {
 const PRESET_OFFSET: usize = 1000;
 
 /// The status presets kept on this computer (#1834).
-fn status_presets(cx: &App) -> Vec<crate::settings::StatusPreset> {
-    crate::settings::SettingsStore::try_global(cx)
-        .map(|store| store.read(cx).get().status_presets.clone())
-        .unwrap_or_default()
+fn status_presets(cx: &App) -> Vec<StatusPreset> {
+    settings::get(cx).status_presets.clone()
 }
 
-fn update_status_presets(
-    cx: &mut App,
-    change: impl FnOnce(&mut Vec<crate::settings::StatusPreset>) + 'static,
-) {
-    if let Some(store) = crate::settings::SettingsStore::try_global(cx) {
-        store.update(cx, |store, cx| {
-            store.update(cx, |settings| change(&mut settings.status_presets))
-        });
-    }
+fn update_status_presets(cx: &mut App, change: impl FnOnce(&mut Vec<StatusPreset>) + 'static) {
+    settings::change(cx, |settings| change(&mut settings.status_presets));
 }
 
 #[cfg(test)]
@@ -1305,10 +1214,7 @@ mod tests {
     /// presence from it must not panic (#613).
     #[gpui_kit::test]
     fn choosing_a_presence_from_the_menu_does_not_crash(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let window =
             cx.add_window(|window, cx| AccountView::new(shown(Presence::Online, None), window, cx));
         let view = window.root(cx).unwrap();
@@ -1329,10 +1235,7 @@ mod tests {
     /// word: the footer drew the text only. The emoji leads the line now.
     #[gpui_kit::test]
     fn the_footer_shows_the_status_emoji(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let status = |emoji: &str, text: &str| StatusLine {
             emoji: emoji.into(),
             text: text.into(),

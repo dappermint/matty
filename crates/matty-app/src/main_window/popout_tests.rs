@@ -2,21 +2,24 @@
 //! window (`Ask::Channel`): it is done for their channel, never the main
 //! pane's, and typed text is never lost.
 
-use std::sync::Arc;
+use crate::window_host::WindowHost as _;
 
 use gpui_kit::{
     AppContext as _, Entity, SharedString, TestAppContext, VisualTestContext, WindowHandle,
 };
-use matty_sync::{ChangeSet, Command, CommandError};
+use matty_sync::{ChangeSet, Command, CommandError, Request};
 
 use super::MainWindow;
 use super::switch_tests::{launch_with_engine, posts};
 use crate::channel::{ChannelEvent, ChannelView};
+use crate::fields::TextEntity as _;
 use crate::live::Live;
-use crate::live::tests::{channel, section, team};
+use crate::live::tests::{change, channel, section, user};
 use crate::popout::{Host, PopOutView, Target};
 use crate::right_pane::RightPaneEvent;
-use crate::settings::{SavedAccount, Settings, SettingsStore};
+use crate::settings::{SavedAccount, Settings};
+use crate::surface::PostEvent;
+use crate::surface::PostHost as _;
 
 const HERE: &str = "http://localhost";
 const ELSEWHERE: &str = "http://elsewhere";
@@ -32,27 +35,23 @@ fn account(server: &str) -> SavedAccount {
 
 /// `town`, `general` and a direct message with Ada, who is not online.
 fn sidebar() -> [ChangeSet; 2] {
-    let ada = matty_api::models::User {
-        id: "u-ada".into(),
-        username: "ada".into(),
-        ..Default::default()
-    };
+    let ada = user("u-ada", "ada");
     let mut direct = channel("ada", "D", 0, 0);
     direct.dm_user_id = Some(ada.id.clone());
     direct.dm_user = Some(ada.clone());
     [
-        ChangeSet::Users(Arc::from(vec![ada])),
-        ChangeSet::Sidebar {
-            team_id: "t1".into(),
-            sections: Arc::from(vec![section(
+        change::users([ada]),
+        change::sidebar(
+            "t1",
+            [section(
                 "c1",
                 vec![
                     channel("town", "O", 0, 0),
                     channel("general", "O", 0, 0),
                     direct,
                 ],
-            )]),
-        },
+            )],
+        ),
     ]
 }
 
@@ -62,11 +61,9 @@ fn in_town(cx: &mut TestAppContext) -> (Entity<MainWindow>, &mut VisualTestConte
     // The queues outlive the test's window.
     std::mem::forget((_sender, _engine));
     view.update_in(cx, |this, window, cx| {
-        this.settings.update(cx, |store, cx| {
-            store.update(cx, |settings| {
-                settings.account = Some(account(HERE));
-                settings.servers = vec![account(HERE), account(ELSEWHERE)];
-            })
+        crate::settings::change(cx, |settings| {
+            settings.account = Some(account(HERE));
+            settings.servers = vec![account(HERE), account(ELSEWHERE)];
         });
         for change in sidebar() {
             this.apply(&change, window, cx);
@@ -117,9 +114,7 @@ fn pop_out(
     let dir = tempfile::tempdir().unwrap();
     let (mut live, _changes) = Live::start(dir.path().join("db"), &account(server)).unwrap();
     std::mem::forget(dir);
-    live.apply(&ChangeSet::Unreads {
-        teams: Arc::from(vec![team("t1")]),
-    });
+    live.apply(&change::unreads(&["t1"]));
     for change in sidebar() {
         live.apply(&change);
     }
@@ -152,7 +147,7 @@ fn emit(view: &Entity<ChannelView>, event: ChannelEvent, cx: &mut VisualTestCont
 }
 
 fn settings(cx: &mut VisualTestContext) -> Settings {
-    cx.update(|_, cx| SettingsStore::global(cx).read(cx).get().clone())
+    cx.update(|_, cx| crate::settings::get(cx).clone())
 }
 
 fn muted(view: &Entity<ChannelView>, cx: &mut VisualTestContext) -> bool {
@@ -166,7 +161,10 @@ fn mutes(view: &Entity<MainWindow>, cx: &mut VisualTestContext) -> Vec<String> {
         let sent = live.sent.borrow();
         sent.iter()
             .filter_map(|command| match command {
-                Command::SetChannelNotifications { channel_id, .. } => Some(channel_id.clone()),
+                matty_sync::Command::Request(Request::SetChannelNotifications {
+                    channel_id,
+                    ..
+                }) => Some(channel_id.clone()),
                 _ => None,
             })
             .collect()
@@ -182,9 +180,7 @@ fn write(
 ) {
     let composer = view.read_with(cx, |view, _| view.composer_for_tests().clone());
     cx.cx
-        .update_window(window, |_, window, cx| {
-            composer.update(cx, |composer, cx| composer.set_value(text, window, cx))
-        })
+        .update_window(window, |_, window, cx| composer.set_text(text, window, cx))
         .unwrap();
 }
 
@@ -653,7 +649,7 @@ fn a_refusal_is_said_once_where_the_user_acted(cx: &mut TestAppContext) {
             ("delete", "Couldn't delete the message."),
             ("pin message", "Couldn't pin the message."),
         ] {
-            emit(view, ChannelEvent::Retry("p1".into()), cx);
+            emit(view, ChannelEvent::Post(PostEvent::Retry("p1".into())), cx);
             let text = format!("{what} You don't have permission to do that.");
             assert_eq!(said(refusal(action), &text, cx), [place], "{action}");
         }
@@ -673,4 +669,38 @@ fn a_refusal_is_said_once_where_the_user_acted(cx: &mut TestAppContext) {
         this.apply(&refusal("edit"), window, cx);
         assert!(this.toasts.read(cx).contains(&format!("error.{text}")));
     });
+}
+
+/// A link opens in the browser wherever it is clicked: split view's second
+/// pane, a pop-out, or pasted into the quick switcher.
+#[gpui_kit::test]
+fn a_link_opens_from_every_window(cx: &mut TestAppContext) {
+    let (main, cx) = in_town(cx);
+    let click = |url: &str| ChannelEvent::Post(PostEvent::OpenLink(url.to_owned().into()));
+
+    let second = split(&main, "general", cx);
+    emit(&second, click("https://example.com/split"), cx);
+    assert_eq!(
+        cx.cx.opened_url().as_deref(),
+        Some("https://example.com/split")
+    );
+
+    let (_window, popped) = pop_out(HERE, "general", cx);
+    emit(&popped, click("https://example.com/popped"), cx);
+    assert_eq!(
+        cx.cx.opened_url().as_deref(),
+        Some("https://example.com/popped")
+    );
+
+    let switcher = main.read_with(cx, |this, _| this.switcher.clone());
+    switcher.update(cx, |_, cx| {
+        cx.emit(crate::switcher::SwitcherEvent::OpenLink(
+            "https://example.com/pasted".into(),
+        ))
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.cx.opened_url().as_deref(),
+        Some("https://example.com/pasted")
+    );
 }

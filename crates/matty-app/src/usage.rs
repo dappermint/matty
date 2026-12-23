@@ -93,9 +93,7 @@ pub(crate) fn start(cx: &mut App) {
                         .await;
                 match sent {
                     Ok(Ok(())) => cx.update(|cx| {
-                        store.update(cx, |store, cx| {
-                            store.update(cx, |settings| settings.usage.sent(now))
-                        })
+                        crate::settings::change(cx, |settings| settings.usage.sent(now))
                     }),
                     // A missed day is only a smaller count.
                     Ok(Err(error)) => {
@@ -144,9 +142,7 @@ pub(crate) fn told(cx: &mut App) {
     if store.read(cx).get().usage.was_told() {
         return;
     }
-    store.update(cx, |store, cx| {
-        store.update(cx, |settings| settings.usage.told(now()))
-    });
+    crate::settings::change(cx, |settings| settings.usage.told(now()));
 }
 
 #[cfg(test)]

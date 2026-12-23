@@ -2,6 +2,7 @@
 //! code font, listing this machine's families (only monospace ones for
 //! code), and "Add font file…" for a font the person brings.
 
+use gpui_kit::base::v_flex;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
@@ -9,11 +10,10 @@ use gpui_kit::{
 
 use super::MainWindow;
 use crate::fonts::{self, AddError};
-use crate::settings::{Settings, SettingsStore};
-use crate::style::{self, MONO, SANS, TypeStyleExt as _};
+use crate::settings::Settings;
+use crate::style::{self, MONO, SANS, TypeStyleExt as _, outline_sm};
 use crate::t;
 use crate::ui::{
-    button::{Button, ButtonSize, ButtonVariant},
     combobox::combobox,
     select::{SelectEvent, SelectItem, SelectState},
     theme::UiTheme,
@@ -78,7 +78,7 @@ fn shown(role: Role, settings: &Settings, cx: &gpui_kit::App) -> SharedString {
 }
 
 fn menu(role: Role, window: &mut Window, cx: &mut Context<MainWindow>) -> Entity<SelectState> {
-    let settings = SettingsStore::global(cx).read(cx).get().clone();
+    let settings = crate::settings::get(cx).clone();
     let value = shown(role, &settings, cx);
     let options = items(role, cx);
     let state = cx.new(|cx| {
@@ -88,19 +88,17 @@ fn menu(role: Role, window: &mut Window, cx: &mut Context<MainWindow>) -> Entity
         state.set_loading(loading, cx);
         state
     });
-    cx.subscribe(&state, move |this, _, event: &SelectEvent, cx| {
+    cx.subscribe(&state, move |_, _, event: &SelectEvent, cx| {
         let SelectEvent::Change(Some(family)) = event else {
             return;
         };
         let wanted = (family.as_ref() != role.default_family()).then(|| family.to_string());
-        this.settings.update(cx, |store, cx| {
-            store.update(cx, |s| {
-                let setting = role.setting(s);
-                if *setting != wanted {
-                    *setting = wanted;
-                    super::style_library::fonts_changed(s);
-                }
-            })
+        crate::settings::change(cx, |s| {
+            let setting = role.setting(s);
+            if *setting != wanted {
+                *setting = wanted;
+                super::style_library::fonts_changed(s);
+            }
         });
     })
     .detach();
@@ -140,7 +138,7 @@ impl MainWindow {
     /// Shows the families the theme uses in the menus, as after a font
     /// file chose itself.
     fn show_fonts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.settings.read(cx).get().clone();
+        let settings = crate::settings::get(cx).clone();
         for (role, state) in [
             (Role::Interface, self.ui_font.clone()),
             (Role::Code, self.code_font.clone()),
@@ -188,15 +186,13 @@ impl MainWindow {
                     Ok((family, monospace)) => {
                         this.font_error = None;
                         let family = family.to_string();
-                        this.settings.update(cx, |store, cx| {
-                            store.update(cx, |s| {
-                                if monospace {
-                                    s.code_font = Some(family);
-                                } else {
-                                    s.ui_font = Some(family);
-                                }
-                                super::style_library::fonts_changed(s);
-                            })
+                        crate::settings::change(cx, |s| {
+                            if monospace {
+                                s.code_font = Some(family);
+                            } else {
+                                s.ui_font = Some(family);
+                            }
+                            super::style_library::fonts_changed(s);
                         });
                     }
                     Err(error) => {
@@ -233,23 +229,16 @@ impl MainWindow {
                 view.update(cx, |this, cx| this.scan_fonts(handle, cx)).ok();
             });
         }
-        let settings = self.settings.read(cx).get().clone();
+        let settings = crate::settings::get(cx).clone();
         let missing = fonts::chosen(&settings, cx).missing;
-        let note = |text: SharedString, color| {
-            div()
-                .type_style(style::META, &theme)
-                .text_color(color)
-                .child(text)
-        };
+        let note = |text: SharedString, color| div().text(style::META, color, &theme).child(text);
         let menu = |state: &Entity<SelectState>, label: SharedString| {
             div()
                 .w(gpui_kit::px(220.))
                 .child(combobox(state).aria_label(label))
                 .into_any_element()
         };
-        let under = div()
-            .flex()
-            .flex_col()
+        let under = v_flex()
             .items_start()
             .gap(theme.space(2.))
             .children(missing.into_iter().map(|family| {
@@ -261,13 +250,9 @@ impl MainWindow {
             .when(!cfg!(target_family = "wasm"), |group| {
                 group
                     .child(
-                        Button::new("preferences.font-add")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
-                            .label(t!("prefs-font-add"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.add_font_file(window, cx)),
-                            ),
+                        outline_sm("preferences.font-add", t!("prefs-font-add")).on_click(
+                            cx.listener(|this, _, window, cx| this.add_font_file(window, cx)),
+                        ),
                     )
                     .child(note(
                         t!("prefs-font-add-hint"),

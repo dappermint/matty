@@ -15,14 +15,16 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, Global, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Window, div,
 };
 use matty_api::models::Preference;
 
+use crate::fields::FocusSoon as _;
+use crate::people_lists::Save;
+use crate::style::{cancel, col, primary, row};
 use crate::t;
 use crate::ui::{
-    button::{Button, ButtonVariant},
     dialog::{DialogHandle, dialog_description, dialog_title},
     input::{Input, InputEvent, InputState},
     theme::UiTheme,
@@ -387,9 +389,6 @@ fn split(key: &str) -> (Kind, &'static str, &str) {
 /// At most this many characters in a note.
 pub const NOTE_MAX: usize = 300;
 
-/// Saves one note: true keeps it, false deletes it.
-pub type Save = Rc<dyn Fn(Preference, bool, &mut App)>;
-
 /// Opens the note editor for a person, given their id and name.
 pub type Edit = Rc<dyn Fn(SharedString, SharedString, &mut Window, &mut App)>;
 
@@ -433,12 +432,7 @@ pub fn from_preferences(preferences: &[Preference]) -> HashMap<String, String> {
 /// [`channel_key`] or a [`saved_key`].
 pub fn preference(key: &str, note: &str) -> Preference {
     let (_, category, name) = split(key);
-    Preference {
-        user_id: String::new(),
-        category: category.to_string(),
-        name: name.to_string(),
-        value: note.to_string(),
-    }
+    crate::people_lists::preference(category, name, note)
 }
 
 /// One line, trimmed, at most [`NOTE_MAX`] characters.
@@ -555,7 +549,7 @@ pub fn set(user_id: &str, note: &str, cx: &mut App) {
     cx.set_global(current);
     if let Some(save) = save {
         let keep = !note.is_empty();
-        save(preference(user_id, &note), keep, cx);
+        save(vec![preference(user_id, &note)], keep, cx);
     }
 }
 
@@ -635,10 +629,8 @@ impl NoteEditor {
 impl Render for NoteEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if self.focus_input {
-            self.focus_input = false;
-            let focus = self.input.read(cx).focus_handle(cx);
-            window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+        if std::mem::take(&mut self.focus_input) {
+            self.input.focus_soon(window, cx);
         }
         let name = self
             .person
@@ -651,10 +643,7 @@ impl Render for NoteEditor {
             .map_or(Kind::Person, |(key, _)| split(key).0);
         let length = self.input.read(cx).value().chars().count();
         let max = kind.max();
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space(2.))
+        col(&theme, 2.)
             .child(dialog_title("note.title", cx).child(match kind {
                 Kind::Channel => t!("note-title-channel", name = name),
                 Kind::Saved => t!("note-title-saved", name = name),
@@ -676,10 +665,7 @@ impl Render for NoteEditor {
                 t!("note-label")
             }))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme.space(2.))
+                row(&theme, 2.)
                     .pt(theme.space(2.))
                     .child(
                         div()
@@ -692,17 +678,9 @@ impl Render for NoteEditor {
                             })
                             .child(format!("{length} / {max}")),
                     )
+                    .child(cancel("note.cancel", t!("note-cancel"), &self.handle))
                     .child(
-                        Button::new("note.cancel")
-                            .variant(ButtonVariant::Outline)
-                            .label(t!("note-cancel"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.handle.close(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("note.save")
-                            .label(t!("note-save"))
+                        primary("note.save", t!("note-save"))
                             .disabled(length > max)
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),

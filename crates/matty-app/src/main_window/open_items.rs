@@ -4,10 +4,10 @@
 //! scheduled messages, drafts by channel and this computer's reminders.
 //! Drafts are listed by channel only, as their text is not sent yet.
 
+use crate::window_host::WindowHost as _;
 use gpui_kit::{Context, SharedString};
 
 use super::MainWindow;
-use crate::ui::toast::Notice;
 
 impl MainWindow {
     /// The channel's own name, never the user's name for it.
@@ -47,7 +47,7 @@ impl MainWindow {
                 .map(|place| format!(" in {place}")) // i18n-ignore: Markdown note
                 .unwrap_or_default()
         };
-        let settings = self.settings.read(cx).get().clone();
+        let settings = crate::settings::get(cx).clone();
         let account = settings
             .account
             .as_ref()
@@ -140,13 +140,11 @@ impl MainWindow {
             note.push(crate::t!("open-items-none").to_string());
         }
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(note.join("\n")));
-        self.toasts.update(cx, |toasts, cx| {
-            toasts.push(
-                "open-items",
-                Notice::new(crate::t!("open-items-copied", count = count))
-                    .timeout(std::time::Duration::from_secs(5)),
-                cx,
-            );
-        });
+        self.toast(
+            "open-items",
+            crate::t!("open-items-copied", count = count),
+            5,
+            cx,
+        );
     }
 }

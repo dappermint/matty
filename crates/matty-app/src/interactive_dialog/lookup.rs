@@ -14,6 +14,7 @@ use matty_api::models::DialogElement;
 use serde_json::Value;
 
 use super::{Control, InteractiveDialogEvent, InteractiveDialogView};
+use crate::later::Later as _;
 use crate::ui::input::InputEvent;
 use crate::ui::select::{SelectItem, SelectState};
 
@@ -174,11 +175,7 @@ impl InteractiveDialogView {
             return;
         }
         let field = field.to_owned();
-        lookup._ask = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(PAUSE).await;
-            this.update(cx, |this, cx| this.ask_lookup(&field, query, cx))
-                .ok();
-        }));
+        lookup._ask = Some(cx.after(PAUSE, move |this, cx| this.ask_lookup(&field, query, cx)));
     }
 
     /// Asks sync for `field`'s options for `query`.
@@ -347,10 +344,7 @@ mod tests {
     /// goes to the App with its label.
     #[gpui_kit::test]
     fn a_dynamic_select_asks_as_the_user_types(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(|cx| {
-            crate::ui::theme::init(cx);
-            crate::settings::SettingsStore::init(None, cx);
-        });
+        cx.update(crate::init_for_tests);
         let events = Rc::new(RefCell::new(Vec::new()));
         let window = cx.add_window({
             let events = events.clone();

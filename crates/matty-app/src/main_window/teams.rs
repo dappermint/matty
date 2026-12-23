@@ -184,14 +184,8 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut rows: Vec<crate::sidebar::ChannelRow> = self
-            .sidebar
-            .read(cx)
-            .model()
-            .categories
-            .iter()
-            .flat_map(|category| category.rows.iter().cloned())
-            .collect();
+        let mut rows: Vec<crate::sidebar::ChannelRow> =
+            self.sidebar.read(cx).model().rows().cloned().collect();
         // A direct message past the sidebar's limit is still a place to
         // come back to.
         if let Some(place) = &place
@@ -239,7 +233,7 @@ impl MainWindow {
             && !self.sidebar.read(cx).model().categories.is_empty()
             && let Some(live) = &self.live
         {
-            let settings = self.settings.read(cx).get();
+            let settings = crate::settings::get(cx);
             let saved = settings.opens_on.get(&self.shown_server(cx));
             if let Some(row) = saved
                 .and_then(|id| live.row(id))
@@ -291,7 +285,7 @@ impl MainWindow {
         live: &mut crate::live::Live,
         cx: &gpui_kit::App,
     ) {
-        let Some(last) = self.settings.read(cx).get().last_places.get(server) else {
+        let Some(last) = crate::settings::get(cx).last_places.get(server) else {
             return;
         };
         if !last.team.is_empty() {
@@ -389,18 +383,12 @@ fn arrival(place: Option<SharedString>, rows: &[crate::sidebar::ChannelRow]) -> 
 /// The channel a team opens on the first time: its town square, as in
 /// Mattermost, else its first channel, else its first conversation.
 fn default_channel(rows: &[crate::sidebar::ChannelRow]) -> Option<SharedString> {
-    use crate::sidebar::ChannelKind;
     let town_square = |row: &&crate::sidebar::ChannelRow| {
         row.handle.as_deref() == Some("town-square")
             || row.name.as_ref() == "town-square"
             || row.name.as_ref() == "Town Square"
     };
-    let channel = |row: &&crate::sidebar::ChannelRow| {
-        !matches!(
-            row.kind,
-            ChannelKind::Direct { .. } | ChannelKind::Group { .. }
-        )
-    };
+    let channel = |row: &&crate::sidebar::ChannelRow| !row.kind.is_direct();
     rows.iter()
         .find(town_square)
         .or_else(|| rows.iter().find(channel))
@@ -541,7 +529,7 @@ mod tests {
         view: &gpui_kit::Entity<super::MainWindow>,
         cx: &mut gpui_kit::VisualTestContext,
     ) -> crate::settings::Settings {
-        view.update(cx, |this, cx| this.settings.read(cx).get().clone())
+        view.update(cx, |_, cx| crate::settings::get(cx).clone())
     }
 
     fn signed_in() -> crate::settings::Settings {
