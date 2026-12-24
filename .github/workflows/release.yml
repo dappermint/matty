@@ -366,7 +366,7 @@ jobs:
     # The Linux packages (#216): tarball, .deb, .rpm and AppImage, unsigned.
     name: linux x86_64
     needs: plan
-    if: needs.plan.outputs.build == 'true'
+    if: false
     # Pinned, not ubuntu-latest: the binary links against the builder's
     # glibc, and a newer image (glibc 2.43) made rc.4 to 1.0.0 need it,
     # so they would not start on Ubuntu 24.04 or Debian 13.
@@ -420,7 +420,7 @@ jobs:
     # the MSI, so this job runs before publish signs it.
     name: windows x86_64
     needs: plan
-    if: needs.plan.outputs.build == 'true'
+    if: false
     runs-on: ${{ (needs.plan.outputs.publish == 'true' || inputs.hosted_desktop) && 'windows-latest' || fromJSON(github.ref == 'refs/heads/master' && vars.MATTY_WINDOWS_RUNNER || '"windows-latest"') }}
     timeout-minutes: 120
     defaults:
@@ -824,7 +824,7 @@ jobs:
     needs: [plan, web-reuse]
     if: >-
       always() && needs.plan.result == 'success' &&
-      (needs.plan.outputs.build == 'true' ||
+      (false ||
        (needs.plan.outputs.web_only == 'true' && needs.web-reuse.outputs.run_id == ''))
     runs-on: ${{ needs.plan.outputs.publish == 'true' && 'ubuntu-latest' || fromJSON(vars.KARYA_LINUX_RUNNER || vars.MATTY_LINUX_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 45
