@@ -4833,13 +4833,25 @@ impl MainWindow {
         // A server style of its own shows instead of the pasted theme, and
         // takes light or dark from here.
         let pasted_shown = share::pasted_theme_shown(&settings);
+        let chosen = theme_value.clone();
         let theme_item =
             |id: &'static str, value: &'static str, glyph: LucideIcon, text: SharedString| {
+                // An icon is drawn only in a color of its own, so it takes the
+                // one the segmented control gives its label.
+                let color = if value == chosen.as_ref() {
+                    theme.colors.foreground
+                } else {
+                    theme.colors.muted_foreground
+                };
                 ToggleGroupItem::new(id, value)
                     .aria_label(text.clone())
                     .child(
                         style::row(&theme, 1.5)
-                            .child(lucide(glyph).size(scaled(&theme, metrics::ICON_SMALL)))
+                            .child(
+                                lucide(glyph)
+                                    .size(scaled(&theme, metrics::ICON_SMALL))
+                                    .text_color(color),
+                            )
                             .child(text),
                     )
             };

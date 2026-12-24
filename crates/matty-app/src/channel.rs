@@ -8527,7 +8527,8 @@ impl ChannelView {
             .child(
                 lucide(LucideIcon::MessageSquareReply)
                     .flex_shrink_0()
-                    .size(scaled(&theme, metrics::ICON_TINY)),
+                    .size(scaled(&theme, metrics::ICON_TINY))
+                    .text_color(theme.colors.muted_foreground),
             )
             .child(div().flex_shrink_0().child(t!("chan-replying-before")))
             .child(

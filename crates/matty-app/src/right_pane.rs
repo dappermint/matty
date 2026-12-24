@@ -227,6 +227,7 @@ fn date_tick(theme: &UiTheme) -> impl IntoElement {
     lucide(LucideIcon::Check)
         .size(scaled(theme, metrics::ICON_SMALL))
         .flex_shrink_0()
+        .text_color(theme.colors.secondary_foreground)
 }
 
 choices! {
@@ -7278,8 +7279,9 @@ impl RightPaneView {
                     })
                     .when_some(clock, |row, (minutes, late)| {
                         let time = crate::settings::ClockFormat::current(cx).format(minutes);
-                        let moon =
-                            lucide(LucideIcon::Moon).size(scaled(&theme, metrics::ICON_SMALL));
+                        let moon = lucide(LucideIcon::Moon)
+                            .size(scaled(&theme, metrics::ICON_SMALL))
+                            .text_color(theme.colors.muted_foreground);
                         row.child(div().flex_1()).child(
                             style::row(&theme, 1.)
                                 .flex_shrink_0()
