@@ -7,6 +7,7 @@
 #                                             stamp a version (default: Cargo.toml)
 #   MATTY_BUILD_NUMBER=42 ...                 CFBundleVersion (default: the version)
 #   MATTY_FEATURES="" ...                     cargo features (default: runtime_shaders)
+#   scripts/release-bundle --slice aarch64    build one slice (or x86_64) and print its path
 #   MATTY_BIN_AARCH64=a MATTY_BIN_X86_64=b ...  lipo binaries built elsewhere
 #
 # Needs macOS with both Rust targets installed:
@@ -33,6 +34,10 @@ slice() {
 	[[ -x "$prebuilt" ]] || { echo "no binary at $prebuilt" >&2; exit 1; }
 	echo "$prebuilt"
 }
+if [[ "${1:-}" == --slice ]]; then
+	slice "${2:?usage: scripts/release-bundle --slice aarch64|x86_64}-apple-darwin" ""
+	exit
+fi
 arm64="$(slice aarch64-apple-darwin "${MATTY_BIN_AARCH64:-}")"
 x86_64="$(slice x86_64-apple-darwin "${MATTY_BIN_X86_64:-}")"
 

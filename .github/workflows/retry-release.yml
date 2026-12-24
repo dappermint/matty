@@ -40,7 +40,7 @@ jobs:
             select(length == 1) | .[0] |
             select(.conclusion == "cancelled" or .conclusion == "failure") |
             select((.runner_name // "") == "" and (.steps | length) == 0) |
-            select(.name == "macos universal" or .name == "macos universal (hosted retry)"
+            select(.name == "macos aarch64" or .name == "macos x86_64" or .name == "macos universal" or .name == "macos universal (hosted retry)"
               or .name == "windows x86_64" or .name == "linux x86_64" or .name == "web build") |
             .id' <<<"$jobs")
           [[ -n "$job" ]] || exit 0

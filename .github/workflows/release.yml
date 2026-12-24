@@ -66,7 +66,8 @@ on:
     - cron: "17 3 * * 1"
 
 concurrency:
-  group: release
+  # A dry run started by hand never holds up a real release.
+  group: release${{ github.event_name == 'workflow_dispatch' && !inputs.publish && !inputs.web_only && !inputs.restore_checksums && format('-dry-run-{0}', github.ref) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -194,10 +195,63 @@ jobs:
           awk '{sub(/^\*/, "", $2); print $1 "\t" $2}' SHA256SUMS | sort | diff -u published -
           gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY"
 
-  build:
-    name: macos universal
+  # One Mac per architecture: they build side by side, and `build` joins them.
+  mac-slice:
+    name: macos ${{ matrix.arch }}
     needs: plan
     if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ (needs.plan.outputs.publish == 'true' || inputs.hosted_desktop) && 'macos-15' || fromJSON(vars.KARYA_MACOS_RUNNER || vars.MATTY_MACOS_RUNNER || '"macos-15"') }}
+    timeout-minutes: 60
+    strategy:
+      # Recover release runner retries a run where exactly one job got no machine.
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          # A self-hosted runner keeps target/ warm between jobs; the next
+          # step clears the rest.
+          clean: ${{ runner.environment != 'self-hosted' }}
+      - uses: karyalabs/.github/actions/self-hosted-prep@v1
+      # Multiple runners on the same Mac can install components concurrently.
+      - name: Keep a separate Rust toolchain per Mac runner
+        if: runner.environment == 'self-hosted'
+        run: |
+          mkdir -p "$HOME/.rustup-matty/$RUNNER_NAME"
+          echo "RUSTUP_HOME=$HOME/.rustup-matty/$RUNNER_NAME" >> "$GITHUB_ENV"
+      - run: python3 scripts/prepare-gpui.py
+      - uses: karyalabs/.github/actions/rust-toolchain@v1
+        with:
+          targets: ${{ matrix.arch }}-apple-darwin
+      - name: Build the ${{ matrix.arch }} slice
+        env:
+          MATTY_VERSION: ${{ needs.plan.outputs.version }}
+          UPDATE_PUBLIC_KEY: ${{ vars.MATTY_UPDATE_PUBLIC_KEY }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          # The updater (#180) is compiled in only with a public key to
+          # check manifests against; MATTY_VERSION gives it the full version.
+          if [[ -n "$UPDATE_PUBLIC_KEY" ]]; then
+            export MATTY_UPDATE_PUBLIC_KEY="$UPDATE_PUBLIC_KEY"
+          else
+            echo "::warning::MATTY_UPDATE_PUBLIC_KEY is not set; this build will not update itself"
+          fi
+          mkdir -p target/dist
+          cp "$(scripts/release-bundle --slice "$ARCH")" "target/dist/matty-$ARCH"
+      - uses: actions/upload-artifact@v4
+        with:
+          # Not matty-release*: that pattern is what the GitHub release holds.
+          name: mac-slice-${{ matrix.arch }}
+          path: target/dist/matty-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Joins the two slices, then signs, notarizes and packages them.
+  build:
+    name: macos universal
+    needs: [plan, mac-slice]
     runs-on: ${{ (needs.plan.outputs.publish == 'true' || inputs.hosted_desktop) && 'macos-15' || fromJSON(vars.KARYA_MACOS_RUNNER || vars.MATTY_MACOS_RUNNER || '"macos-15"') }}
     timeout-minutes: 90
     outputs:
@@ -258,44 +312,32 @@ jobs:
           fi
           echo "MATTY_SIGN_IDENTITY=$identity" >>"$GITHUB_ENV"
 
-      - name: Probe Developer ID signing before compiling
+      - name: Probe Developer ID signing
         id: probe
         if: env.HAS_SIGNING == 'true'
         env:
           MAC_RUNNER_KIND: ${{ runner.environment }}
         run: scripts/ci/macos-signing-probe
 
-      # Multiple runners on the same Mac can install components concurrently.
-      - name: Keep a separate Rust toolchain per Mac runner
-        if: steps.probe.outputs.retry != 'true' && runner.environment == 'self-hosted'
-        run: |
-          mkdir -p "$HOME/.rustup-matty/$RUNNER_NAME"
-          echo "RUSTUP_HOME=$HOME/.rustup-matty/$RUNNER_NAME" >> "$GITHUB_ENV"
-      - run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-gpui.py
-        if: steps.probe.outputs.retry != 'true'
-      - uses: karyalabs/.github/actions/rust-toolchain@v1
+      - uses: actions/download-artifact@v4
         if: steps.probe.outputs.retry != 'true'
         with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
-
+          pattern: mac-slice-*
+          path: target/slices
+          merge-multiple: true
       - name: Build target/dist/Matty.app
         if: steps.probe.outputs.retry != 'true'
         env:
           MATTY_VERSION: ${{ needs.plan.outputs.version }}
           MATTY_BUILD_NUMBER: ${{ github.run_number }}
-          UPDATE_PUBLIC_KEY: ${{ vars.MATTY_UPDATE_PUBLIC_KEY }}
         run: |
           if [[ "$HAS_SIGNING" != true ]]; then
             unset MATTY_SIGN_IDENTITY
           fi
-          # The updater (#180) is compiled in only with a public key to
-          # check manifests against; MATTY_VERSION gives it the full version.
-          if [[ -n "$UPDATE_PUBLIC_KEY" ]]; then
-            export MATTY_UPDATE_PUBLIC_KEY="$UPDATE_PUBLIC_KEY"
-          else
-            echo "::warning::MATTY_UPDATE_PUBLIC_KEY is not set; this build will not update itself"
-          fi
-          scripts/release-bundle
+          # Artifacts lose the executable bit.
+          chmod +x target/slices/matty-*
+          MATTY_BIN_AARCH64=target/slices/matty-aarch64 MATTY_BIN_X86_64=target/slices/matty-x86_64 \
+            scripts/release-bundle
 
       - name: The bundle is universal and signed
         if: steps.probe.outputs.retry != 'true'
@@ -349,10 +391,10 @@ jobs:
 
   hosted-mac:
     name: macos universal (hosted retry)
-    needs: [plan, build]
+    needs: [plan, mac-slice, build]
     if: needs.build.outputs.retry == 'true'
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 45
     outputs:
       notarized: ${{ steps.package.outputs.notarized }}
     env: *mac-env
