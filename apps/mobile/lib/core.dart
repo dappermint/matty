@@ -1,14 +1,50 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 
+import 'src/rust/api/account.dart' as rust;
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
+
+/// What the app is showing.
+enum Stage {
+  /// Looking for the account that was open last.
+  starting,
+
+  /// Nobody is signed in.
+  signedOut,
+
+  /// An account, or the demo workspace.
+  open,
+}
+
+/// Where the session is kept. It is not in backups of the phone.
+const _keychain = FlutterSecureStorage(
+  iOptions: IOSOptions(accessibility: .first_unlock_this_device),
+);
+
+/// The saved account's name in the keychain, and what stands for the demo.
+const _accountKey = 'account';
+const _demo = 'demo';
 
 /// The latest of everything Rust sent. It decides nothing: rows arrive ready
 /// to draw, and any screen that reads this is drawn again when they change.
 class MattyCore extends ChangeNotifier {
+  Stage stage = .starting;
+  bool _isDemo = false;
+
+  /// The server ended the session, so the user has to sign in again.
+  bool expired = false;
+
+  /// Whether the server can be reached, and whether everything has come from
+  /// it once.
+  bool online = true;
+  bool loaded = false;
+
   Person? me;
   List<TeamTab> teams = const [];
   String teamId = '';
@@ -47,8 +83,121 @@ class MattyCore extends ChangeNotifier {
 
   StreamSubscription<CoreEvent>? _events;
 
+  /// Opens what was open last.
+  Future<void> start() async {
+    String? account;
+    try {
+      account = await _keychain.read(key: _accountKey);
+    } on PlatformException {
+      // Android cannot read what it kept after some restores and updates.
+    }
+    if (account == _demo) return openDemo();
+    // iPhone keeps the keychain when an app is deleted. Whoever installs it
+    // again expects to start over.
+    final (files, cache) = await _folders();
+    final accounts = Directory('${files.path}/accounts');
+    final left = _leftMark(files);
+    if (left.existsSync()) {
+      for (final folder in [accounts, Directory('${cache.path}/media')]) {
+        if (folder.existsSync()) await folder.delete(recursive: true);
+      }
+    } else if (account != null && accounts.existsSync()) {
+      return _open(account);
+    }
+    await _forgetSession();
+    _show(.signedOut);
+  }
+
   /// Opens the made-up demo workspace.
-  void openDemo() => _events = rust.openDemo().listen(_take);
+  void openDemo() {
+    _isDemo = true;
+    unawaited(_keychain.write(key: _accountKey, value: _demo));
+    _listen(rust.openDemo());
+  }
+
+  /// Opens an account someone just signed in to. Done once there is something
+  /// to show.
+  Future<void> openAccount(String account) async {
+    try {
+      await _keychain.write(key: _accountKey, value: account);
+      final left = _leftMark((await _folders()).$1);
+      if (left.existsSync()) await left.delete();
+    } on PlatformException {
+      failures.add(
+        'Your phone did not save the session. You will have to sign in again next time.',
+      );
+    }
+    await _open(account);
+    await until(() => sections.isNotEmpty || loaded, const Duration(seconds: 15));
+  }
+
+  Future<void> _open(String account) async {
+    _isDemo = false;
+    final (files, cache) = await _folders();
+    _listen(rust.openAccount(account: account, files: files.path, cache: cache.path));
+  }
+
+  /// A file that is there from signing out until the next sign-in. While it is,
+  /// no session is opened, even one the keychain would not let go of.
+  static File _leftMark(Directory files) => File('${files.path}/signed-out');
+
+  static Future<(Directory, Directory)> _folders() =>
+      (getApplicationSupportDirectory(), getApplicationCacheDirectory()).wait;
+
+  void _listen(Stream<CoreEvent> events) {
+    _events?.cancel();
+    _forget();
+    _events = events.listen(_take);
+    _show(.open);
+  }
+
+  static Future<void> _forgetSession() async {
+    try {
+      await _keychain.delete(key: _accountKey);
+    } on PlatformException {
+      // The server ended it, or the mark keeps it from being used.
+    }
+  }
+
+  void _show(Stage next) {
+    stage = next;
+    notifyListeners();
+  }
+
+  /// Ends the session and deletes what the phone has of the account.
+  Future<void> signOut() async {
+    // First, so closing the app before the server answers does not undo it.
+    try {
+      if (!_isDemo) await _leftMark((await _folders()).$1).create();
+    } on FileSystemException {
+      // A full phone does not keep anyone signed in.
+    }
+    await _forgetSession();
+    rust.signOut();
+    await until(() => stage == .signedOut, const Duration(minutes: 1));
+  }
+
+  /// Drops everything about the workspace that was open.
+  void _forget() {
+    expired = false;
+    online = true;
+    loaded = false;
+    me = null;
+    teams = const [];
+    teamId = '';
+    sections = const [];
+    messages = const [];
+    activity = const [];
+    unreadMentions = 0;
+    unreadThreads = 0;
+    drafts = const [];
+    people = const [];
+    for (final kept in [channels, threads, avatars, customEmoji, _images]) {
+      kept.clear();
+    }
+    _imagesAsked.clear();
+    _held.clear();
+  }
 
   /// What arrived while a screen was sliding, for when it has stopped.
   final _held = <CoreEvent>[];
@@ -60,13 +209,15 @@ class MattyCore extends ChangeNotifier {
 
   void release() {
     if (--_holds > 0 || _held.isEmpty) return;
-    _held.forEach(_apply);
+    final held = [..._held];
     _held.clear();
+    held.forEach(_apply);
     notifyListeners();
   }
 
   void _take(CoreEvent event) {
-    if (_holds > 0) {
+    // Signing out does not wait: the screens it closes have nothing to show.
+    if (_holds > 0 && event is! CoreEvent_SignedOut) {
       _held.add(event);
       return;
     }
@@ -76,6 +227,14 @@ class MattyCore extends ChangeNotifier {
 
   void _apply(CoreEvent event) {
     switch (event) {
+      case CoreEvent_SignedOut():
+        _forget();
+        expired = event.expired;
+        stage = .signedOut;
+        if (expired) unawaited(_forgetSession());
+      case CoreEvent_Connection():
+        online = event.online;
+        loaded = event.loaded;
       case CoreEvent_Home():
         me = event.me;
         teams = event.teams;
