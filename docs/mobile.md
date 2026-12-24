@@ -22,8 +22,9 @@ look like the chat apps people already know, and need no learning.
   fit text at twice the size (`test/app_test.dart` checks both).
 - Text is 28 for a tab's title, 20 for the team, 17 for a channel's title, 16
   for messages and rows, 14 for headers and counts, and 13 for times. Boxes to
-  type in are 44 high, bars 52 and icons 20 or 24. Use these before adding a
-  new size.
+  type in are 44 high, bars 52, the tab bar 54, a row
+  of filters 32 as on the iPhone (with a 44 high tap area) and icons 20 or 24.
+  Use these before adding a new size.
 - Icons come from Lucide (`LucideIcons`), not Material's `Icons`.
 
 ## Run it
@@ -51,7 +52,8 @@ over and opens the demo workspace again.
 ## How the pieces fit
 
 ```
-apps/mobile/lib            Flutter screens: home, activity, conversation, message
+apps/mobile/lib            Flutter screens: home, activity, conversation, message, lists
+apps/mobile/lib/transitions.dart  how one screen slides over another
 apps/mobile/lib/core.dart  the latest of everything Rust sent
 apps/mobile/lib/src/rust   generated Dart: never edit it
         |
@@ -101,6 +103,11 @@ So a screen asks for what it needs when it opens, reads the rows from `Core`,
 and asks Rust to stop when it closes. `Conversation` in
 `lib/conversation.dart` is a complete example.
 
+**Nothing may move after a screen opens.** `openConversation` waits for the
+messages and pictures before it slides the screen in, at most half a second.
+While a screen slides, `Core` holds back what Rust sends (`Transitions`) and
+shows it when the slide ends. A test compares every frame.
+
 **A Rust `struct` becomes a Dart class, and an `enum` with data becomes a
 sealed class,** so Dart's `switch` tells you when you missed a case. `Vec<u8>`
 arrives as `Uint8List`, `Option<T>` as `T?`, and an `Err` or a panic as an
@@ -141,11 +148,12 @@ Rules:
 | Works | Not there yet |
 | --- | --- |
 | Teams, sections, channels, direct messages, with unread and mention counts | Signing in to a real server: only the demo workspace opens |
-| Messages as formatted blocks, the "New messages" line, older messages | Message previews in the channel list, presence, typing |
-| Threads, sending, reactions, saving a message | Editing and deleting, drafts, uploads |
+| Direct messages' last message and who is online, starting a new one | Last messages the phone has never loaded, typing |
+| Messages as formatted blocks, the "New messages" line, older messages | Searching messages: Search finds channels and people |
+| Threads and following them, sending, drafts, any emoji as a reaction, saving, pinning, marking unread | Editing and deleting, attaching files |
 | Activity: mentions of the user and followed threads with their newest reply | Older ones than the first page, mentions by keyword or group, opening a channel at the message |
 | Profile pictures, custom emoji, attached images | Other files, link previews, cards from integrations |
-| | Search, notifications, settings, translations |
+| | Notifications, settings, translations |
 
 ## Checks
 

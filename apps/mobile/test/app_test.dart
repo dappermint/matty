@@ -44,14 +44,18 @@ void main() {
   ChannelRow channel(String name) =>
       core.sections.expand((s) => s.channels).firstWhere((c) => c.name == name);
 
+  /// Until the conversation that was just asked for has slid in.
+  Future<void> opened(WidgetTester tester) async {
+    final before = find.byType(Conversation).evaluate().length;
+    await waitFor(tester, () => find.byType(Conversation).evaluate().length > before);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> openChannel(WidgetTester tester, String name) async {
     await tester.enterText(find.byType(TextField), name);
     await tester.pump();
     await tester.tap(find.widgetWithText(ChannelTile, name));
-    await tester.pumpAndSettle();
-    final id = channel(name).id;
-    await waitFor(tester, () => core.channels[id]?.isNotEmpty ?? false);
-    await tester.pump();
+    await opened(tester);
   }
 
   testWidgets('a channel opens and takes a message', (tester) async {
@@ -128,6 +132,96 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Thread'), findsOneWidget);
   });
 
+  testWidgets('nothing on a channel moves while it opens or after', (tester) async {
+    await open(tester);
+    Map<String, Offset> places() {
+      final page = find.byType(Conversation);
+      final texts = find.descendant(of: page, matching: find.byType(Text));
+      return {
+        for (final (index, text) in texts.evaluate().indexed)
+          '$index ${(text.widget as Text).data}': (text.renderObject! as RenderBox).localToGlobal(
+            .zero,
+            ancestor: tester.renderObject(page),
+          ),
+      };
+    }
+
+    // The second time, it still remembers the first.
+    for (final name in ['Launch v2', 'Launch v2', 'Design Crit']) {
+      if (find.byTooltip('Clear').evaluate().isNotEmpty) {
+        await tester.tap(find.byTooltip('Clear'));
+      }
+      await tester.enterText(find.byType(TextField), name);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ChannelTile, name));
+      Map<String, Offset>? first;
+      for (var frame = 0; frame < 80; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (find.byType(Conversation).evaluate().isNotEmpty) {
+          first ??= places();
+          expect(places(), first, reason: '$name, frame $frame');
+        }
+        // Rust has no time to answer before the first frames are drawn.
+        if (frame > 1) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        }
+      }
+      expect(find.byType(Message), findsWidgets);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+  }, variant: _phones);
+
+  testWidgets('a direct message starts from the list of people', (tester) async {
+    await open(tester);
+    await waitFor(tester, () => core.messages.any((row) => row.preview.isNotEmpty));
+    await tester.tap(find.byTooltip('New message').first);
+    await tester.pumpAndSettle();
+    await waitFor(tester, () => core.people.isNotEmpty);
+    await tester.enterText(find.byType(TextField), 'theo');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Theo Brandt'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Theo Brandt'), findsOneWidget);
+  });
+
+  testWidgets('what is written and not sent is a draft', (tester) async {
+    await open(tester);
+    await openChannel(tester, 'Launch v2');
+    await tester.enterText(find.byType(TextField), 'Half a thou');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await waitFor(tester, () => core.drafts.isNotEmpty);
+    await tester.tap(find.byTooltip('Clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drafts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Half a thou'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Half a thou'), findsOneWidget);
+  });
+
+  testWidgets('any emoji can be a reaction', (tester) async {
+    await open(tester);
+    await openChannel(tester, 'Launch v2');
+    final id = tester.widget<Message>(find.byType(Message).first).post.id;
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More emoji'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Search emoji'), 'pizza');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('🍕'));
+    await tester.pumpAndSettle();
+    await waitFor(
+      tester,
+      () => core.channels[channel('Launch v2').id]!
+          .firstWhere((p) => p.id == id)
+          .reactions
+          .any((r) => r.emoji == '🍕'),
+    );
+  });
+
   testWidgets('everything to tap is 44 points or more', (tester) async {
     final handle = tester.ensureSemantics();
     await open(tester);
@@ -137,6 +231,18 @@ void main() {
       await tester.pumpAndSettle();
       await check();
     }
+    for (final list in ['Threads', 'Drafts']) {
+      await tester.tap(find.text(list).first);
+      await tester.pumpAndSettle();
+      await check();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byTooltip('New message').first);
+    await tester.pumpAndSettle();
+    await check();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await openChannel(tester, 'Launch v2');
     await check();
     await tester.longPress(find.byType(Message).first);
@@ -159,6 +265,10 @@ void main() {
         await tester.tap(tabNamed(tab));
         await tester.pumpAndSettle();
       }
+      await tester.tap(find.byTooltip('New message').first);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       for (final name in ['Formatting Tour', 'Launch v2']) {
         await openChannel(tester, name);
         await tester.fling(find.byType(ListView).last, const Offset(0, 3000), 3000);
