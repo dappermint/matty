@@ -24,6 +24,7 @@ look like the chat apps people already know, and need no learning.
   for messages and rows, 14 for headers and counts, and 13 for times. Boxes to
   type in are 44 high, bars 52 and icons 20 or 24. Use these before adding a
   new size.
+- Icons come from Lucide (`LucideIcons`), not Material's `Icons`.
 
 ## Run it
 
@@ -50,7 +51,7 @@ over and opens the demo workspace again.
 ## How the pieces fit
 
 ```
-apps/mobile/lib            Flutter screens: home, conversation, message
+apps/mobile/lib            Flutter screens: home, activity, conversation, message
 apps/mobile/lib/core.dart  the latest of everything Rust sent
 apps/mobile/lib/src/rust   generated Dart: never edit it
         |
@@ -141,7 +142,8 @@ Rules:
 | --- | --- |
 | Teams, sections, channels, direct messages, with unread and mention counts | Signing in to a real server: only the demo workspace opens |
 | Messages as formatted blocks, the "New messages" line, older messages | Message previews in the channel list, presence, typing |
-| Threads, sending, reactions, saving a message | Editing and deleting, drafts, uploads, the list of threads |
+| Threads, sending, reactions, saving a message | Editing and deleting, drafts, uploads |
+| Activity: mentions of the user and followed threads with their newest reply | Older ones than the first page, mentions by keyword or group, opening a channel at the message |
 | Profile pictures, custom emoji, attached images | Other files, link previews, cards from integrations |
 | | Search, notifications, settings, translations |
 

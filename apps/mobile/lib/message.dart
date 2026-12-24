@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -61,7 +62,7 @@ class const Message(
                           Text(Moment(post.createdAt).time(context), style: quiet),
                           if (post.saved)
                             Icon(
-                              Icons.bookmark,
+                              LucideIcons.bookmark,
                               size: 14,
                               color: colors.primary,
                               semanticLabel: 'Saved',
@@ -335,7 +336,8 @@ List<TextSpan> emojiSized(String text, TextStyle style, {GestureRecognizer? reco
 const _mono = TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['Roboto Mono', 'monospace']);
 
 /// Runs of styled text, with links to tap and custom emoji in line.
-class const SpanText(final List<Span> spans, {super.key}) extends StatefulWidget {
+class const SpanText(final List<Span> spans, {super.key, final int? maxLines})
+    extends StatefulWidget {
   @override
   State<SpanText> createState() => _SpanTextState();
 }
@@ -367,6 +369,8 @@ class _SpanTextState extends State<SpanText> {
     return Text.rich(
       // Every line the same height, with emoji or without.
       strutStyle: .fromTextStyle(base, forceStrutHeight: true),
+      maxLines: widget.maxLines,
+      overflow: widget.maxLines == null ? null : .ellipsis,
       TextSpan(
         children: [
           for (final span in widget.spans)
@@ -476,20 +480,20 @@ Future<void> showMessageMenu(
             if (onOpenThread != null)
               ListTile(
                 minTileHeight: 52,
-                leading: const Icon(Icons.reply),
+                leading: const Icon(LucideIcons.reply),
                 title: const Text('Reply in thread'),
                 onTap: () => close(onOpenThread),
               ),
             ListTile(
               minTileHeight: 52,
-              leading: Icon(post.saved ? Icons.bookmark : Icons.bookmark_border),
+              leading: Icon(post.saved ? LucideIcons.bookmarkMinus : LucideIcons.bookmark),
               title: Text(post.saved ? 'Remove from saved' : 'Save message'),
               onTap: () => close(() => rust.setSaved(postId: post.id, saved: !post.saved)),
             ),
             if (post.source.isNotEmpty)
               ListTile(
                 minTileHeight: 52,
-                leading: const Icon(Icons.copy),
+                leading: const Icon(LucideIcons.copy),
                 title: const Text('Copy text'),
                 onTap: () => close(() => Clipboard.setData(ClipboardData(text: post.source))),
               ),
