@@ -66,7 +66,7 @@ on:
     - cron: "17 3 * * 1"
 
 concurrency:
-  group: release
+  group: release-timing
   cancel-in-progress: false
 
 permissions:
@@ -197,7 +197,7 @@ jobs:
   build:
     name: macos universal
     needs: plan
-    if: needs.plan.outputs.build == 'true'
+    if: false
     runs-on: ${{ (needs.plan.outputs.publish == 'true' || inputs.hosted_desktop) && 'macos-15' || fromJSON(vars.KARYA_MACOS_RUNNER || vars.MATTY_MACOS_RUNNER || '"macos-15"') }}
     timeout-minutes: 90
     outputs:
@@ -366,7 +366,7 @@ jobs:
     # Pinned, not ubuntu-latest: the binary links against the builder's
     # glibc, and a newer image (glibc 2.43) made rc.4 to 1.0.0 need it,
     # so they would not start on Ubuntu 24.04 or Debian 13.
-    runs-on: ${{ needs.plan.outputs.publish == 'true' && 'ubuntu-24.04' || fromJSON(vars.KARYA_LINUX_RUNNER || vars.MATTY_LINUX_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ needs.plan.outputs.publish == 'true' && 'ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -822,7 +822,7 @@ jobs:
       always() && needs.plan.result == 'success' &&
       (needs.plan.outputs.build == 'true' ||
        (needs.plan.outputs.web_only == 'true' && needs.web-reuse.outputs.run_id == ''))
-    runs-on: ${{ needs.plan.outputs.publish == 'true' && 'ubuntu-latest' || fromJSON(vars.KARYA_LINUX_RUNNER || vars.MATTY_LINUX_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ needs.plan.outputs.publish == 'true' && 'ubuntu-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
