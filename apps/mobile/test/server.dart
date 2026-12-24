@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 /// A small stand-in for a Mattermost server: one team, a few channels, and
 /// `ada`, whose password is `right`. It keeps what it is sent until it stops.
@@ -31,6 +32,42 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('cyd', 'dm', 'Do you have a minute?'),
     ].indexed)
       _post('post$index', user, channel, text, DateTime(2026, 12, 1, 9, index)),
+    {
+      ..._post('build', 'cyd', 'design', '', DateTime(2026, 12, 1, 10)),
+      'props': {
+        'attachments': [
+          {
+            'color': 'good',
+            'pretext': 'Deploy to **staging** finished',
+            'author_name': 'Build',
+            'title': 'Build 1842',
+            'title_link': 'https://example.com/1842',
+            'text': 'All 1,284 tests passed.',
+            'fields': [
+              {'title': 'Branch', 'value': 'main'},
+              {'title': 'Minutes', 'value': 4},
+            ],
+            'footer': 'Example CI',
+          },
+        ],
+      },
+    },
+    {
+      ..._post('plan', 'bea', 'design', 'The plan, for Monday.', DateTime(2026, 12, 1, 10, 9)),
+      'file_ids': ['plan'],
+      'metadata': {
+        'files': [
+          {
+            'id': 'plan',
+            'post_id': 'plan',
+            'name': 'Launch plan.csv',
+            'extension': 'csv',
+            'size': 64,
+            'mime_type': 'text/csv',
+          },
+        ],
+      },
+    },
   ];
   int _made = 0;
 
@@ -155,6 +192,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         ..write('<p>Signed in.</p><script>window.location.href = "$link"</script>');
       return request.response.close().ignore();
     }
+    if (path.startsWith('files')) return _file(request, path);
     final sent = await utf8.decodeStream(request);
     final body = sent.startsWith('{') || sent.startsWith('[') ? jsonDecode(sent) : null;
     final (status, answer) = _route(request, path, body);
@@ -164,6 +202,58 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ..headers.contentType = ContentType.json
       ..write(jsonEncode(answer));
     await request.response.close();
+  }
+
+  /// Each file's name and contents, by id.
+  final _files = <String, (String, List<int>)>{
+    'plan': (
+      'Launch plan.csv',
+      utf8.encode('Step,Owner,Day\nIcons,Bea,Monday\nPage,Cyd,Tuesday\nLaunch,Ada,Friday\n'),
+    ),
+  };
+
+  Future<void> _file(HttpRequest request, String path) async {
+    final response = request.response;
+    if (request.method == 'POST') {
+      final parts = await request.fold(BytesBuilder(), (all, some) => all..add(some));
+      // One character for each byte, so that text finds its way in them.
+      final text = latin1.decode(parts.takeBytes());
+      final name = RegExp('filename="([^"]+)"').firstMatch(text)!;
+      final boundary = '\r\n--${request.headers.contentType!.parameters['boundary']}';
+      final from = text.indexOf('\r\n\r\n', name.end) + 4;
+      final id = 'file${_files.length}';
+      _files[id] = (name[1]!, latin1.encode(text.substring(from, text.indexOf(boundary, from))));
+      response
+        ..statusCode = 201
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({
+            'file_infos': [_info(id)],
+            'client_ids': <String>[],
+          }),
+        );
+    } else {
+      response.add(_files[path.split('/')[1]]!.$2);
+    }
+    if (_log) stdout.writeln('${response.statusCode} ${request.method} ${request.uri}');
+    await response.close();
+  }
+
+  Map<String, Object?> _info(String id, [String post = '']) {
+    final (name, bytes) = _files[id]!;
+    final kind = name.split('.').last.toLowerCase();
+    final picture = const ['png', 'jpg', 'jpeg', 'gif'].contains(kind);
+    return {
+      'id': id,
+      'post_id': post,
+      'name': name,
+      'extension': kind,
+      'size': bytes.length,
+      'mime_type': picture ? 'image/$kind' : 'application/octet-stream',
+      'width': picture ? 800 : 0,
+      'height': picture ? 600 : 0,
+      'has_preview_image': picture,
+    };
   }
 
   (int, Object?) _route(HttpRequest request, String path, Object? body) {
@@ -327,9 +417,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   }
 
   Map<String, Object?> _write(Map<String, Object?> sent) {
+    final id = 'made${++_made}';
     final post = {
       ..._post(
-        'made${++_made}',
+        id,
         'ada',
         sent['channel_id']! as String,
         sent['message']! as String,
@@ -338,6 +429,11 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         files: sent['file_ids'],
       ),
       'pending_post_id': sent['pending_post_id'],
+      'metadata': {
+        'files': [
+          for (final file in sent['file_ids'] as List? ?? const []) _info(file as String, id),
+        ],
+      },
     };
     _posts.add(post);
     _tell('posted', {'post': jsonEncode(post)}, post['channel_id']! as String);
