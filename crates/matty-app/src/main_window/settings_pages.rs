@@ -2677,6 +2677,12 @@ impl MainWindow {
                 t!("prefs-next-unread"),
                 t!("prefs-next-unread-detail"),
                 flag!(settings.next_unread_link),
+            ))
+            .row(local_row(
+                "preferences.fold-bot-posts",
+                t!("prefs-fold-bot-posts"),
+                t!("prefs-fold-bot-posts-detail"),
+                flag!(settings.fold_bot_posts),
             ));
         if threads_on {
             unread = unread.row(

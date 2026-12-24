@@ -776,6 +776,9 @@ settings! {
     /// The end of a channel offers the next unread one (#1857); off, it
     /// ends at the newest message, and only the shortcut goes on.
     next_unread_link: bool = true;
+    /// Runs of bot and integration posts fold into one line with Show
+    /// (#1724). Off, each of them shows on its own.
+    fold_bot_posts: bool;
     /// Once a day, read threads quiet for a month are unfollowed (#1899).
     auto_unfollow_quiet: bool;
     /// The day that last happened, as `YYYY-MM-DD`.

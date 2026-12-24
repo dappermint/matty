@@ -2339,13 +2339,19 @@ fn toggle_listed(list: &mut Vec<String>, id: &str) {
     }
 }
 
-/// Takes what `hidden` names out of `rows`, then folds runs of bot and
-/// integration posts unless those are hidden altogether.
-fn shape(rows: &mut Vec<Row>, posts: &[Post], hidden: Hidden, unfolded: &HashSet<SharedString>) {
+/// Takes what `hidden` names out of `rows`, then, when `fold` is on, folds
+/// runs of bot and integration posts unless those are hidden altogether.
+fn shape(
+    rows: &mut Vec<Row>,
+    posts: &[Post],
+    hidden: Hidden,
+    fold: bool,
+    unfolded: &HashSet<SharedString>,
+) {
     if hidden.any() {
         drop_hidden_rows(rows, posts, hidden);
     }
-    if !hidden.integrations {
+    if fold && !hidden.integrations {
         fold_rows(rows, posts, unfolded);
     }
 }
@@ -3346,6 +3352,9 @@ pub struct ChannelView {
     /// The "Check where others can read" setting the menu was built
     /// with (#1812).
     guard_outside: bool,
+    /// The "Group runs of bot posts" setting the rows were shaped with
+    /// (#1724).
+    fold_bots: bool,
     /// The post whose right-click menu was opened last; its hover bar
     /// hides while that menu is open, as the menu holds the same actions.
     context_post: Option<SharedString>,
@@ -4154,6 +4163,12 @@ impl ChannelView {
                     this.rebuild_header_menu(cx);
                     cx.notify();
                 }
+                // "Group runs of bot posts" folds or opens them in place.
+                let fold = store.read(cx).get().fold_bot_posts;
+                if this.fold_bots != fold {
+                    this.fold_bots = fold;
+                    this.reshape(cx);
+                }
             },
         )
         .detach();
@@ -4257,6 +4272,7 @@ impl ChannelView {
             dimmed: false,
             relative_tick: None,
             guard_outside: false,
+            fold_bots: crate::settings::get(cx).fold_bot_posts,
             context_post: None,
             model: None,
             rows: Rc::new(rows),
@@ -4884,7 +4900,7 @@ impl ChannelView {
             drop_hidden_rows(rows, &model.posts, hide);
         }
         // Only the new rows fold (#1724): nothing already shown moves.
-        if !hide.integrations {
+        if self.fold_bots && !hide.integrations {
             let mut fresh = rows.split_off(before.saturating_sub(1).min(rows.len()));
             fold_rows(&mut fresh, &model.posts, &self.unfolded);
             rows.append(&mut fresh);
@@ -5959,7 +5975,13 @@ impl ChannelView {
         let mut rows = Vec::new();
         if let Some(model) = &self.model {
             rows = model.rows();
-            shape(&mut rows, &model.posts, self.hidden(cx), &self.unfolded);
+            shape(
+                &mut rows,
+                &model.posts,
+                self.hidden(cx),
+                self.fold_bots,
+                &self.unfolded,
+            );
         }
         Rc::new(rows)
     }
@@ -11756,6 +11778,43 @@ mod tests {
             &HashSet::from([SharedString::from("b0")]),
         );
         assert_eq!(opened, rows);
+    }
+
+    #[test]
+    fn bot_runs_fold_only_when_the_setting_is_on() {
+        let bot = |id: &str| Post {
+            tag: Some(crate::profile::AuthorTag::Bot),
+            ..post(id, "Today")
+        };
+        let posts: Vec<Post> = ["b0", "b1", "b2", "b3", "b4"].map(bot).into();
+        let rows: Vec<Row> = std::iter::once(Row::Day("Today".into()))
+            .chain((0..posts.len()).map(Row::Post))
+            .collect();
+        let mut shown = rows.clone();
+        shape(
+            &mut shown,
+            &posts,
+            Hidden::default(),
+            false,
+            &HashSet::new(),
+        );
+        assert_eq!(shown, rows);
+        let mut folded = rows.clone();
+        shape(
+            &mut folded,
+            &posts,
+            Hidden::default(),
+            true,
+            &HashSet::new(),
+        );
+        assert_eq!(
+            folded,
+            vec![
+                Row::Day("Today".into()),
+                Row::Fold { first: 0, last: 3 },
+                Row::Post(4),
+            ]
+        );
     }
 
     #[test]
