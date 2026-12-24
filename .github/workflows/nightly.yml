@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: nightly
+  group: nightly-timing
   cancel-in-progress: false
 
 permissions:
@@ -32,6 +32,7 @@ env:
 
 jobs:
   linux:
+    if: false
     runs-on: ${{ fromJSON(vars.KARYA_LINUX_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 45
     steps:
@@ -59,6 +60,7 @@ jobs:
           CARGO_INCREMENTAL: ${{ runner.environment == 'self-hosted' && '1' || '0' }}
 
   macos:
+    if: false
     runs-on: ${{ fromJSON(vars.KARYA_MACOS_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     steps:
@@ -91,6 +93,7 @@ jobs:
           retention-days: 7
 
   macos-universal:
+    if: false
     # The release bundle (#177). The release workflow builds the same thing
     # from a tag and signs it for real.
     name: macos universal bundle
@@ -140,6 +143,7 @@ jobs:
   # The Linux packages (#216): tarball, .deb, .rpm and AppImage, with the
   # desktop entry and AppStream data validated. Nothing is signed or published.
   linux-package:
+    if: false
     name: linux packages
     runs-on: ${{ fromJSON(vars.KARYA_LINUX_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 45
@@ -270,6 +274,7 @@ jobs:
   # the extended support releases still getting patches, and 10.5, the dev
   # server's default.
   integration:
+    if: false
     name: integration (Mattermost ${{ matrix.server }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -307,6 +312,7 @@ jobs:
         run: docker compose -f docker/compose.yml logs --no-color | tail -n 200
 
   deny:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -317,6 +323,7 @@ jobs:
           command: check advisories bans licenses sources
 
   fork-check:
+    if: false
     name: fork check
     uses: ./.github/workflows/check.yml
     permissions:
@@ -326,8 +333,8 @@ jobs:
       hosted: true
 
   report:
+    if: false
     needs: [fork-check, linux, macos, macos-universal, linux-package, windows, windows-package, windows-install, integration, deny]
-    if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

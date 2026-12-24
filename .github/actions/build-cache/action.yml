@@ -9,7 +9,7 @@ inputs:
     required: true
   save:
     description: Whether this job saves the cache. Only master's caches reach other branches.
-    default: ${{ github.ref == 'refs/heads/master' }}
+    default: 'true'
 runs:
   using: composite
   steps:
