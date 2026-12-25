@@ -5,7 +5,7 @@
 pub enum InviteLink {
     /// An invite for this server: its `id`.
     Invite(String),
-    /// A link to another server, by host.
+    /// A link to another server, by host and unusual port.
     OtherServer(String),
     /// Not an invite link.
     Invalid,
@@ -27,12 +27,18 @@ pub fn invite_link(text: &str, server: &str) -> InviteLink {
     let Some((_, id)) = id.filter(|(_, id)| bare(id)) else {
         return InviteLink::Invalid;
     };
-    let host = link.host_str().unwrap_or_default();
-    let server = url::Url::parse(server).ok();
-    match server.as_ref().and_then(url::Url::host_str) {
-        Some(server) if !host.eq_ignore_ascii_case(server) => {
-            InviteLink::OtherServer(host.to_owned())
-        }
+    // The host, and the port when it isn't the scheme's usual one.
+    let place = |url: &url::Url| {
+        let host = url.host_str()?.to_owned();
+        Some(
+            url.port()
+                .map_or(host.clone(), |port| format!("{host}:{port}")),
+        )
+    };
+    let server = url::Url::parse(server).ok().as_ref().and_then(place);
+    let host = place(&link).unwrap_or_default();
+    match server {
+        Some(server) if !host.eq_ignore_ascii_case(&server) => InviteLink::OtherServer(host),
         _ => InviteLink::Invite(id.into_owned()),
     }
 }
@@ -96,5 +102,30 @@ mod tests {
             InviteLink::Invalid
         );
         assert_eq!(invite_link("not a link", server), InviteLink::Invalid);
+    }
+
+    #[test]
+    fn an_invite_link_on_another_port_is_for_another_server() {
+        let id = |host: &str| format!("{host}/signup_user_complete/?id=abc123");
+        let here = "https://chat.example.com:8443";
+        assert_eq!(
+            invite_link(&id("https://chat.example.com:9443"), here),
+            InviteLink::OtherServer("chat.example.com:9443".into())
+        );
+        assert_eq!(
+            invite_link(&id("https://chat.example.com"), here),
+            InviteLink::OtherServer("chat.example.com".into())
+        );
+        assert_eq!(
+            invite_link(&id(here), here),
+            InviteLink::Invite("abc123".into())
+        );
+        // The usual port, written out or not, and with or without https.
+        for link in ["https://chat.example.com:443", "http://chat.example.com"] {
+            assert_eq!(
+                invite_link(&id(link), "https://chat.example.com"),
+                InviteLink::Invite("abc123".into())
+            );
+        }
     }
 }

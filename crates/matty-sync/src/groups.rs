@@ -4,7 +4,8 @@ use matty_api::models::Group;
 
 use crate::mentions::CHANNEL_WIDE;
 
-/// The server's limit on a group's name and `@name`.
+/// The server's limit on a group's `@name`, which the web app puts on its
+/// name too.
 pub const MAX_NAME: usize = 64;
 
 /// Whether `@name` mentions `group`.

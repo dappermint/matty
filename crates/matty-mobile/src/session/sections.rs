@@ -63,6 +63,34 @@ fn is_drawn(section: &SidebarSection) -> bool {
     section.kind != "direct_messages" && (section.kind == "custom" || !section.channels.is_empty())
 }
 
+/// Whether a channel is in the section of unread ones at the top, when the
+/// user has that.
+fn is_gathered(channel: &SidebarChannel, gathers: bool) -> bool {
+    let unread = channel.unreads.messages > 0 && !channel.muted;
+    gathers && (unread || channel.unreads.mentions > 0)
+}
+
+/// Where a section goes to be past the one Home shows before or after it. One
+/// whose channels are all in the section of unread ones does not show.
+fn place_beside(
+    sections: &[SidebarSection],
+    section_id: &str,
+    up: bool,
+    gathers: bool,
+) -> Option<usize> {
+    let shows = |section: &SidebarSection| {
+        let mut channels = section.channels.iter();
+        is_drawn(section)
+            && (section.kind == "custom" || channels.any(|one| !is_gathered(one, gathers)))
+    };
+    let at = sections.iter().position(|s| s.id == section_id)?;
+    if up {
+        sections[..at].iter().rposition(shows)
+    } else {
+        Some(at + 1 + sections[at + 1..].iter().position(shows)?)
+    }
+}
+
 impl State {
     /// The open team's sections, those with direct messages too, which can be
     /// listed under the team or under none.
@@ -114,13 +142,7 @@ impl State {
 
     fn place_beside(&self, section_id: &str, up: bool) -> Option<usize> {
         let sections = self.sidebars.get(&self.team)?;
-        let at = sections.iter().position(|s| s.id == section_id)?;
-        if up {
-            sections[..at].iter().rposition(is_drawn)
-        } else {
-            let after = sections[at + 1..].iter().position(is_drawn)?;
-            Some(at + 1 + after)
-        }
+        place_beside(sections, section_id, up, self.me.display.group_unreads)
     }
 
     fn channel_place(&self, channel_id: &str) -> ChannelPlace {
@@ -130,9 +152,13 @@ impl State {
         let direct = self
             .channel(channel_id)
             .is_some_and(|channel| matches!(channel.kind.as_str(), "D" | "G"));
-        // Only a section in the user's own order has a next and a last place.
+        let gathered = self
+            .channel(channel_id)
+            .is_some_and(|channel| is_gathered(channel, self.me.display.group_unreads));
+        // Only a section in the user's own order has a next and a last place,
+        // and the one of unread channels has its own order.
         let by_hand = section
-            .filter(|section| Sorting::of(section) == Sorting::Manual)
+            .filter(|section| Sorting::of(section) == Sorting::Manual && !gathered)
             .map(|section| &section.channels);
         ChannelPlace {
             section_id: section.map(|s| s.id.clone()).unwrap_or_default(),
@@ -159,4 +185,68 @@ impl State {
 /// The most characters in a section's name.
 pub fn longest_name() -> u32 {
     MAX_NAME as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matty_store::sidebar::Unreads;
+
+    fn channel(messages: i64, mentions: i64, muted: bool) -> SidebarChannel {
+        SidebarChannel {
+            id: String::new(),
+            kind: "O".into(),
+            name: String::new(),
+            display_name: String::new(),
+            dm_user_id: None,
+            dm_user: None,
+            unreads: Unreads {
+                messages,
+                mentions,
+                ..Unreads::default()
+            },
+            muted,
+            last_post_at: 0,
+            active_at: 0,
+            last_viewed_at: 0,
+            shared: false,
+            purpose: String::new(),
+        }
+    }
+
+    fn section(id: &str, kind: &str, channels: Vec<SidebarChannel>) -> SidebarSection {
+        SidebarSection {
+            id: id.into(),
+            kind: kind.into(),
+            display_name: String::new(),
+            sorting: String::new(),
+            collapsed: false,
+            muted: false,
+            channels,
+        }
+    }
+
+    #[test]
+    fn a_section_moves_past_those_that_do_not_show() {
+        let sections = [
+            section("work", "custom", Vec::new()),
+            section("favorites", "favorites", vec![channel(2, 0, false)]),
+            section("channels", "channels", vec![channel(0, 0, false)]),
+            section("direct", "direct_messages", vec![channel(0, 0, false)]),
+        ];
+        let past = |id, up, gathers| place_beside(&sections, id, up, gathers);
+        assert_eq!(past("channels", true, false), Some(1));
+        // Its only channel is with the unread ones, so nothing would move.
+        assert_eq!(past("channels", true, true), Some(0));
+        assert_eq!(past("work", false, true), Some(2));
+        assert_eq!(past("channels", false, true), None);
+    }
+
+    #[test]
+    fn unread_channels_are_gathered_as_home_shows_them() {
+        assert!(is_gathered(&channel(1, 0, false), true));
+        assert!(!is_gathered(&channel(1, 0, false), false));
+        assert!(!is_gathered(&channel(1, 0, true), true));
+        assert!(is_gathered(&channel(1, 1, true), true));
+    }
 }

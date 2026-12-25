@@ -293,7 +293,7 @@ void main() {
 
     // Bea has no direct message with Ada yet, so the server makes it.
     await forward('See you there.');
-    await tester.enterText(find.byType(TextField), 'bea');
+    await tester.enterText(find.byType(TextField), '@bea');
     await waitFor(tester, () => shows('Bea Ortiz'));
     await tester.tap(find.text('Bea Ortiz').last);
     await tester.pumpAndSettle();

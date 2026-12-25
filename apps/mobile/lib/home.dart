@@ -121,7 +121,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
   bool _shows(ChannelSection section, ChannelRow row) => _filter.isEmpty
       // A closed category still shows what is unread, as in Mattermost.
       ? !_closed(section) || row.unread || row.mentions > 0
-      : row.name.toLowerCase().contains(_filter);
+      : row.matches(_filter);
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +132,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
     ];
     final people = _filter.isEmpty
         ? const <ChannelRow>[]
-        : core.messages.where((row) => row.name.toLowerCase().contains(_filter)).toList();
+        : core.messages.where((row) => row.matches(_filter)).toList();
     final screen = Scaffold(
       appBar: AppBar(title: const TeamTitle(), actions: const [NewMessageButton()]),
       body: CustomScrollView(
@@ -448,9 +448,7 @@ class _MessagesTabState extends State<MessagesTab> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = Core.of(context).messages
-        .where((row) => row.name.toLowerCase().contains(_filter))
-        .toList();
+    final rows = Core.of(context).messages.where((row) => row.matches(_filter)).toList();
     return Scaffold(
       appBar: AppBar(
         title: Text('Messages', style: TextTheme.of(context).headlineMedium),

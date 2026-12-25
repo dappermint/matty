@@ -785,9 +785,20 @@ class const PeopleList(
 }
 
 extension PersonSearch on PersonRow {
-  /// [filter] is in lower case.
-  bool matches(String filter) => name.toLowerCase().contains(filter) || username.contains(filter);
+  /// [filter] is in lower case, and can be an @username.
+  bool matches(String filter) {
+    final wanted = _withoutAt(filter);
+    return name.toLowerCase().contains(wanted) || username.contains(wanted);
+  }
 }
+
+extension ChannelSearch on ChannelRow {
+  /// The same for a channel, or for the person a direct message is with.
+  bool matches(String filter) =>
+      name.toLowerCase().contains(userId == null ? filter : _withoutAt(filter));
+}
+
+String _withoutAt(String filter) => filter.replaceFirst(RegExp('^@+'), '');
 
 /// One person in a list. With [chosen] it can be ticked.
 class const PersonTile(
