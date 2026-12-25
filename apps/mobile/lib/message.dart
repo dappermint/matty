@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,18 +34,36 @@ class const Message(
     final colors = ColorScheme.of(context);
     final text = TextTheme.of(context);
     final quiet = text.bodySmall!.copyWith(color: colors.onSurfaceVariant);
-    // Large text leaves no room for more than the name and the time.
+    // Large text leaves no room for more than the name.
     final roomy = MediaQuery.textScalerOf(context).scale(16) < 24;
-    return InkWell(
+    final time = Moment(post.createdAt).time(context);
+    final name = _author(
+      context,
+      Text(
+        post.author,
+        overflow: .ellipsis,
+        style: text.bodyLarge!.copyWith(fontWeight: .w600),
+      ),
+    );
+    final marks = [
+      if (post.bot) const BotTag(),
+      Text(time, style: quiet),
+      if (post.saved)
+        Icon(LucideIcons.bookmark, size: 14, color: colors.primary, semanticLabel: 'Saved'),
+      if (post.pinned)
+        Icon(LucideIcons.pin, size: 14, color: colors.onSurfaceVariant, semanticLabel: 'Pinned'),
+    ];
+    void menu() => showMessageMenu(
+      context,
+      post,
+      onOpenThread: onOpenThread,
+      onEdit: onEdit,
+      onDelete: onDelete,
+    );
+    final message = InkWell(
       onLongPress: () {
         HapticFeedback.mediumImpact();
-        showMessageMenu(
-          context,
-          post,
-          onOpenThread: onOpenThread,
-          onEdit: onEdit,
-          onDelete: onDelete,
-        );
+        menu();
       },
       child: Opacity(
         opacity: post.sending ? .5 : 1,
@@ -65,41 +84,20 @@ class const Message(
                 child: Column(
                   crossAxisAlignment: .start,
                   children: [
-                    if (showsAuthor)
+                    if (showsAuthor && roomy)
                       Row(
                         crossAxisAlignment: .baseline,
                         textBaseline: .alphabetic,
                         spacing: 8,
                         children: [
-                          Flexible(
-                            child: _author(
-                              context,
-                              Text(
-                                post.author,
-                                overflow: .ellipsis,
-                                style: text.bodyLarge!.copyWith(fontWeight: .w600),
-                              ),
-                            ),
-                          ),
-                          if (post.bot && roomy) const BotTag(),
-                          Text(Moment(post.createdAt).time(context), style: quiet),
-                          if (post.saved)
-                            Icon(
-                              LucideIcons.bookmark,
-                              size: 14,
-                              color: colors.primary,
-                              semanticLabel: 'Saved',
-                            ),
-                          if (post.pinned)
-                            Icon(
-                              LucideIcons.pin,
-                              size: 14,
-                              color: colors.onSurfaceVariant,
-                              semanticLabel: 'Pinned',
-                            ),
+                          Flexible(child: name),
+                          ...marks,
                         ],
-                      ),
-                    if (showsAuthor && post.bot && !roomy) const BotTag(),
+                      )
+                    else if (showsAuthor) ...[
+                      name,
+                      Wrap(spacing: 8, crossAxisAlignment: .center, children: marks),
+                    ],
                     if (post.priority case final priority?) PriorityTag(priority),
                     if (post.aiGenerated case final by?)
                       Row(
@@ -210,6 +208,18 @@ class const Message(
           ),
         ),
       ),
+    );
+    // The eye has the name above for a message that follows another, and a
+    // finger can hold it.
+    return Semantics(
+      container: true,
+      label: switch (showsAuthor) {
+        true => null,
+        false when post.author.isEmpty => time,
+        false => '${post.author}, $time',
+      },
+      customSemanticsActions: {const CustomSemanticsAction(label: 'Message actions'): menu},
+      child: message,
     );
   }
 
@@ -404,19 +414,21 @@ class const Reaction(final ReactionChip chip, {super.key, required final PostRow
     final colors = ColorScheme.of(context);
     final scaler = MediaQuery.textScalerOf(context);
     final picture = chip.custom ? Core.of(context).customEmoji[chip.name] : null;
+    final onTap = post.canReact
+        ? () {
+            HapticFeedback.selectionClick();
+            rust.toggleReaction(postId: post.id, name: chip.name);
+          }
+        : null;
     return Semantics(
       container: true,
       button: post.canReact,
       selected: chip.mine,
+      onTap: onTap,
       label: '${chip.name.replaceAll('_', ' ')}, ${chip.count}',
       excludeSemantics: true,
       child: InkWell(
-        onTap: post.canReact
-            ? () {
-                HapticFeedback.selectionClick();
-                rust.toggleReaction(postId: post.id, name: chip.name);
-              }
-            : null,
+        onTap: onTap,
         child: Padding(
           padding: const .symmetric(vertical: 7),
           child: Container(

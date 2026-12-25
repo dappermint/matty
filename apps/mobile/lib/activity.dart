@@ -104,7 +104,7 @@ class const ActivityTile(final ActivityRow row, {super.key}) extends StatelessWi
     final quiet = text.bodySmall!.copyWith(color: colors.onSurfaceVariant);
     return Semantics(
       button: true,
-      hint: row.unread ? 'Unread' : null,
+      label: row.unread ? 'Unread' : null,
       child: InkWell(
         onTap: () => openConversation(
           context,

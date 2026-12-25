@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2_platform_interface/flutter_web_auth_2_platform_interface.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
@@ -23,6 +24,7 @@ import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
 import 'package:matty/sign_in.dart';
+import 'package:matty/src/rust/api/actions.dart' as rust;
 import 'package:matty/src/rust/api/rows.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -2161,6 +2163,81 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(shows('Urgent') || shows('Acknowledge'), isFalse);
+    core.dispose();
+  });
+
+  testWidgets('a screen reader gets who, when and what can be done', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await begin(tester);
+    final at = DateTime(2026, 12, 2, 9, 41);
+    server
+      ..say('bea', 'design', 'First', at: at)
+      ..say(
+        'bea',
+        'design',
+        'Second',
+        at: at.add(const Duration(minutes: 1)),
+        metadata: {
+          'reactions': [
+            {'user_id': 'cyd', 'emoji_name': 'tada', 'create_at': 1},
+          ],
+        },
+      )
+      ..hook('cyd', 'design', 'Look here, @ada.', name: 'Alerts', mentions: ['ada']);
+    final hooked = server.last;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Activity'));
+    final mention = find.textContaining('Alerts mentioned you', findRichText: true);
+    await waitFor(tester, () => mention.evaluate().isNotEmpty);
+    expect(tester.getSemantics(mention).label, startsWith('Unread\n'));
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design'));
+    Finder message(String text) => find.ancestor(
+      of: find.textContaining(text, findRichText: true),
+      matching: find.byType(Message),
+    );
+    await waitFor(tester, () => message('Second').evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+
+    final second = tester.getSemantics(message('Second'));
+    expect(second.label, startsWith('Bea Ortiz, 9:42 AM\nSecond'));
+    // Those with the name above their text say it once.
+    expect('Bea Ortiz'.allMatches(tester.getSemantics(message('First')).label), hasLength(1));
+
+    final chip = tester.getSemantics(find.bySemanticsLabel('tada, 1'));
+    expect(chip.getSemanticsData().hasAction(.tap), isTrue);
+    chip.owner!.performAction(chip.id, .tap);
+    await waitFor(tester, () => find.bySemanticsLabel('tada, 2').evaluate().isNotEmpty);
+
+    const action = CustomSemanticsAction(label: 'Message actions');
+    final id = CustomSemanticsAction.getIdentifier(action);
+    expect(second.getSemanticsData().customSemanticsActionIds, contains(id));
+    second.owner!.performAction(second.id, .customAction, id);
+    await tester.pumpAndSettle();
+    expect(shows('Copy text'), isTrue);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // A long name, a tag and both marks, at the largest text on a small phone.
+    unawaited(rust.setSaved(postId: hooked, saved: true));
+    unawaited(rust.setPinned(postId: hooked, pinned: true));
+    await waitFor(tester, () {
+      final post = core.channels['design']!.last;
+      return post.saved && post.pinned;
+    });
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    expect(message('Look here'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
     core.dispose();
   });
 
