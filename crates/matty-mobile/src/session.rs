@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 use matty_api::capabilities::{SyncedProfile, service_name};
 use matty_api::models::{
-    Channel, ChannelMember, CustomStatus, Draft, EmbedKind, FileInfo, MessageAttachment,
-    NameFormat, OpenDialogRequest, Post, PostEmbed, Session as SignIn, User, display_name_as,
+    BookmarkKind, Channel, ChannelBookmark, ChannelMember, CustomStatus, Draft, EmbedKind,
+    FileInfo, MessageAttachment, NameFormat, OpenDialogRequest, Post, PostEmbed, Session as SignIn,
+    User, display_name_as,
 };
 use matty_api::ws::ConnectionState;
 use matty_api::{Client, ProfilePatch};
@@ -33,12 +34,12 @@ use matty_sync::{
 use crate::account::{self, Account};
 use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
-    AccessToken, ActivityKind, ActivityRow, Card, CardField, ChannelAbout, ChannelKind,
-    ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device, DraftFile, DraftRow,
-    EmojiChoice, FileKind, FileRow, ForwardHome, FoundFile, ImageTile, LinkPlace, LinkStep, Me,
-    Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel,
-    PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks,
-    ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    AccessToken, ActivityKind, ActivityRow, Bookmark, Bookmarks, Card, CardField, ChannelAbout,
+    ChannelKind, ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device,
+    DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, ForwardHome, FoundFile, ImageTile,
+    LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen,
+    OpenChannel, PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview, Profile,
+    ProfileLocks, ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -255,6 +256,7 @@ fn open(
             roles: Roles::default(),
             notify_props: HashMap::new(),
             pinned: HashMap::new(),
+            bookmarks: HashMap::new(),
             pinned_posts: None,
             interactive: Interactive::default(),
             followed_link: None,
@@ -1102,6 +1104,8 @@ struct State {
     notify_props: HashMap<String, String>,
     /// How many messages are pinned in each channel that was opened.
     pinned: HashMap<String, i64>,
+    /// The bookmarks of each channel that was opened, where the server has them.
+    bookmarks: HashMap<String, Arc<[ChannelBookmark]>>,
     /// The channel whose pinned messages were asked for last, with them.
     pinned_posts: Option<(String, Arc<[Post]>)>,
     interactive: Interactive,
@@ -1559,6 +1563,13 @@ impl State {
                     home = true;
                     about.extend(self.open.keys().cloned());
                     rows = true;
+                }
+                ChangeSet::Bookmarks {
+                    channel_id,
+                    bookmarks,
+                } => {
+                    self.bookmarks.insert(channel_id.clone(), bookmarks);
+                    about.insert(channel_id);
                 }
                 ChangeSet::ChannelFiles { channel_id, files } => {
                     self.channel_files = Some((channel_id, files));
@@ -2682,7 +2693,28 @@ impl State {
                     "convert_private_channel_to_public"
                 }),
             notify: self.notify(member.as_deref()),
+            bookmarks: self.bookmarks_of(channel_id, |what| {
+                if shared {
+                    may(&format!("{what}_bookmark_{kind}_channel"))
+                } else {
+                    !archived && !self.roles.own.iter().any(|role| role == "system_guest")
+                }
+            }),
         })
+    }
+
+    /// A channel's bookmarks. `may` says what the user's roles allow.
+    fn bookmarks_of(&self, channel_id: &str, may: impl Fn(&str) -> bool) -> Bookmarks {
+        let Some(list) = self.bookmarks.get(channel_id) else {
+            return Bookmarks::default();
+        };
+        Bookmarks {
+            can_add: list.len() < matty_sync::MAX_BOOKMARKS && may("add"),
+            can_edit: may("edit"),
+            can_delete: may("delete"),
+            can_move: may("order"),
+            rows: list.iter().map(bookmark).collect(),
+        }
     }
 
     /// What notifies the user, with Mattermost's defaults.
@@ -3070,6 +3102,31 @@ fn device(session: &SignIn) -> Device {
             unnamed.to_owned()
         }),
         active_at: session.last_activity_at,
+    }
+}
+
+fn bookmark(bookmark: &ChannelBookmark) -> Bookmark {
+    let is_file = bookmark.kind == BookmarkKind::File;
+    let link = bookmark.link_url.as_str();
+    Bookmark {
+        id: bookmark.id.clone(),
+        name: [bookmark.display_name.as_str(), link, "Untitled"]
+            .into_iter()
+            .find(|name| !name.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned(),
+        emoji: text::emoji(&bookmark.emoji).unwrap_or_default().to_owned(),
+        emoji_name: bookmark.emoji.clone(),
+        link: text::openable(link).filter(|_| !is_file),
+        disguise: text::disguise(&bookmark.display_name, link).filter(|_| !is_file),
+        file: is_file.then(|| FileRow {
+            id: bookmark.file_id.clone(),
+            name: match &bookmark.file {
+                Some(file) if !file.name.is_empty() => file.name.clone(),
+                _ => bookmark.display_name.clone(),
+            },
+            size: bookmark.file.as_ref().map_or(0, |file| file.size),
+        }),
     }
 }
 

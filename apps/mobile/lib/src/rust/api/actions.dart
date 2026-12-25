@@ -157,6 +157,62 @@ Future<void> convertChannel({
 Future<void> loadPinned({required String channelId}) =>
     RustLib.instance.api.crateApiActionsLoadPinned(channelId: channelId);
 
+/// What is wrong with a bookmark as written. `link` is null for a file.
+BookmarkProblem? bookmarkProblem({required String name, String? link}) =>
+    RustLib.instance.api.crateApiActionsBookmarkProblem(name: name, link: link);
+
+/// Adds a link to a channel's bookmarks, or changes the bookmark
+/// `bookmark_id`. `link` is empty for a file's, and `emoji` is a name.
+Future<void> saveBookmark({
+  required String channelId,
+  String? bookmarkId,
+  required String name,
+  required String link,
+  required String emoji,
+}) => RustLib.instance.api.crateApiActionsSaveBookmark(
+  channelId: channelId,
+  bookmarkId: bookmarkId,
+  name: name,
+  link: link,
+  emoji: emoji,
+);
+
+/// Uploads the file at `path` and adds it to a channel's bookmarks. False when
+/// the phone cannot read it.
+Future<bool> addBookmarkFile({
+  required String channelId,
+  required String path,
+  required String fileName,
+  required String name,
+  required String emoji,
+}) => RustLib.instance.api.crateApiActionsAddBookmarkFile(
+  channelId: channelId,
+  path: path,
+  fileName: fileName,
+  name: name,
+  emoji: emoji,
+);
+
+/// Takes a bookmark off a channel, for everyone.
+Future<void> deleteBookmark({
+  required String channelId,
+  required String bookmarkId,
+}) => RustLib.instance.api.crateApiActionsDeleteBookmark(
+  channelId: channelId,
+  bookmarkId: bookmarkId,
+);
+
+/// Moves a bookmark to `index`, counted without it.
+Future<void> moveBookmark({
+  required String channelId,
+  required String bookmarkId,
+  required int index,
+}) => RustLib.instance.api.crateApiActionsMoveBookmark(
+  channelId: channelId,
+  bookmarkId: bookmarkId,
+  index: index,
+);
+
 /// Loads a channel's newest files, which arrive as `CoreEvent::Files`.
 Future<void> loadFiles({required String channelId}) =>
     RustLib.instance.api.crateApiActionsLoadFiles(channelId: channelId);

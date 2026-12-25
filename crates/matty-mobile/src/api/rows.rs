@@ -645,6 +645,55 @@ pub struct ChannelAbout {
     pub can_convert: bool,
     /// What it notifies the user's phones about.
     pub notify: ChannelNotify,
+    /// The links and files kept at its top.
+    pub bookmarks: Bookmarks,
+}
+
+/// A channel's bookmarks, and what the user may do with them. All of it is
+/// false where the server has none.
+#[derive(Clone, Debug, Default)]
+pub struct Bookmarks {
+    /// The bookmarks, in their order.
+    pub rows: Vec<Bookmark>,
+    /// The user may add one, and there is room for it.
+    pub can_add: bool,
+    /// The user may change them.
+    pub can_edit: bool,
+    /// The user may delete them.
+    pub can_delete: bool,
+    /// The user may change their order.
+    pub can_move: bool,
+}
+
+/// A link or a file kept at the top of a channel.
+#[derive(Clone, Debug)]
+pub struct Bookmark {
+    /// Its id, which changes when someone edits another's.
+    pub id: String,
+    /// The name to show.
+    pub name: String,
+    /// The name of the emoji that stands before it, or empty.
+    pub emoji_name: String,
+    /// The character for that. Empty for a custom emoji, whose picture
+    /// `CoreEvent::CustomEmoji` has.
+    pub emoji: String,
+    /// What `follow_link` takes. Null for a file.
+    pub link: Option<String>,
+    /// Its name is another site than its link goes to.
+    pub disguise: Option<Disguise>,
+    /// The file. Null for a link.
+    pub file: Option<FileRow>,
+}
+
+/// Why a bookmark cannot be saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BookmarkProblem {
+    /// Its link is not a web address.
+    Link,
+    /// A file's needs a name.
+    NoName,
+    /// Its name is longer than 64 characters.
+    LongName,
 }
 
 /// What a channel notifies the user's phones about.

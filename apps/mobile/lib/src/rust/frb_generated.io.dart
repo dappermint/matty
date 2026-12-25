@@ -53,10 +53,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ActivityRow dco_decode_activity_row(dynamic raw);
 
   @protected
+  Bookmark dco_decode_bookmark(dynamic raw);
+
+  @protected
+  BookmarkProblem dco_decode_bookmark_problem(dynamic raw);
+
+  @protected
+  Bookmarks dco_decode_bookmarks(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
   AccountInfo dco_decode_box_autoadd_account_info(dynamic raw);
+
+  @protected
+  BookmarkProblem dco_decode_box_autoadd_bookmark_problem(dynamic raw);
 
   @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
@@ -78,6 +90,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise dco_decode_box_autoadd_disguise(dynamic raw);
+
+  @protected
+  FileRow dco_decode_box_autoadd_file_row(dynamic raw);
 
   @protected
   Form dco_decode_box_autoadd_form(dynamic raw);
@@ -260,6 +275,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ActivityRow> dco_decode_list_activity_row(dynamic raw);
 
   @protected
+  List<Bookmark> dco_decode_list_bookmark(dynamic raw);
+
+  @protected
   List<BrowserChoice> dco_decode_list_browser_choice(dynamic raw);
 
   @protected
@@ -374,6 +392,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccountInfo? dco_decode_opt_box_autoadd_account_info(dynamic raw);
 
   @protected
+  BookmarkProblem? dco_decode_opt_box_autoadd_bookmark_problem(dynamic raw);
+
+  @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
@@ -387,6 +408,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise? dco_decode_opt_box_autoadd_disguise(dynamic raw);
+
+  @protected
+  FileRow? dco_decode_opt_box_autoadd_file_row(dynamic raw);
 
   @protected
   ForwardHome? dco_decode_opt_box_autoadd_forward_home(dynamic raw);
@@ -519,10 +543,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ActivityRow sse_decode_activity_row(SseDeserializer deserializer);
 
   @protected
+  Bookmark sse_decode_bookmark(SseDeserializer deserializer);
+
+  @protected
+  BookmarkProblem sse_decode_bookmark_problem(SseDeserializer deserializer);
+
+  @protected
+  Bookmarks sse_decode_bookmarks(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
   AccountInfo sse_decode_box_autoadd_account_info(SseDeserializer deserializer);
+
+  @protected
+  BookmarkProblem sse_decode_box_autoadd_bookmark_problem(
+    SseDeserializer deserializer,
+  );
 
   @protected
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
@@ -548,6 +586,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise sse_decode_box_autoadd_disguise(SseDeserializer deserializer);
+
+  @protected
+  FileRow sse_decode_box_autoadd_file_row(SseDeserializer deserializer);
 
   @protected
   Form sse_decode_box_autoadd_form(SseDeserializer deserializer);
@@ -736,6 +777,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ActivityRow> sse_decode_list_activity_row(SseDeserializer deserializer);
 
   @protected
+  List<Bookmark> sse_decode_list_bookmark(SseDeserializer deserializer);
+
+  @protected
   List<BrowserChoice> sse_decode_list_browser_choice(
     SseDeserializer deserializer,
   );
@@ -860,6 +904,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BookmarkProblem? sse_decode_opt_box_autoadd_bookmark_problem(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
@@ -877,6 +926,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise? sse_decode_opt_box_autoadd_disguise(SseDeserializer deserializer);
+
+  @protected
+  FileRow? sse_decode_opt_box_autoadd_file_row(SseDeserializer deserializer);
 
   @protected
   ForwardHome? sse_decode_opt_box_autoadd_forward_home(
@@ -1024,11 +1076,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_activity_row(ActivityRow self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bookmark(Bookmark self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bookmark_problem(
+    BookmarkProblem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bookmarks(Bookmarks self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_account_info(
     AccountInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bookmark_problem(
+    BookmarkProblem self,
     SseSerializer serializer,
   );
 
@@ -1064,6 +1134,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_disguise(Disguise self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_file_row(FileRow self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_form(Form self, SseSerializer serializer);
@@ -1291,6 +1364,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bookmark(List<Bookmark> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_browser_choice(
     List<BrowserChoice> self,
     SseSerializer serializer,
@@ -1465,6 +1541,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bookmark_problem(
+    BookmarkProblem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
@@ -1485,6 +1567,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_disguise(
     Disguise? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_file_row(
+    FileRow? self,
     SseSerializer serializer,
   );
 

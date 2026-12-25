@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2_platform_interface/flutter_web_auth_2_platform_interface.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:matty/bookmarks.dart';
 import 'package:matty/conversation.dart';
 import 'package:matty/activity.dart';
 import 'package:matty/core.dart';
@@ -1486,6 +1488,121 @@ void main() {
     await tester.pump();
     expect(chosen('Nothing'), isFalse);
     expect(server.notify('design')['push'], 'default');
+  });
+
+  testWidgets('a channel keeps bookmarks', (tester) async {
+    final opened = <String>[];
+    UrlLauncherPlatform.instance = _Launcher(opened.add);
+    await begin(tester);
+    server.keepBookmarks();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Style guide') && shows('Launch plan'));
+    final top = tester.getTopLeft(find.byType(Message).last);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await tester.tap(find.text('Style guide'));
+    await tester.pumpAndSettle();
+    expect(opened, ['https://example.com/style']);
+
+    await tester.tap(find.byTooltip('Channel details'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'Bookmarks');
+    await tester.tap(find.text('Bookmarks'));
+    await tester.pumpAndSettle();
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+
+    // Adding one: the address is made whole, and its site is its name.
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A link'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'not a link');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a web address, such as example.com.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'docs.example.com/start');
+    await tester.tap(find.text('Add'));
+    await waitFor(tester, () => shows('docs.example.com'));
+    expect(server.bookmarks['design']!.last['link_url'], 'https://docs.example.com/start');
+
+    await tester.tap(find.byTooltip('More for docs.example.com'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit bookmark'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Start here');
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => shows('Start here'));
+
+    // To the top of the list.
+    List<Object?> names() => [for (final row in server.bookmarks['design']!) row['display_name']];
+    final grip = find.byIcon(LucideIcons.gripVertical);
+    final drag = await tester.startGesture(tester.getCenter(grip.last));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var step = 0; step < 10; step++) {
+      await drag.moveBy(const Offset(0, -30));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await waitFor(tester, () => names().first == 'Start here');
+    expect(
+      tester.getCenter(find.text('Start here')).dy,
+      lessThan(tester.getCenter(find.text('Style guide')).dy),
+    );
+
+    await tester.tap(find.byTooltip('More for Launch plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete bookmark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await waitFor(tester, () => server.bookmarks['design']!.length == 3 && !shows('Launch plan'));
+
+    // The messages stay where they were.
+    for (var back = 0; back < 2; back++) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(shows('Start here'), isTrue);
+    expect(tester.getTopLeft(find.byType(Message).last), top);
+
+    // A file, straight from the phone.
+    final notes = File('${folder.path}/notes.txt');
+    await tester.runAsync(() => notes.writeAsString('Bring the plans.'));
+    unawaited(
+      Navigator.push(
+        tester.element(find.byType(Conversation)),
+        MaterialPageRoute<void>(
+          builder: (_) => BookmarkScreen('design', file: (path: notes.path, name: 'notes.txt')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await waitFor(tester, () => names().contains('notes.txt') && shows('notes.txt'));
+
+    // At twice the size on a small phone.
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    unawaited(
+      Navigator.push(
+        tester.element(find.byType(Conversation)),
+        MaterialPageRoute<void>(builder: (_) => const BookmarksScreen('design')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More for Start here'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit bookmark'));
+    await tester.tap(find.text('Edit bookmark'));
+    await tester.pumpAndSettle();
+    core.dispose();
   });
 
   testWidgets('what the user may not do is not offered', (tester) async {

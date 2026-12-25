@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -147,6 +147,125 @@ class ActivityRow {
           unread == other.unread &&
           inThread == other.inThread &&
           spans == other.spans;
+}
+
+/// A link or a file kept at the top of a channel.
+class Bookmark {
+  /// Its id, which changes when someone edits another's.
+  final String id;
+
+  /// The name to show.
+  final String name;
+
+  /// The name of the emoji that stands before it, or empty.
+  final String emojiName;
+
+  /// The character for that. Empty for a custom emoji, whose picture
+  /// `CoreEvent::CustomEmoji` has.
+  final String emoji;
+
+  /// What `follow_link` takes. Null for a file.
+  final String? link;
+
+  /// Its name is another site than its link goes to.
+  final Disguise? disguise;
+
+  /// The file. Null for a link.
+  final FileRow? file;
+
+  const Bookmark({
+    required this.id,
+    required this.name,
+    required this.emojiName,
+    required this.emoji,
+    this.link,
+    this.disguise,
+    this.file,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      emojiName.hashCode ^
+      emoji.hashCode ^
+      link.hashCode ^
+      disguise.hashCode ^
+      file.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Bookmark &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          emojiName == other.emojiName &&
+          emoji == other.emoji &&
+          link == other.link &&
+          disguise == other.disguise &&
+          file == other.file;
+}
+
+/// Why a bookmark cannot be saved.
+enum BookmarkProblem {
+  /// Its link is not a web address.
+  link,
+
+  /// A file's needs a name.
+  noName,
+
+  /// Its name is longer than 64 characters.
+  longName,
+}
+
+/// A channel's bookmarks, and what the user may do with them. All of it is
+/// false where the server has none.
+class Bookmarks {
+  /// The bookmarks, in their order.
+  final List<Bookmark> rows;
+
+  /// The user may add one, and there is room for it.
+  final bool canAdd;
+
+  /// The user may change them.
+  final bool canEdit;
+
+  /// The user may delete them.
+  final bool canDelete;
+
+  /// The user may change their order.
+  final bool canMove;
+
+  const Bookmarks({
+    required this.rows,
+    required this.canAdd,
+    required this.canEdit,
+    required this.canDelete,
+    required this.canMove,
+  });
+
+  static Future<Bookmarks> default_() =>
+      RustLib.instance.api.crateApiRowsBookmarksDefault();
+
+  @override
+  int get hashCode =>
+      rows.hashCode ^
+      canAdd.hashCode ^
+      canEdit.hashCode ^
+      canDelete.hashCode ^
+      canMove.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Bookmarks &&
+          runtimeType == other.runtimeType &&
+          rows == other.rows &&
+          canAdd == other.canAdd &&
+          canEdit == other.canEdit &&
+          canDelete == other.canDelete &&
+          canMove == other.canMove;
 }
 
 /// A box an integration puts under a message.
@@ -293,6 +412,9 @@ class ChannelAbout {
   /// What it notifies the user's phones about.
   final ChannelNotify notify;
 
+  /// The links and files kept at its top.
+  final Bookmarks bookmarks;
+
   const ChannelAbout({
     required this.header,
     required this.headerBlocks,
@@ -307,6 +429,7 @@ class ChannelAbout {
     required this.canUnarchive,
     required this.canConvert,
     required this.notify,
+    required this.bookmarks,
   });
 
   static Future<ChannelAbout> default_() =>
@@ -326,7 +449,8 @@ class ChannelAbout {
       archived.hashCode ^
       canUnarchive.hashCode ^
       canConvert.hashCode ^
-      notify.hashCode;
+      notify.hashCode ^
+      bookmarks.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -345,7 +469,8 @@ class ChannelAbout {
           archived == other.archived &&
           canUnarchive == other.canUnarchive &&
           canConvert == other.canConvert &&
-          notify == other.notify;
+          notify == other.notify &&
+          bookmarks == other.bookmarks;
 }
 
 /// What a channel is.
