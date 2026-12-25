@@ -977,7 +977,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Design'));
     await waitFor(tester, () => shows('Builds') && shows('Helper'));
-    final posts = core.channels['design']!.reversed.take(4).toList().reversed;
+    final posts = core.channels['design']!.reversed.take(6).toList().reversed;
     expect(
       [for (final post in posts) (post.author, post.bot, post.continues)],
       [
@@ -985,8 +985,12 @@ void main() {
         ('Alerts', true, false),
         ('Ada Lovelace', false, false),
         ('Helper', true, false),
+        // An AI agent's words do not pass for hers.
+        ('Ada Lovelace', false, false),
+        ('Ada Lovelace', false, false),
       ],
     );
+    expect(find.text('AI-generated, posted by @helper'), findsOneWidget);
     Finder message(String author) =>
         find.ancestor(of: find.text(author), matching: find.byType(Message));
     Finder within(String author, Finder what) =>

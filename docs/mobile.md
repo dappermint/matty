@@ -181,7 +181,7 @@ Rules:
 | Teams, sections, channels, direct messages, with unread and mention counts; opening on the team used last; favorites, muting and what a channel notifies the phone about | Words that notify in one channel |
 | Browsing, joining, creating, renaming, archiving and leaving channels, reading archived ones and bringing them back, making one private or public, their purpose, header and pinned messages; who is in one, adding and removing people, choosing its admins; only what the user's roles allow | |
 | Direct messages' last message and who is online, starting a new one | Last messages the phone has never loaded |
-| Messages as formatted blocks, the "New messages" line, older messages; who is typing; bots, and integrations under the names and pictures they post with | |
+| Messages as formatted blocks, the "New messages" line, older messages; who is typing; bots, integrations under the names and pictures they post with, and what an AI agent wrote | |
 | Searching channels, people, messages and files, and opening a message where it is; recent searches and help with terms such as `from:`; saved messages; a channel's files, by kind and sender | Pinned searches, more ways to narrow what was found |
 | Threads and following them, sending, drafts with their files, any emoji as a reaction, saving, pinning, marking unread, reminders, editing, deleting, trying again what was not sent; only what the user's roles and the server's length limit allow | Sending later, priorities |
 | Activity: mentions of the user, by name, group or their own keywords, and followed threads with their newest reply | Mentions older than the newest 60; words highlighted in one channel only |

@@ -33,6 +33,25 @@ pub fn webhook_icon(post: &Post) -> Option<&str> {
         .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
 }
 
+/// Who posted what an AI agent wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiGenerated<'a> {
+    /// The agent itself.
+    ByAgent,
+    /// This username, for the agent.
+    PostedBy(&'a str),
+}
+
+/// The AI-generated mark of `post`, when an AI agent wrote it
+/// (`ai_generated_by`), as Mattermost 11 has it.
+pub fn ai_generated(post: &Post) -> Option<AiGenerated<'_>> {
+    let by = text(post, "ai_generated_by")?;
+    Some(match text(post, "ai_generated_by_username") {
+        Some(username) if by != post.user_id => AiGenerated::PostedBy(username),
+        _ => AiGenerated::ByAgent,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +83,18 @@ mod tests {
             assert!(from_webhook(&plain));
             assert_eq!((webhook_name(&plain), webhook_icon(&plain)), (None, None));
         }
+    }
+
+    #[test]
+    fn what_an_ai_agent_wrote_says_who_posted_it() {
+        let own = post(json!({"ai_generated_by": "ada", "ai_generated_by_username": "ada"}));
+        assert_eq!(ai_generated(&own), Some(AiGenerated::ByAgent));
+        let relayed =
+            post(json!({"ai_generated_by": "agent", "ai_generated_by_username": "copilot"}));
+        assert_eq!(
+            ai_generated(&relayed),
+            Some(AiGenerated::PostedBy("copilot"))
+        );
+        assert_eq!(ai_generated(&post(json!({}))), None);
     }
 }

@@ -389,7 +389,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     props: {'from_webhook': 'true', 'override_username': ?name, 'override_icon_url': ?icon},
   );
 
-  /// Two webhooks and a bot say something in Design.
+  /// Two webhooks, a bot and an AI agent say something in Design.
   void integrate() {
     hook('ada', 'design', 'Build 1843 passed.', name: 'Builds', icon: '$address/ci.png');
     hook(
@@ -401,6 +401,13 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     );
     say('ada', 'design', 'I will look at the disk.');
     say('helper', 'design', 'The standup starts in ten minutes.');
+    say(
+      'ada',
+      'design',
+      'The disk of db-2 filled up with old backups.',
+      props: {'ai_generated_by': 'helper', 'ai_generated_by_username': 'helper'},
+    );
+    say('ada', 'design', 'I deleted them.');
   }
 
   /// A white tick on green.

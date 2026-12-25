@@ -5232,39 +5232,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PostRow dco_decode_post_row(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 30)
-      throw Exception('unexpected arr length: expect 30 but see ${arr.length}');
+    if (arr.length != 31)
+      throw Exception('unexpected arr length: expect 31 but see ${arr.length}');
     return PostRow(
       id: dco_decode_String(arr[0]),
       userId: dco_decode_String(arr[1]),
       webhook: dco_decode_opt_box_autoadd_webhook(arr[2]),
       author: dco_decode_String(arr[3]),
       bot: dco_decode_bool(arr[4]),
-      mine: dco_decode_bool(arr[5]),
-      createdAt: dco_decode_i_64(arr[6]),
-      continues: dco_decode_bool(arr[7]),
-      firstUnread: dco_decode_bool(arr[8]),
-      edited: dco_decode_bool(arr[9]),
-      sending: dco_decode_bool(arr[10]),
-      failed: dco_decode_opt_String(arr[11]),
-      canEdit: dco_decode_bool(arr[12]),
-      canDelete: dco_decode_bool(arr[13]),
-      canReact: dco_decode_bool(arr[14]),
-      canPin: dco_decode_bool(arr[15]),
-      system: dco_decode_bool(arr[16]),
-      private: dco_decode_bool(arr[17]),
-      saved: dco_decode_bool(arr[18]),
-      pinned: dco_decode_bool(arr[19]),
-      following: dco_decode_bool(arr[20]),
-      blocks: dco_decode_list_rich_block(arr[21]),
-      source: dco_decode_String(arr[22]),
-      reactions: dco_decode_list_reaction_chip(arr[23]),
-      images: dco_decode_list_image_tile(arr[24]),
-      files: dco_decode_list_file_row(arr[25]),
-      cards: dco_decode_list_card(arr[26]),
-      preview: dco_decode_opt_box_autoadd_preview(arr[27]),
-      replies: dco_decode_i_32(arr[28]),
-      lastReplyAt: dco_decode_i_64(arr[29]),
+      aiGenerated: dco_decode_opt_String(arr[5]),
+      mine: dco_decode_bool(arr[6]),
+      createdAt: dco_decode_i_64(arr[7]),
+      continues: dco_decode_bool(arr[8]),
+      firstUnread: dco_decode_bool(arr[9]),
+      edited: dco_decode_bool(arr[10]),
+      sending: dco_decode_bool(arr[11]),
+      failed: dco_decode_opt_String(arr[12]),
+      canEdit: dco_decode_bool(arr[13]),
+      canDelete: dco_decode_bool(arr[14]),
+      canReact: dco_decode_bool(arr[15]),
+      canPin: dco_decode_bool(arr[16]),
+      system: dco_decode_bool(arr[17]),
+      private: dco_decode_bool(arr[18]),
+      saved: dco_decode_bool(arr[19]),
+      pinned: dco_decode_bool(arr[20]),
+      following: dco_decode_bool(arr[21]),
+      blocks: dco_decode_list_rich_block(arr[22]),
+      source: dco_decode_String(arr[23]),
+      reactions: dco_decode_list_reaction_chip(arr[24]),
+      images: dco_decode_list_image_tile(arr[25]),
+      files: dco_decode_list_file_row(arr[26]),
+      cards: dco_decode_list_card(arr[27]),
+      preview: dco_decode_opt_box_autoadd_preview(arr[28]),
+      replies: dco_decode_i_32(arr[29]),
+      lastReplyAt: dco_decode_i_64(arr[30]),
     );
   }
 
@@ -7359,6 +7360,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_webhook = sse_decode_opt_box_autoadd_webhook(deserializer);
     var var_author = sse_decode_String(deserializer);
     var var_bot = sse_decode_bool(deserializer);
+    var var_aiGenerated = sse_decode_opt_String(deserializer);
     var var_mine = sse_decode_bool(deserializer);
     var var_createdAt = sse_decode_i_64(deserializer);
     var var_continues = sse_decode_bool(deserializer);
@@ -7390,6 +7392,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       webhook: var_webhook,
       author: var_author,
       bot: var_bot,
+      aiGenerated: var_aiGenerated,
       mine: var_mine,
       createdAt: var_createdAt,
       continues: var_continues,
@@ -9373,6 +9376,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_webhook(self.webhook, serializer);
     sse_encode_String(self.author, serializer);
     sse_encode_bool(self.bot, serializer);
+    sse_encode_opt_String(self.aiGenerated, serializer);
     sse_encode_bool(self.mine, serializer);
     sse_encode_i_64(self.createdAt, serializer);
     sse_encode_bool(self.continues, serializer);

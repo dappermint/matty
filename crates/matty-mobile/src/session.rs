@@ -23,7 +23,7 @@ use matty_notify::mention::{add_keywords, keywords, remove_keyword};
 use matty_notify::{KeywordList, Level, MentionKeys};
 use matty_store::posts::ThreadSummary;
 use matty_store::sidebar::{SidebarChannel, SidebarSection};
-use matty_sync::authors::{from_webhook, webhook_icon, webhook_name};
+use matty_sync::authors::{AiGenerated, ai_generated, from_webhook, webhook_icon, webhook_name};
 use matty_sync::ephemeral::{is_ephemeral, take_ephemeral, with_ephemeral, with_thread_ephemeral};
 use matty_sync::links::{self, LinkTarget, Opening};
 use matty_sync::{
@@ -2817,10 +2817,12 @@ impl State {
                 && !post.is_pinned
                 && !self.saved.contains(&post.id)
                 && !from_webhook(post)
+                && ai_generated(post).is_none()
                 && rows.last().is_some_and(|above| {
                     !above.system
                         && !above.private
                         && above.webhook.is_none()
+                        && above.ai_generated.is_none()
                         && above.user_id == post.user_id
                         && post.create_at - above.created_at < SAME_GROUP_MS
                 });
@@ -2830,6 +2832,10 @@ impl State {
                 user_id: post.user_id.clone(),
                 webhook: self.webhook(post),
                 author: self.author(post),
+                ai_generated: ai_generated(post).map(|by| match by {
+                    AiGenerated::ByAgent => String::new(),
+                    AiGenerated::PostedBy(username) => username.to_owned(),
+                }),
                 bot: !system
                     && (webhook_name(post).is_some()
                         || self

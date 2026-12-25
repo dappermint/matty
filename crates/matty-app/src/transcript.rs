@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 pub use matty_api::models::display_name_as;
 use matty_api::models::{Post as ApiPost, User};
 use matty_notify::MentionKeys;
-use matty_sync::authors::webhook_name;
+use matty_sync::authors::{self, AiGenerated, webhook_name};
 
 use crate::attachments::PostFile;
 use crate::channel::{
@@ -285,23 +285,13 @@ pub(crate) fn thread_replies(
         .collect()
 }
 
-/// The AI-generated mark's tooltip for `post`, when an AI agent wrote it
-/// (`ai_generated_by`): plain "AI-generated" when the agent posted it
-/// itself, else who posted it for the agent, as Mattermost 11 says.
+/// The AI-generated mark's tooltip for `post`, when an AI agent wrote it.
 fn ai_generated(post: &ApiPost) -> Option<SharedString> {
-    let text = |key: &str| {
-        post.props
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-    };
-    let by = text("ai_generated_by")?;
-    Some(match text("ai_generated_by_username") {
-        Some(username) if by != post.user_id => {
+    Some(match authors::ai_generated(post)? {
+        AiGenerated::ByAgent => crate::t!("post-ai-generated"),
+        AiGenerated::PostedBy(username) => {
             crate::t!("post-ai-generated-by", username = username.to_string())
         }
-        _ => crate::t!("post-ai-generated"),
     })
 }
 

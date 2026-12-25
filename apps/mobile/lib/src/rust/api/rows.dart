@@ -1733,6 +1733,10 @@ class PostRow {
   /// A bot or an integration wrote it.
   final bool bot;
 
+  /// An AI agent wrote it: the username of who posted it for the agent, or
+  /// empty when the agent did.
+  final String? aiGenerated;
+
   /// The signed-in user wrote it.
   final bool mine;
 
@@ -1816,6 +1820,7 @@ class PostRow {
     this.webhook,
     required this.author,
     required this.bot,
+    this.aiGenerated,
     required this.mine,
     required this.createdAt,
     required this.continues,
@@ -1850,6 +1855,7 @@ class PostRow {
       webhook.hashCode ^
       author.hashCode ^
       bot.hashCode ^
+      aiGenerated.hashCode ^
       mine.hashCode ^
       createdAt.hashCode ^
       continues.hashCode ^
@@ -1886,6 +1892,7 @@ class PostRow {
           webhook == other.webhook &&
           author == other.author &&
           bot == other.bot &&
+          aiGenerated == other.aiGenerated &&
           mine == other.mine &&
           createdAt == other.createdAt &&
           continues == other.continues &&

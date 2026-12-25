@@ -96,6 +96,19 @@ class const Message(
                         ],
                       ),
                     if (showsAuthor && post.bot && !roomy) const BotTag(),
+                    if (post.aiGenerated case final by?)
+                      Row(
+                        spacing: 6,
+                        children: [
+                          Icon(LucideIcons.sparkles, size: 14, color: colors.onSurfaceVariant),
+                          Expanded(
+                            child: Text(
+                              by.isEmpty ? 'AI-generated' : 'AI-generated, posted by @$by',
+                              style: quiet,
+                            ),
+                          ),
+                        ],
+                      ),
                     DefaultTextStyle.merge(
                       style: text.bodyLarge!.copyWith(
                         color: post.system ? colors.onSurfaceVariant : null,

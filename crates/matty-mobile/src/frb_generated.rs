@@ -5908,6 +5908,7 @@ impl SseDecode for crate::api::rows::PostRow {
         let mut var_webhook = <Option<crate::api::rows::Webhook>>::sse_decode(deserializer);
         let mut var_author = <String>::sse_decode(deserializer);
         let mut var_bot = <bool>::sse_decode(deserializer);
+        let mut var_aiGenerated = <Option<String>>::sse_decode(deserializer);
         let mut var_mine = <bool>::sse_decode(deserializer);
         let mut var_createdAt = <i64>::sse_decode(deserializer);
         let mut var_continues = <bool>::sse_decode(deserializer);
@@ -5939,6 +5940,7 @@ impl SseDecode for crate::api::rows::PostRow {
             webhook: var_webhook,
             author: var_author,
             bot: var_bot,
+            ai_generated: var_aiGenerated,
             mine: var_mine,
             created_at: var_createdAt,
             continues: var_continues,
@@ -7967,6 +7969,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::PostRow {
             self.webhook.into_into_dart().into_dart(),
             self.author.into_into_dart().into_dart(),
             self.bot.into_into_dart().into_dart(),
+            self.ai_generated.into_into_dart().into_dart(),
             self.mine.into_into_dart().into_dart(),
             self.created_at.into_into_dart().into_dart(),
             self.continues.into_into_dart().into_dart(),
@@ -9995,6 +9998,7 @@ impl SseEncode for crate::api::rows::PostRow {
         <Option<crate::api::rows::Webhook>>::sse_encode(self.webhook, serializer);
         <String>::sse_encode(self.author, serializer);
         <bool>::sse_encode(self.bot, serializer);
+        <Option<String>>::sse_encode(self.ai_generated, serializer);
         <bool>::sse_encode(self.mine, serializer);
         <i64>::sse_encode(self.created_at, serializer);
         <bool>::sse_encode(self.continues, serializer);

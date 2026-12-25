@@ -808,6 +808,9 @@ pub struct PostRow {
     pub author: String,
     /// A bot or an integration wrote it.
     pub bot: bool,
+    /// An AI agent wrote it: the username of who posted it for the agent, or
+    /// empty when the agent did.
+    pub ai_generated: Option<String>,
     /// The signed-in user wrote it.
     pub mine: bool,
     /// When, in milliseconds since 1970.
