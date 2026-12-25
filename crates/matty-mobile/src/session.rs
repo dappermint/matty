@@ -246,9 +246,12 @@ fn open(
             channel_files: None,
             typing: Vec::new(),
             found: Found::default(),
+            archived: HashMap::new(),
             saved_posts: None,
             saved_asked: false,
             away: HashSet::new(),
+            answered: HashSet::new(),
+            shown_threads: HashSet::new(),
             uploads: HashMap::new(),
             uploaded: HashMap::new(),
             failed: HashMap::new(),
@@ -385,23 +388,28 @@ impl Session {
     }
 
     pub fn open_channel(&self, channel_id: String) {
-        {
+        let mine = {
             // The "New messages" line stays where it was when the channel
             // opened, although opening it marks it read.
             let mut state = lock(&self.state);
-            let read_until = state
-                .channel(&channel_id)
+            let channel = state.channel(&channel_id);
+            let mine = channel.is_some();
+            let read_until = channel
                 .filter(|channel| channel.unreads.messages > 0)
                 .map_or(ALL_READ, |channel| channel.last_viewed_at);
             state.read_until.insert(channel_id.clone(), read_until);
-        }
+            mine
+        };
         self.send(Command::OpenChannel {
             channel_id: channel_id.clone(),
         });
-        self.send(Command::ViewChannel {
-            channel_id,
-            prev_channel_id: String::new(),
-        });
+        // Nothing counts as unread where the user is not a member.
+        if mine {
+            self.send(Command::ViewChannel {
+                channel_id,
+                prev_channel_id: String::new(),
+            });
+        }
     }
 
     pub fn close_channel(&self, channel_id: String) {
@@ -427,7 +435,10 @@ impl Session {
     }
 
     pub fn close_thread(&self, root_id: String) {
-        lock(&self.state).threads.remove(&root_id);
+        let mut state = lock(&self.state);
+        state.threads.remove(&root_id);
+        state.shown_threads.remove(&root_id);
+        drop(state);
         self.send(Command::CloseThread { root_id });
     }
 
@@ -857,11 +868,17 @@ struct State {
     /// name is not known.
     typing: Vec<(String, String, String, Instant)>,
     found: Found,
+    /// Archived channels that Browse or a search listed, to open and read.
+    archived: HashMap<String, Channel>,
     /// The messages the user saved, once asked for.
     saved_posts: Option<Arc<[Post]>>,
     saved_asked: bool,
     /// Open channels whose messages stop short of the newest.
     away: HashSet<String>,
+    /// Channels whose messages came from the server, if there were any.
+    answered: HashSet<String>,
+    /// Open threads that had messages.
+    shown_threads: HashSet<String>,
     /// Files on their way to the server by the app's id, and those there by
     /// the server's.
     uploads: HashMap<String, FileInfo>,
@@ -1073,6 +1090,17 @@ impl State {
                             self.loaded = true;
                         }
                         Connection::Failed { .. } => self.online = false,
+                        Connection::ChannelLoaded { channel_id } => {
+                            self.answered.insert(channel_id.clone());
+                            channels.insert(channel_id);
+                            continue;
+                        }
+                        Connection::ChannelFailed { channel_id, .. } => {
+                            if self.posts.get(&channel_id).is_none_or(|p| p.is_empty()) {
+                                events.push(CoreEvent::NotLoaded { channel_id });
+                            }
+                            continue;
+                        }
                         Connection::MfaRequired => events.push(CoreEvent::Failed {
                             message: "Your server requires multi-factor authentication. Set it up in a browser, then open Matty again.".into(),
                         }),
@@ -1180,6 +1208,7 @@ impl State {
                     channels,
                     members,
                 } if team_id == self.team => {
+                    self.know_archived(&channels);
                     let rows = self.directory(&channels, &members);
                     events.push(CoreEvent::Directory { rows });
                 }
@@ -1194,8 +1223,10 @@ impl State {
                     posts,
                     more,
                     files,
+                    archived,
                     ..
                 } if terms == self.found.terms => {
+                    self.know_archived(&archived);
                     if page == 0 {
                         self.found.posts.clear();
                         // Only the first page has them.
@@ -1207,6 +1238,12 @@ impl State {
                 }
                 ChangeSet::Channel { channel, member } => {
                     let id = channel.id.clone();
+                    if channel.delete_at == 0 && self.archived.remove(&id).is_some() {
+                        // Browse has it among the archived ones.
+                        self.sync.send(Command::Browse {
+                            team_id: self.team.clone(),
+                        });
+                    }
                     self.open.insert(id.clone(), (channel, member));
                     self.ask_roles();
                     about.insert(id);
@@ -1522,7 +1559,10 @@ impl State {
             }
         }
         for id in channels {
-            if let Some(posts) = self.posts.get(&id).cloned() {
+            // Until the server has answered, none can mean not loaded yet.
+            let known =
+                |posts: &Arc<[Post]>| self.demo || !posts.is_empty() || self.answered.contains(&id);
+            if let Some(posts) = self.posts.get(&id).filter(|posts| known(posts)).cloned() {
                 let read_until = self.read_until.get(&id).copied().unwrap_or(ALL_READ);
                 let roots = posts.iter().filter(|post| post.root_id.is_empty());
                 let posts = self.rows(roots, read_until);
@@ -1532,6 +1572,12 @@ impl State {
         }
         for root_id in threads {
             if let Some(posts) = self.threads.get(&root_id).cloned() {
+                // One that was never loaded has none either.
+                if !posts.is_empty() {
+                    self.shown_threads.insert(root_id.clone());
+                } else if !self.shown_threads.contains(&root_id) {
+                    continue;
+                }
                 let posts = self.rows(posts.iter(), ALL_READ);
                 events.push(CoreEvent::Thread { root_id, posts });
             }
@@ -1637,7 +1683,8 @@ impl State {
             let unread = post.create_at > read_until;
             mentions += i32::from(unread);
             mentioned.insert(post.id.clone());
-            rows.push(self.activity_row(ActivityKind::Mention, post, &channel, unread));
+            let channel = self.channel_row(&channel);
+            rows.push(self.activity_row(ActivityKind::Mention, post, channel, unread));
         }
         let find = |posts: &Arc<[Post]>, is: &dyn Fn(&Post) -> bool| {
             posts.iter().find(|post| is(post)).cloned()
@@ -1661,7 +1708,8 @@ impl State {
             if mentioned.contains(&post.id) {
                 continue;
             }
-            let mut row = self.activity_row(kind, &post, &channel, thread.unread_replies > 0);
+            let channel = self.channel_row(&channel);
+            let mut row = self.activity_row(kind, &post, channel, thread.unread_replies > 0);
             row.root_id = thread.id.clone();
             row.in_thread = true;
             row.at = thread.last_reply_at;
@@ -1695,6 +1743,12 @@ impl State {
         CoreEvent::Drafts { rows }
     }
 
+    fn know_archived(&mut self, channels: &[Channel]) {
+        let archived = channels.iter().filter(|channel| channel.delete_at != 0);
+        self.archived
+            .extend(archived.map(|channel| (channel.id.clone(), channel.clone())));
+    }
+
     fn directory(
         &mut self,
         channels: &[Channel],
@@ -1702,7 +1756,6 @@ impl State {
     ) -> Vec<OpenChannel> {
         let mut rows: Vec<OpenChannel> = channels
             .iter()
-            .filter(|channel| channel.delete_at == 0)
             .map(|channel| match self.channel(&channel.id).cloned() {
                 Some(joined) => OpenChannel {
                     channel: self.channel_row(&joined),
@@ -1912,13 +1965,22 @@ impl State {
         format!("{}/{team}/pl/{post_id}", self.server.trim_end_matches('/'))
     }
 
+    /// The row of a channel the user can open to read: their own, or an
+    /// archived one.
+    fn readable(&mut self, id: &str) -> Option<ChannelRow> {
+        match self.channel(id).cloned() {
+            Some(channel) => Some(self.channel_row(&channel)),
+            None => self.archived.get(id).map(unjoined),
+        }
+    }
+
     /// Messages out of their channels, in the order given. Those in channels
     /// the user is no longer in are left out, as they cannot be opened.
     fn listed(&mut self, posts: &[Post]) -> Vec<ActivityRow> {
         let mut rows = Vec::new();
         for post in posts.iter().filter(|post| post.delete_at == 0) {
-            if let Some(channel) = self.channel(&post.channel_id).cloned() {
-                rows.push(self.activity_row(ActivityKind::Message, post, &channel, false));
+            if let Some(channel) = self.readable(&post.channel_id) {
+                rows.push(self.activity_row(ActivityKind::Message, post, channel, false));
             }
         }
         rows
@@ -1929,7 +1991,7 @@ impl State {
     fn found_files(&mut self, files: &[FileInfo]) -> Vec<FoundFile> {
         let mut rows = Vec::new();
         for file in files.iter().filter(|file| file.delete_at == 0) {
-            let Some(channel) = self.channel(&file.channel_id).cloned() else {
+            let Some(channel) = self.readable(&file.channel_id) else {
                 continue;
             };
             rows.push(FoundFile {
@@ -1938,7 +2000,7 @@ impl State {
                 size: file.size,
                 image: is_picture(file).then(|| image_tile(file)),
                 post_id: file.post_id.clone(),
-                channel: self.channel_row(&channel),
+                channel,
                 author: self
                     .users
                     .get(&file.user_id)
@@ -1953,7 +2015,7 @@ impl State {
         &mut self,
         kind: ActivityKind,
         post: &Post,
-        channel: &SidebarChannel,
+        channel: ChannelRow,
         unread: bool,
     ) -> ActivityRow {
         self.ask_avatar(&post.user_id);
@@ -1965,7 +2027,7 @@ impl State {
             kind,
             post_id: post.id.clone(),
             root_id: post.root_id.clone(),
-            channel: self.channel_row(channel),
+            channel,
             user_id: post.user_id.clone(),
             first_name: author.map_or_else(String::new, first_name),
             author: name,
@@ -2018,7 +2080,10 @@ impl State {
             "private"
         };
         let default = channel.name == DEFAULT_CHANNEL;
-        let may = |permission: &str| self.roles.allow(channel, member.as_deref(), permission);
+        let archived = channel.delete_at != 0;
+        let allow = |permission: &str| self.roles.allow(channel, member.as_deref(), permission);
+        // The server changes nothing about an archived channel.
+        let may = |permission: &str| !archived && allow(permission);
         let people = shared && may(&format!("manage_{kind}_channel_members"));
         Some(ChannelAbout {
             header: channel.header.clone(),
@@ -2031,6 +2096,15 @@ impl State {
             // the server decide who is in a channel that follows them.
             can_remove: people && !default && !channel.group_constrained,
             can_archive: shared && !default && may(&format!("delete_{kind}_channel")),
+            archived,
+            can_unarchive: archived && allow("manage_team"),
+            can_convert: shared
+                && !default
+                && may(if channel.kind == "O" {
+                    "convert_public_channel_to_private"
+                } else {
+                    "convert_private_channel_to_public"
+                }),
             notify: self.notify(member.as_deref()),
         })
     }
@@ -2095,6 +2169,7 @@ impl State {
                 .flat_map(|sections| sections.iter())
                 .filter(|section| section.kind == "favorites")
                 .any(|section| section.channels.iter().any(|c| c.id == channel.id)),
+            archived: false,
         }
     }
 
@@ -2416,8 +2491,13 @@ fn file_name(url: &str) -> String {
 fn unjoined(channel: &Channel) -> ChannelRow {
     ChannelRow {
         id: channel.id.clone(),
+        kind: match channel.kind.as_str() {
+            "P" => ChannelKind::Private,
+            _ => ChannelKind::Public,
+        },
         name: channel.display_name.clone(),
         purpose: channel.purpose.clone(),
+        archived: channel.delete_at != 0,
         ..ChannelRow::default()
     }
 }

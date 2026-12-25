@@ -191,6 +191,15 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   final _others = {'lunch': ('O', 'Lunch'), 'support': ('O', 'Support')};
   final _purposes = {'lunch': 'Who is eating where', 'support': 'Questions from customers'};
 
+  /// A channel's messages wait for this when it opens.
+  Future<void>? messages;
+
+  /// A channel whose messages the server cannot give.
+  String broken = '';
+
+  /// Those that were archived.
+  final _archived = <String, (String, String)>{};
+
   final _headers = <String, String>{};
   final _updated = <String, int>{};
 
@@ -324,7 +333,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   }
 
   Map<String, Object?> _channel(String id) {
-    final (kind, name) = (_channels[id] ?? _others[id])!;
+    final (kind, name) = (_channels[id] ?? _others[id] ?? _archived[id])!;
     final posts = _posts.where((post) => post['channel_id'] == id);
     return {
       'id': id,
@@ -344,7 +353,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       'total_msg_count_root': posts.length,
       'create_at': 1,
       'update_at': _updated[id] ?? 1,
-      'delete_at': 0,
+      'delete_at': _archived.containsKey(id) ? 2 : 0,
     };
   }
 
@@ -412,6 +421,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     }
     final sent = await utf8.decodeStream(request);
     final body = sent.startsWith('{') || sent.startsWith('[') ? jsonDecode(sent) : null;
+    if (path.endsWith('/posts/unread')) await messages;
     final (status, answer) = _route(request, path, body);
     if (_log) stdout.writeln('$status ${request.method} ${request.uri}');
     request.response
@@ -665,6 +675,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             {'user_id': id, 'status': id == 'bea' ? 'online' : 'away'},
         ],
       ),
+      ('GET', ['users', 'me', 'channels', final id, 'posts', 'unread']) when id == broken =>
+        refused(501, 'none', 'Not now.'),
       ('GET', ['users', 'me', 'channels', final id, 'posts', 'unread']) ||
       (
         'GET',
@@ -739,7 +751,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             if (value.$1 == 'O') _channel(key),
         ],
       ),
-      ('GET', ['teams', 'team', 'channels', 'deleted']) => (200, const <Object>[]),
+      ('GET', ['teams', 'team', 'channels', 'deleted']) => (
+        200,
+        [for (final id in _archived.keys) _channel(id)],
+      ),
       ('POST', ['channels', 'stats', 'member_count']) => (
         200,
         {for (final id in (body! as List).cast<String>()) id: _in(id).length},
@@ -802,8 +817,19 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         return (200, done);
       }(),
       ('DELETE', ['channels', final id]) => () {
-        _channels.remove(id);
+        _archived[id] = _channels.remove(id)!;
+        _tell('channel_deleted', {'channel_id': id, 'delete_at': 2}, '');
         return (200, done);
+      }(),
+      ('POST', ['channels', final id, 'restore']) => () {
+        _channels[id] = _archived.remove(id)!;
+        _tell('channel_restored', {'channel_id': id}, '');
+        return (200, _channel(id));
+      }(),
+      ('PUT', ['channels', final id, 'privacy']) => () {
+        _channels[id] = ((body! as Map<String, Object?>)['privacy']! as String, _channels[id]!.$2);
+        _tell('channel_converted', {'channel_id': id}, '');
+        return (200, _channel(id));
       }(),
       ('GET', ['channels', final id, 'pinned']) => (200, _list(_pinned(id))),
       ('POST', ['posts', final id, 'pin']) => () {
@@ -824,7 +850,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             {
               'name': name,
               'permissions': [
+                if (name == 'team_user') 'manage_team',
                 if (name == 'channel_user') ...[
+                  'convert_public_channel_to_private',
                   'create_post',
                   for (final kind in ['public', 'private']) ...[
                     'manage_${kind}_channel_members',
