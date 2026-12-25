@@ -172,6 +172,8 @@ void main() {
     Future<void> choose(Finder message, String action) async {
       await tester.longPress(message);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(action));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(action));
       await tester.pumpAndSettle();
     }
@@ -199,6 +201,33 @@ void main() {
     await tester.tap(find.byTooltip('Save'));
     await waitFor(tester, () => shows('Edited') && find.byTooltip('Save').evaluate().isEmpty);
     expect(find.textContaining('Accepted', findRichText: true), findsOneWidget);
+
+    // What it said before is brought back, and that is undone.
+    await tester.tap(find.text('Edited'));
+    await waitFor(tester, () => shows('Edit history') && shows('Restore'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Current version'), findsOneWidget);
+    expect(find.textContaining('Refused', findRichText: true), findsOneWidget);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Restore'));
+    await waitFor(
+      tester,
+      () => server.message(core.channels['town']!.last.id) == 'Refused' && shows('Undo'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo'));
+    await waitFor(
+      tester,
+      () => find.textContaining('Accepted', findRichText: true).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    await tester.longPress(newest());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View edit history'));
+    await waitFor(tester, () => find.text('Restore').evaluate().length == 3);
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await choose(newest(), 'Delete message');
     await tester.tap(find.text('Delete'));

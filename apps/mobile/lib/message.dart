@@ -13,6 +13,7 @@ import 'links.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
+import 'versions.dart';
 
 /// One message. Holding it opens its menu.
 class const Message(
@@ -93,7 +94,16 @@ class const Message(
                       ),
                       child: Blocks(post.blocks),
                     ),
-                    if (post.edited) Text('Edited', style: quiet),
+                    if (post.edited)
+                      // The menu has it too, for those who cannot hit this.
+                      GestureDetector(
+                        excludeFromSemantics: true,
+                        onTap: post.hasVersions ? () => openVersions(context, post) : null,
+                        child: Padding(
+                          padding: const .only(right: 24),
+                          child: Text('Edited', style: quiet),
+                        ),
+                      ),
                     for (final (index, image) in post.images.indexed)
                       AttachedImage(
                         image,
@@ -570,6 +580,8 @@ Future<void> showMessageMenu(
                 (LucideIcons.reply, 'Reply in thread', onOpenThread),
               if (sent) (LucideIcons.forward, 'Forward', () => forwardMessage(screen, post.id)),
               if (post.canEdit) (LucideIcons.pencil, 'Edit message', onEdit),
+              if (post.hasVersions)
+                (LucideIcons.history, 'View edit history', () => openVersions(screen, post)),
               if (sent)
                 (
                   post.saved ? LucideIcons.bookmarkMinus : LucideIcons.bookmark,

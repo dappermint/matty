@@ -1294,13 +1294,19 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           return refused(400, 'none', 'The server does not take this.');
         }(),
       ('POST', ['posts']) => (201, _write(body! as Map<String, Object?>)),
-      ('PUT', ['posts', final id, 'patch']) => (
-        200,
-        _change(id, 'post_edited', {
-          'message': (body! as Map<String, Object?>)['message'],
-          'edit_at': DateTime.now().millisecondsSinceEpoch,
-        }),
-      ),
+      ('PUT', ['posts', final id, 'patch']) => () {
+        final now = _posts.firstWhere((post) => post['id'] == id);
+        final earlier = _versions[id] ??= [];
+        earlier.insert(0, {...now, 'id': '$id${earlier.length}', 'original_id': id});
+        return (
+          200,
+          _change(id, 'post_edited', {
+            'message': (body! as Map<String, Object?>)['message'],
+            'edit_at': DateTime.now().millisecondsSinceEpoch,
+          }),
+        );
+      }(),
+      ('GET', ['posts', final id, 'edit_history']) => (200, _versions[id] ?? const <Object>[]),
       ('DELETE', ['posts', final id]) => () {
         _change(id, 'post_deleted', {'delete_at': DateTime.now().millisecondsSinceEpoch});
         _posts.removeWhere((post) => post['id'] == id || post['root_id'] == id);
@@ -1390,6 +1396,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       'next_post_id': to < all.length ? all[to]['id'] : '',
     };
   }
+
+  /// What each message said before it was edited, newest first.
+  final _versions = <String, List<Map<String, Object?>>>{};
 
   Map<String, Object?> _change(String id, String event, Map<String, Object?> changes) {
     final post = _posts.firstWhere((post) => post['id'] == id)

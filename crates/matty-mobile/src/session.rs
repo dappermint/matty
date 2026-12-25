@@ -39,7 +39,7 @@ use crate::api::rows::{
     DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, ForwardHome, FoundFile, ImageTile,
     LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen,
     OpenChannel, PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview, Profile,
-    ProfileLocks, ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    ProfileLocks, ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer, Version,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -1585,6 +1585,20 @@ impl State {
                     pinned_list = true;
                 }
                 ChangeSet::Listing {
+                    listing: Listing::EditHistory { post_id },
+                    posts,
+                } => events.push(CoreEvent::Versions {
+                    post_id,
+                    rows: posts
+                        .iter()
+                        .map(|post| Version {
+                            at: post.edit_at.max(post.create_at),
+                            blocks: self.blocks_in(post, &post.message),
+                            source: post.message.clone(),
+                        })
+                        .collect(),
+                }),
+                ChangeSet::Listing {
                     listing: Listing::Saved,
                     posts,
                 } => {
@@ -2508,7 +2522,7 @@ impl State {
         match error.action() {
             Some("view" | "mark thread read" | "save draft" | "delete draft") => true,
             Some("follow thread" | "unfollow thread") => self.demo,
-            Some("load channel members") => false,
+            Some("load channel members" | "load edit history") => false,
             Some(action) => action.starts_with("load "),
             None => false,
         }
@@ -2865,6 +2879,8 @@ impl State {
                 continues,
                 first_unread,
                 edited: post.edit_at != 0,
+                // As the server allows: only one's own.
+                has_versions: mine && post.edit_at != 0 && !self.demo,
                 sending: unsent && failed.is_none(),
                 can_edit: mine
                     && may_edit

@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -729,6 +729,15 @@ sealed class CoreEvent with _$CoreEvent {
     /// The messages.
     required List<ActivityRow> rows,
   }) = CoreEvent_Pinned;
+
+  /// What one of the user's messages said, after `load_versions`.
+  const factory CoreEvent.versions({
+    /// The message.
+    required String postId,
+
+    /// The message as it is, then each earlier version, newest first.
+    required List<Version> rows,
+  }) = CoreEvent_Versions;
 
   /// A channel's files, newest first, after `load_files`.
   const factory CoreEvent.files({
@@ -1885,6 +1894,9 @@ class PostRow {
   /// It was edited.
   final bool edited;
 
+  /// The user may see what it said before.
+  final bool hasVersions;
+
   /// The server has not confirmed it yet.
   final bool sending;
 
@@ -1955,6 +1967,7 @@ class PostRow {
     required this.continues,
     required this.firstUnread,
     required this.edited,
+    required this.hasVersions,
     required this.sending,
     this.failed,
     required this.canEdit,
@@ -1987,6 +2000,7 @@ class PostRow {
       continues.hashCode ^
       firstUnread.hashCode ^
       edited.hashCode ^
+      hasVersions.hashCode ^
       sending.hashCode ^
       failed.hashCode ^
       canEdit.hashCode ^
@@ -2021,6 +2035,7 @@ class PostRow {
           continues == other.continues &&
           firstUnread == other.firstUnread &&
           edited == other.edited &&
+          hasVersions == other.hasVersions &&
           sending == other.sending &&
           failed == other.failed &&
           canEdit == other.canEdit &&
@@ -2506,6 +2521,32 @@ sealed class Transfer with _$Transfer {
     /// Why, in a sentence.
     required String reason,
   }) = Transfer_Failed;
+}
+
+/// What a message said before it was edited, or says now.
+class Version {
+  /// When it was written so, in milliseconds since 1970.
+  final PlatformInt64 at;
+
+  /// The text.
+  final List<RichBlock> blocks;
+
+  /// The text as it was written, in Markdown.
+  final String source;
+
+  const Version({required this.at, required this.blocks, required this.source});
+
+  @override
+  int get hashCode => at.hashCode ^ blocks.hashCode ^ source.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Version &&
+          runtimeType == other.runtimeType &&
+          at == other.at &&
+          blocks == other.blocks &&
+          source == other.source;
 }
 
 /// A picture written into a message.

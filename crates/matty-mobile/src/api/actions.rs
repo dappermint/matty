@@ -352,6 +352,12 @@ pub fn edit_message(post_id: String, message: String) {
     });
 }
 
+/// Loads what one of the user's messages said before it was edited, which
+/// arrives as `CoreEvent::Versions`. `edit_message` brings one back.
+pub fn load_versions(post_id: String) {
+    session::send(Command::LoadListing(Listing::EditHistory { post_id }));
+}
+
 /// Deletes a message and its replies, or drops one that was not sent.
 pub fn delete_message(post_id: String) {
     session::send(Command::DeletePost { post_id });

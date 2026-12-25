@@ -21,6 +21,13 @@ pub enum CoreEvent {
         /// The messages.
         rows: Vec<ActivityRow>,
     },
+    /// What one of the user's messages said, after `load_versions`.
+    Versions {
+        /// The message.
+        post_id: String,
+        /// The message as it is, then each earlier version, newest first.
+        rows: Vec<Version>,
+    },
     /// A channel's files, newest first, after `load_files`.
     Files {
         /// The channel.
@@ -853,6 +860,8 @@ pub struct PostRow {
     pub first_unread: bool,
     /// It was edited.
     pub edited: bool,
+    /// The user may see what it said before.
+    pub has_versions: bool,
     /// The server has not confirmed it yet.
     pub sending: bool,
     /// Why it could not be sent. It stays on the phone until the user tries
@@ -894,6 +903,17 @@ pub struct PostRow {
     pub replies: i32,
     /// When the newest of them was written, in milliseconds since 1970, or 0.
     pub last_reply_at: i64,
+}
+
+/// What a message said before it was edited, or says now.
+#[derive(Clone, Debug)]
+pub struct Version {
+    /// When it was written so, in milliseconds since 1970.
+    pub at: i64,
+    /// The text.
+    pub blocks: Vec<RichBlock>,
+    /// The text as it was written, in Markdown.
+    pub source: String,
 }
 
 /// One paragraph-like part of a message.

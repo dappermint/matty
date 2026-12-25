@@ -309,6 +309,11 @@ Future<void> editMessage({required String postId, required String message}) =>
       message: message,
     );
 
+/// Loads what one of the user's messages said before it was edited, which
+/// arrives as `CoreEvent::Versions`. `edit_message` brings one back.
+Future<void> loadVersions({required String postId}) =>
+    RustLib.instance.api.crateApiActionsLoadVersions(postId: postId);
+
 /// Deletes a message and its replies, or drops one that was not sent.
 Future<void> deleteMessage({required String postId}) =>
     RustLib.instance.api.crateApiActionsDeleteMessage(postId: postId);

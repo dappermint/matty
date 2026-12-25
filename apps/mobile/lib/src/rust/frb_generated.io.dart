@@ -359,6 +359,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TeamTab> dco_decode_list_team_tab(dynamic raw);
 
   @protected
+  List<Version> dco_decode_list_version(dynamic raw);
+
+  @protected
   List<WrittenPicture> dco_decode_list_written_picture(dynamic raw);
 
   @protected
@@ -507,6 +510,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  Version dco_decode_version(dynamic raw);
 
   @protected
   WrittenPicture dco_decode_written_picture(dynamic raw);
@@ -867,6 +873,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TeamTab> sse_decode_list_team_tab(SseDeserializer deserializer);
 
   @protected
+  List<Version> sse_decode_list_version(SseDeserializer deserializer);
+
+  @protected
   List<WrittenPicture> sse_decode_list_written_picture(
     SseDeserializer deserializer,
   );
@@ -1035,6 +1044,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  Version sse_decode_version(SseDeserializer deserializer);
 
   @protected
   WrittenPicture sse_decode_written_picture(SseDeserializer deserializer);
@@ -1499,6 +1511,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_team_tab(List<TeamTab> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_version(List<Version> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_written_picture(
     List<WrittenPicture> self,
     SseSerializer serializer,
@@ -1701,6 +1716,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_version(Version self, SseSerializer serializer);
 
   @protected
   void sse_encode_written_picture(
