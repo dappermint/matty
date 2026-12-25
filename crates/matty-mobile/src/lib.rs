@@ -9,10 +9,13 @@
 //!   reports into rows.
 //! - `display` works out how the user wants things shown.
 //! - `interactive` keeps what integrations ask and answer.
+//! - `android` sets up HTTPS on Android.
 //! - `watch` keeps the other servers connected, for their unread counts.
 //! - `text` turns message Markdown into blocks and spans.
 
 mod account;
+#[cfg(target_os = "android")]
+mod android;
 pub mod api;
 mod display;
 mod interactive;
