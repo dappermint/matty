@@ -85,9 +85,7 @@ impl UserGroups {
 
     /// The group `@name` mentions, ignoring case.
     pub fn named<'a>(cx: &'a App, name: &str) -> Option<&'a Group> {
-        Self::read(cx)
-            .iter()
-            .find(|group| group.name.eq_ignore_ascii_case(name))
+        matty_sync::mentions::group_named(name, Self::read(cx))
     }
 }
 
@@ -123,22 +121,8 @@ impl Showing {
 /// `@` suggestions for the groups whose handle starts with `query`
 /// (lowercase), or whose name has it, as the webapp's Group Mentions.
 pub(crate) fn suggestions(groups: &[Group], query: &str, limit: usize) -> Vec<ComposerSuggestion> {
-    let mut found: Vec<&Group> = groups
-        .iter()
-        .filter(|group| {
-            group.name.to_lowercase().starts_with(query)
-                || group.display_name.to_lowercase().contains(query)
-        })
-        .collect();
-    found.sort_by_key(|group| {
-        (
-            !group.name.to_lowercase().starts_with(query),
-            group.name.clone(),
-        )
-    });
-    found
+    matty_sync::mentions::matching_groups(groups, query, limit)
         .into_iter()
-        .take(limit)
         .map(|group| {
             ComposerSuggestion::new(format!("@{}", group.name), group.display_name.clone())
                 .description(format!("@{}", group.name))

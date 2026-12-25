@@ -28,6 +28,20 @@ pub fn emoji_choices() -> impl Iterator<Item = EmojiChoice> {
     })
 }
 
+/// All names of each standard emoji.
+pub fn emoji_names() -> &'static [Vec<&'static str>] {
+    static NAMES: OnceLock<Vec<Vec<&'static str>>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        EMOJI
+            .lines()
+            .filter_map(|line| match line.split('\t').collect::<Vec<_>>()[..] {
+                ["E", _, _, names, ..] => Some(names.split(' ').collect()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
 /// The character for a standard emoji's Mattermost name.
 pub fn emoji(name: &str) -> Option<&'static str> {
     static TABLE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();

@@ -785,3 +785,4 @@ fn the_user_changes_their_status_and_name() {
 
 mod commands;
 mod signing_in;
+mod suggestions;

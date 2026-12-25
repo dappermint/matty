@@ -13,6 +13,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 
 import 'rows.dart';
 import 'sections.dart';
+import 'suggestions.dart';
 import 'teams.dart';
 part 'account.freezed.dart';
 

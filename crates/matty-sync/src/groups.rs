@@ -2,8 +2,7 @@
 
 use matty_api::models::Group;
 
-/// Words `@name` can't be: they already mention the channel.
-const RESERVED: [&str; 3] = ["all", "channel", "here"];
+use crate::mentions::CHANNEL_WIDE;
 
 /// The server's limit on a group's name and `@name`.
 pub const MAX_NAME: usize = 64;
@@ -69,7 +68,7 @@ pub fn handle_problem(
     let taken = groups
         .iter()
         .any(|group| group.name == handle && Some(group.id.as_str()) != group_id);
-    (RESERVED.contains(&handle) || taken).then_some(HandleProblem::Taken)
+    (CHANNEL_WIDE.contains(&handle) || taken).then_some(HandleProblem::Taken)
 }
 
 #[cfg(test)]

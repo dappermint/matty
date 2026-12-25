@@ -4879,7 +4879,7 @@ impl Live {
                     update.upload = Some((upload_id.as_str().into(), status));
                 }
             }
-            ChangeSet::Suggested { term, users } => {
+            ChangeSet::Suggested { term, users, .. } => {
                 update.suggested = Some((term.clone(), self.active_profiles(users)));
             }
             ChangeSet::Draft {

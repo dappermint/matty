@@ -1,6 +1,7 @@
 //! What Dart sees: signing in to an [`account`], [`actions`] it can call, what
-//! the user can change about themselves ([`you`]), slash [`commands`], what
-//! [`integrations`] ask, and the [`rows`] it draws.
+//! the user can change about themselves ([`you`]), slash [`commands`],
+//! [`suggestions`] while they type, what [`integrations`] ask, and the [`rows`]
+//! it draws.
 
 pub mod account;
 pub mod actions;
@@ -9,5 +10,6 @@ pub mod groups;
 pub mod integrations;
 pub mod rows;
 pub mod sections;
+pub mod suggestions;
 pub mod teams;
 pub mod you;

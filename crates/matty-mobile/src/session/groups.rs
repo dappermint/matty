@@ -1,10 +1,10 @@
 //! User groups, which their `@name` mentions.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use matty_api::models::{Group, User};
 use matty_sync::groups::{HandleProblem, MAX_NAME, handle_problem, is_mentionable, is_restorable};
+use matty_sync::mentions::group_named;
 use matty_sync::{GroupChange, Request};
 
 use super::{Session, State, lock};
@@ -14,7 +14,8 @@ use crate::api::rows::CoreEvent;
 /// What is known of the server's groups.
 #[derive(Default)]
 pub(super) struct Groups {
-    all: Arc<[Group]>,
+    /// Those that can be mentioned.
+    pub(super) live: Vec<Group>,
     /// The ids of those the user is in.
     mine: HashSet<String>,
     /// People can make their own.
@@ -38,9 +39,7 @@ impl Groups {
 
     /// The group `@handle` mentions, ignoring case.
     pub(super) fn named(&self, handle: &str) -> Option<GroupRow> {
-        let named =
-            |group: &&Group| is_mentionable(group) && group.name.eq_ignore_ascii_case(handle);
-        self.all.iter().find(named).map(|group| self.row(group))
+        group_named(handle, &self.live).map(|group| self.row(group))
     }
 }
 
@@ -54,23 +53,25 @@ impl Session {
         let too_long = || format!("Use at most {MAX_NAME} characters.");
         let (name, handle) = (name.trim(), handle.trim());
         let state = lock(&self.state);
-        // An archived group keeps its name only until someone takes it.
-        let live = |group: &&Group| is_mentionable(group);
-        let groups: Vec<Group> = state.groups.all.iter().filter(live).cloned().collect();
         GroupProblems {
             name: match name.chars().count() {
                 0 => Some("Give the group a name.".to_owned()),
                 MAX_NAME.. => (name.chars().count() > MAX_NAME).then(too_long),
                 _ => None,
             },
-            handle: handle_problem(handle, group_id, &groups).map(|problem| match problem {
-                HandleProblem::Empty => "Give the group a mention, like design-team.".to_owned(),
-                HandleProblem::TooLong => too_long(),
-                HandleProblem::Characters => {
-                    "Use lowercase letters, numbers, dots, dashes and underscores.".to_owned()
-                }
-                HandleProblem::Taken => format!("@{handle} is already taken."),
-            }),
+            // An archived group keeps its name only until someone takes it.
+            handle: handle_problem(handle, group_id, &state.groups.live).map(
+                |problem| match problem {
+                    HandleProblem::Empty => {
+                        "Give the group a mention, like design-team.".to_owned()
+                    }
+                    HandleProblem::TooLong => too_long(),
+                    HandleProblem::Characters => {
+                        "Use lowercase letters, numbers, dots, dashes and underscores.".to_owned()
+                    }
+                    HandleProblem::Taken => format!("@{handle} is already taken."),
+                },
+            ),
         }
     }
 
@@ -104,7 +105,7 @@ impl Session {
                 group.id == group_id && group.name == name && group.display_name == display_name
             };
             let mut changes = Vec::new();
-            if !groups.all.iter().any(same) {
+            if !groups.live.iter().any(same) {
                 changes.push(GroupChange::Rename {
                     group_id: group_id.clone(),
                     name,
@@ -143,14 +144,15 @@ impl Session {
 }
 
 impl State {
-    pub(super) fn know_groups(&mut self, all: Arc<[Group]>, mine: &[String]) -> CoreEvent {
+    pub(super) fn know_groups(&mut self, all: &[Group], mine: &[String]) -> CoreEvent {
         self.groups.mine = mine.iter().cloned().collect();
         let mut rows: Vec<GroupRow> = all
             .iter()
             .filter(|group| is_mentionable(group) || is_restorable(group))
             .map(|group| self.groups.row(group))
             .collect();
-        self.groups.all = all;
+        let live = all.iter().filter(|group| is_mentionable(group));
+        self.groups.live = live.cloned().collect();
         rows.sort_by_cached_key(|row| row.name.to_lowercase());
         CoreEvent::Groups { rows }
     }

@@ -3837,14 +3837,24 @@ impl Engine {
                     image: image.map(|(bytes, content_type)| (Arc::from(bytes), content_type)),
                 });
             }
-            Loaded::Suggested { term, users } => {
+            Loaded::Suggested {
+                channel_id,
+                term,
+                users,
+                members,
+            } => {
                 self.store_users(&users)?;
                 self.sent_users.extend(users.iter().map(|u| u.id.clone()));
                 let users: Arc<[User]> = Arc::from(users);
                 if !users.is_empty() {
                     dirty.direct.push(ChangeSet::Users(users.clone()));
                 }
-                dirty.direct.push(ChangeSet::Suggested { term, users });
+                dirty.direct.push(ChangeSet::Suggested {
+                    channel_id,
+                    term,
+                    users,
+                    members,
+                });
             }
             Loaded::Bookmarks(loaded) => {
                 let tx = self.store.write()?;
@@ -4958,10 +4968,13 @@ impl Engine {
         }
     }
 
-    /// Collapsed reply threads went off: the open channels were fetched
-    /// without their replies, so their newest page comes again with them
-    /// (#123).
-    fn fetch_replies(&self) {
+    /// Collapsed reply threads went off: the channels were fetched without
+    /// their replies, so the newest page of the open ones comes again with
+    /// them (#123), and that of the others when they open again.
+    fn fetch_replies(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.fetched.retain(|id| self.open_channels.contains(id));
+        }
         let Some((client, _)) = self.signed_in() else {
             return;
         };
