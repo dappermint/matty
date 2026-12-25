@@ -16,6 +16,7 @@ pub mod attachments;
 pub mod authors;
 mod bookmarks;
 mod bridge;
+mod catch_up;
 mod change;
 pub mod choices;
 mod commands;
