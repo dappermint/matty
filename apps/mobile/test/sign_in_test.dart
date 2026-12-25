@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2_platform_interface/flutter_web_auth_2_platform_interface.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:matty/about.dart';
 import 'package:matty/conversation.dart';
 import 'package:matty/activity.dart';
 import 'package:matty/core.dart';
@@ -1651,6 +1652,37 @@ void main() {
     await tester.tap(find.text('Display'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a problem is reported with the versions, and nothing of the server', (tester) async {
+    final opened = <String>[];
+    UrlLauncherPlatform.instance = _Launcher(opened.add);
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'About Matty');
+    await tester.tap(find.text('About Matty'));
+    await tester.pumpAndSettle();
+    expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: $version+'));
+    expect(find.text(version), findsOneWidget);
+    expect(find.textContaining('Mattermost '), findsOneWidget);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+    await tester.tap(find.text('Report a problem'));
+    await tester.pumpAndSettle();
+    final report = Uri.parse(opened.single);
+    expect((report.host, report.path), ('github.com', '/karyalabs/matty/issues/new'));
+    expect(report.queryParameters['diagnostics'], contains('Server: Mattermost '));
+    expect(opened.single, isNot(contains(Uri.parse(server.address).host)));
+
+    await tester.tap(find.text('Open source licenses'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LicensePage), findsOneWidget);
+    core.dispose();
+  });
 
   testWidgets('how things show is changed, here and on another device', (tester) async {
     const display = 'display_settings';

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'about.dart';
 import 'core.dart';
 import 'dates.dart';
 import 'display.dart';
@@ -108,6 +109,7 @@ class const YouTab({super.key}) extends StatelessWidget {
               // The demo has none.
               onTap: core.accounts.current == null ? null : () => open(const ServersScreen()),
             ),
+            SettingRow(LucideIcons.info, 'About Matty', onTap: () => open(const AboutScreen())),
             const SignOutRow(),
           ],
         ),

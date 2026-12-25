@@ -1470,6 +1470,10 @@ class Me {
   /// How they want things shown.
   final Display display;
 
+  /// What their server runs, such as "Mattermost 10.5.0, Team Edition".
+  /// Empty until it says.
+  final String serverVersion;
+
   /// They chose a picture, so it can be removed.
   final bool hasPicture;
 
@@ -1499,6 +1503,7 @@ class Me {
     required this.hasTokens,
     required this.notify,
     required this.display,
+    required this.serverVersion,
     required this.hasPicture,
     this.presence,
     this.status,
@@ -1521,6 +1526,7 @@ class Me {
       hasTokens.hashCode ^
       notify.hashCode ^
       display.hashCode ^
+      serverVersion.hashCode ^
       hasPicture.hashCode ^
       presence.hashCode ^
       status.hashCode ^
@@ -1543,6 +1549,7 @@ class Me {
           hasTokens == other.hasTokens &&
           notify == other.notify &&
           display == other.display &&
+          serverVersion == other.serverVersion &&
           hasPicture == other.hasPicture &&
           presence == other.presence &&
           status == other.status &&

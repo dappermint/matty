@@ -5640,6 +5640,7 @@ impl SseDecode for crate::api::rows::Me {
         let mut var_hasTokens = <bool>::sse_decode(deserializer);
         let mut var_notify = <crate::api::rows::MyNotify>::sse_decode(deserializer);
         let mut var_display = <crate::api::rows::Display>::sse_decode(deserializer);
+        let mut var_serverVersion = <String>::sse_decode(deserializer);
         let mut var_hasPicture = <bool>::sse_decode(deserializer);
         let mut var_presence = <Option<crate::api::rows::Presence>>::sse_decode(deserializer);
         let mut var_status = <Option<crate::api::rows::StatusLine>>::sse_decode(deserializer);
@@ -5657,6 +5658,7 @@ impl SseDecode for crate::api::rows::Me {
             has_tokens: var_hasTokens,
             notify: var_notify,
             display: var_display,
+            server_version: var_serverVersion,
             has_picture: var_hasPicture,
             presence: var_presence,
             status: var_status,
@@ -7966,6 +7968,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::Me {
             self.has_tokens.into_into_dart().into_dart(),
             self.notify.into_into_dart().into_dart(),
             self.display.into_into_dart().into_dart(),
+            self.server_version.into_into_dart().into_dart(),
             self.has_picture.into_into_dart().into_dart(),
             self.presence.into_into_dart().into_dart(),
             self.status.into_into_dart().into_dart(),
@@ -9985,6 +9988,7 @@ impl SseEncode for crate::api::rows::Me {
         <bool>::sse_encode(self.has_tokens, serializer);
         <crate::api::rows::MyNotify>::sse_encode(self.notify, serializer);
         <crate::api::rows::Display>::sse_encode(self.display, serializer);
+        <String>::sse_encode(self.server_version, serializer);
         <bool>::sse_encode(self.has_picture, serializer);
         <Option<crate::api::rows::Presence>>::sse_encode(self.presence, serializer);
         <Option<crate::api::rows::StatusLine>>::sse_encode(self.status, serializer);

@@ -1405,6 +1405,12 @@ impl State {
                     names |= self.names.settle();
                     self.display.server = Some(server.clone());
                     display = true;
+                    let edition = if server.enterprise_ready {
+                        "Enterprise Edition"
+                    } else {
+                        "Team Edition"
+                    };
+                    self.me.server_version = format!("Mattermost {}, {edition}", server.version);
                     self.me.has_statuses = server.custom_statuses;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
@@ -2498,6 +2504,7 @@ impl State {
             has_tokens,
             notify: self.my_notify(&user.username),
             display: self.me.display.clone(),
+            server_version: self.me.server_version.clone(),
             has_picture: user.last_picture_update > 0,
             presence: None,
             status: user.custom_status().as_ref().and_then(status_line),

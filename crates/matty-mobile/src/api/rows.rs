@@ -334,6 +334,9 @@ pub struct Me {
     pub notify: MyNotify,
     /// How they want things shown.
     pub display: Display,
+    /// What their server runs, such as "Mattermost 10.5.0, Team Edition".
+    /// Empty until it says.
+    pub server_version: String,
     /// They chose a picture, so it can be removed.
     pub has_picture: bool,
     /// Whether others see them as here, when known.

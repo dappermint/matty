@@ -5100,8 +5100,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Me dco_decode_me(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 16)
-      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
+    if (arr.length != 17)
+      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
     return Me(
       id: dco_decode_String(arr[0]),
       username: dco_decode_String(arr[1]),
@@ -5113,12 +5113,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       hasTokens: dco_decode_bool(arr[7]),
       notify: dco_decode_my_notify(arr[8]),
       display: dco_decode_display(arr[9]),
-      hasPicture: dco_decode_bool(arr[10]),
-      presence: dco_decode_opt_box_autoadd_presence(arr[11]),
-      status: dco_decode_opt_box_autoadd_status_line(arr[12]),
-      hasStatuses: dco_decode_bool(arr[13]),
-      longestMessage: dco_decode_i_32(arr[14]),
-      server: dco_decode_String(arr[15]),
+      serverVersion: dco_decode_String(arr[10]),
+      hasPicture: dco_decode_bool(arr[11]),
+      presence: dco_decode_opt_box_autoadd_presence(arr[12]),
+      status: dco_decode_opt_box_autoadd_status_line(arr[13]),
+      hasStatuses: dco_decode_bool(arr[14]),
+      longestMessage: dco_decode_i_32(arr[15]),
+      server: dco_decode_String(arr[16]),
     );
   }
 
@@ -7192,6 +7193,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_hasTokens = sse_decode_bool(deserializer);
     var var_notify = sse_decode_my_notify(deserializer);
     var var_display = sse_decode_display(deserializer);
+    var var_serverVersion = sse_decode_String(deserializer);
     var var_hasPicture = sse_decode_bool(deserializer);
     var var_presence = sse_decode_opt_box_autoadd_presence(deserializer);
     var var_status = sse_decode_opt_box_autoadd_status_line(deserializer);
@@ -7209,6 +7211,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       hasTokens: var_hasTokens,
       notify: var_notify,
       display: var_display,
+      serverVersion: var_serverVersion,
       hasPicture: var_hasPicture,
       presence: var_presence,
       status: var_status,
@@ -9335,6 +9338,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.hasTokens, serializer);
     sse_encode_my_notify(self.notify, serializer);
     sse_encode_display(self.display, serializer);
+    sse_encode_String(self.serverVersion, serializer);
     sse_encode_bool(self.hasPicture, serializer);
     sse_encode_opt_box_autoadd_presence(self.presence, serializer);
     sse_encode_opt_box_autoadd_status_line(self.status, serializer);
