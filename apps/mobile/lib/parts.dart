@@ -295,12 +295,19 @@ class const Narrow(final String label, {super.key, required final VoidCallback o
   );
 }
 
-/// Every [Narrow] above a list. Nothing without any.
+/// Every [Narrow] above a list, in one row that scrolls sideways. Nothing
+/// without any.
 class const NarrowBar(final List<Widget> children, {super.key}) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const .symmetric(horizontal: 8),
-    child: Wrap(children: children),
+  Widget build(BuildContext context) => Align(
+    alignment: .centerStart,
+    heightFactor: 1,
+    child: SingleChildScrollView(
+      scrollDirection: .horizontal,
+      // With the buttons' own, their words are 16 from the side.
+      padding: const .symmetric(horizontal: 6),
+      child: Row(children: children),
+    ),
   );
 }
 
@@ -498,6 +505,15 @@ class const OfflineNote({super.key}) extends StatelessWidget {
   }
 }
 
+/// What a sheet is about, at its top.
+class const SheetTitle(final String title, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const .fromLTRB(20, 20, 20, 8),
+    child: Semantics(header: true, child: Text(title, style: TextTheme.of(context).titleMedium)),
+  );
+}
+
 /// Asks for one of a few things, on a sheet from the bottom.
 Future<T?> pickOne<T>(
   BuildContext context, {
@@ -513,15 +529,11 @@ Future<T?> pickOne<T>(
     final text = TextTheme.of(context);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const .only(top: 20),
         child: Column(
           mainAxisSize: .min,
           crossAxisAlignment: .stretch,
           children: [
-            Padding(
-              padding: const .fromLTRB(20, 0, 20, 8),
-              child: Semantics(header: true, child: Text(title, style: text.titleMedium)),
-            ),
+            SheetTitle(title),
             for (final (choice, label) in choices)
               ListTile(
                 minTileHeight: 52,

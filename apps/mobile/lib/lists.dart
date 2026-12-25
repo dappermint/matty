@@ -307,10 +307,12 @@ class _SearchScreenState extends State<SearchScreen> {
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: .min,
+            crossAxisAlignment: .stretch,
             children: [
-              const SheetHandle(),
+              const SheetTitle('Filters'),
               for (final only in _Only.values)
                 SwitchListTile.adaptive(
+                  contentPadding: const .symmetric(horizontal: 20),
                   value: _only.contains(only),
                   title: Text(only.label),
                   subtitle: only.about.isEmpty ? null : Text(only.about),
@@ -434,17 +436,17 @@ class _SearchScreenState extends State<SearchScreen> {
                         const Divider(),
                         if (_find == .messages || found == null)
                           NarrowBar([
-                            ...narrows,
-                            if (_find == .messages) ...[
-                              Narrow(
-                                channel == null ? 'All channels' : listedName(channel),
-                                onPressed: () => _pickChannel(rows),
-                              ),
+                            if (_find == .messages)
                               Narrow(
                                 _only.isEmpty ? 'Filters' : 'Filters (${_only.length})',
                                 onPressed: _pickOnly,
                               ),
-                            ],
+                            ...narrows,
+                            if (_find == .messages)
+                              Narrow(
+                                channel == null ? 'All channels' : listedName(channel),
+                                onPressed: () => _pickChannel(rows),
+                              ),
                           ]),
                         Expanded(
                           child: switch (found) {

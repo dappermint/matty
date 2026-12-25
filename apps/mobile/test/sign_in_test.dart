@@ -913,8 +913,21 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpAndSettle();
+    // The ways to narrow stay in one row, Filters where it always shows.
+    final tops = {
+      for (final e in find.byType(Narrow).evaluate()) tester.getTopLeft(find.byWidget(e.widget)).dy,
+    };
+    expect(tops, hasLength(1));
+    expect(find.text('Filters (1)').hitTestable(), findsOneWidget);
+    await tester.ensureVisible(find.text('All channels'));
+    await tester.pumpAndSettle();
+    expect(find.text('All channels').hitTestable(), findsOneWidget);
+    await tester.ensureVisible(find.text('Filters (1)'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Filters (1)'));
     await tester.pumpAndSettle();
+    expect(shows('Filters'), isTrue, reason: 'the sheet has a title');
+    expect(tester.takeException(), isNull);
     core.dispose();
   });
 
@@ -3262,6 +3275,12 @@ void main() {
     await tester.pumpAndSettle();
     await open('Notifications');
     await open('Words to highlight here');
+    await tester.scrollUntilVisible(
+      find.byType(TextField),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'lunch, a word that is longer than its line');
     await tester.testTextInput.receiveAction(.done);
     await waitFor(tester, () => core.about['town']!.words.length == 2);
