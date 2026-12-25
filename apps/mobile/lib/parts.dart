@@ -374,6 +374,49 @@ class const SheetAction(
   }
 }
 
+/// Things to do with [title], on a sheet from the bottom. [last] takes
+/// something away.
+Future<void> showActions(
+  BuildContext context,
+  String title,
+  List<(IconData, String, VoidCallback)> actions, {
+  (String, VoidCallback)? last,
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
+  builder: (context) {
+    void close(VoidCallback then) {
+      Navigator.pop(context);
+      then();
+    }
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .stretch,
+          children: [
+            const Center(child: SheetHandle()),
+            Padding(
+              padding: const .fromLTRB(20, 2, 20, 8),
+              child: Semantics(
+                header: true,
+                child: Text(title, style: TextTheme.of(context).titleMedium),
+              ),
+            ),
+            for (final (icon, label, act) in actions)
+              SheetAction(icon, label, onTap: () => close(act)),
+            if (last case (final label, final act)?)
+              SheetAction(LucideIcons.trash2, label, danger: true, onTap: () => close(act)),
+          ],
+        ),
+      ),
+    );
+  },
+);
+
 /// What an empty screen says.
 class const EmptyNote(final String text, {super.key, final EdgeInsets padding = const .all(32)})
     extends StatelessWidget {

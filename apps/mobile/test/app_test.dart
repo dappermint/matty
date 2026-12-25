@@ -450,6 +450,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Clear'));
       await tester.pumpAndSettle();
+      await tester.longPress(find.byType(SectionHeader).first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('New section'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New section'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'A name that is far too long');
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await scrollHome(tester, find.text('Browse channels'), 300);
       await tester.tap(find.text('Browse channels'));
       await waitFor(tester, () => find.byType(BrowseScreen).evaluate().isNotEmpty);

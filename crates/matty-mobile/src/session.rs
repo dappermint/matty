@@ -5,6 +5,8 @@
 //! app's (`matty-app/src/live.rs`). They move to a crate both apps share; see
 //! `docs/mobile.md`.
 
+pub mod sections;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,8 +36,8 @@ use crate::account::{self, Account};
 use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
     AccessToken, ActivityKind, ActivityRow, Card, CardField, ChannelAbout, ChannelKind,
-    ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device, DraftFile, DraftRow,
-    EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
+    ChannelNotify, ChannelRow, ClearAfter, CoreEvent, Device, DraftFile, DraftRow, EmojiChoice,
+    FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
     MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
     PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
     RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
@@ -2089,18 +2091,7 @@ impl State {
     fn home(&mut self) -> CoreEvent {
         let me = self.me.id.clone();
         self.ask_avatar(&me);
-        // Direct messages can be listed under the open team or under none.
-        let mut listed = Vec::new();
-        for team in [self.team.as_str(), ""] {
-            listed.extend(
-                self.sidebars
-                    .get(team)
-                    .into_iter()
-                    .flat_map(|s| s.iter().cloned()),
-            );
-        }
-        let mut seen = HashSet::new();
-        listed.retain(|s| !s.channels.is_empty() && seen.insert(s.id.clone()));
+        let listed = self.listed_sections();
         let mut messages: Vec<ChannelRow> = listed
             .iter()
             .flat_map(|section| &section.channels)
@@ -2108,19 +2099,7 @@ impl State {
             .map(|channel| self.channel_row(channel))
             .collect();
         messages.sort_by_key(|row| std::cmp::Reverse(row.last_post_at));
-        let sections = listed
-            .iter()
-            .filter(|section| section.kind != "direct_messages")
-            .map(|section| ChannelSection {
-                id: section.id.clone(),
-                title: section.display_name.clone(),
-                channels: section
-                    .channels
-                    .iter()
-                    .map(|c| self.channel_row(c))
-                    .collect(),
-            })
-            .collect();
+        let sections = self.drawn_sections(&listed);
         CoreEvent::Home {
             me: Box::new(Me {
                 presence: self.presence(&self.me.id, &self.me.username),

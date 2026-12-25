@@ -10,8 +10,10 @@ import 'dates.dart';
 import 'lists.dart';
 import 'mfa.dart';
 import 'parts.dart';
+import 'sections.dart';
 import 'servers.dart';
 import 'src/rust/api/rows.dart';
+import 'src/rust/api/sections.dart' as rust;
 import 'you.dart';
 
 /// The four tabs. Each keeps its place while another is open.
@@ -85,9 +87,26 @@ class const ChannelsTab({super.key}) extends StatefulWidget {
 }
 
 class _ChannelsTabState extends State<ChannelsTab> {
-  final _collapsed = <String>{};
+  /// Sections just closed or opened, until the server's copy says the same.
+  final _tapped = <String, bool>{};
   String _written = '';
   String get _filter => _written.toLowerCase();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final section in Core.of(context).sections) {
+      if (_tapped[section.id] == section.collapsed) _tapped.remove(section.id);
+    }
+  }
+
+  bool _closed(ChannelSection section) => _tapped[section.id] ?? section.collapsed;
+
+  void _toggle(ChannelSection section) {
+    final closed = !_closed(section);
+    setState(() => _tapped[section.id] = closed);
+    rust.collapseSection(sectionId: section.id, collapsed: closed);
+  }
 
   void _search(String terms) {
     _push(context, SearchScreen(terms));
@@ -95,7 +114,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
 
   bool _shows(ChannelSection section, ChannelRow row) => _filter.isEmpty
       // A closed category still shows what is unread, as in Mattermost.
-      ? !_collapsed.contains(section.id) || row.unread || row.mentions > 0
+      ? !_closed(section) || row.unread || row.mentions > 0
       : row.name.toLowerCase().contains(_filter);
 
   @override
@@ -167,10 +186,10 @@ class _ChannelsTabState extends State<ChannelsTab> {
                   PinnedHeaderSliver(
                     child: SectionHeader(
                       section.title,
-                      open: !_collapsed.contains(section.id),
-                      onTap: () => setState(() {
-                        if (!_collapsed.remove(section.id)) _collapsed.add(section.id);
-                      }),
+                      open: !_closed(section),
+                      muted: section.muted,
+                      onTap: () => _toggle(section),
+                      onLongPress: () => showSectionMenu(context, section),
                     ),
                   ),
                   SliverList.builder(
@@ -221,6 +240,7 @@ class const HomeRow({
   required final IconData icon,
   required final String label,
   required final VoidCallback onTap,
+  final VoidCallback? onLongPress,
   final String? note,
   final bool strong = false,
   final Widget? badge,
@@ -236,6 +256,7 @@ class const HomeRow({
       hint: strong ? 'Unread' : null,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
           padding: const .symmetric(horizontal: 16, vertical: 4),
@@ -343,12 +364,14 @@ class const TeamTitle({super.key}) extends StatelessWidget {
   }
 }
 
-/// A category's name, which opens and closes it.
+/// A section's name, which opens and closes it.
 class const SectionHeader(
   final String title, {
   super.key,
   required final bool open,
   required final VoidCallback onTap,
+  final VoidCallback? onLongPress,
+  final bool muted = false,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -361,10 +384,12 @@ class const SectionHeader(
         color: colors.surface,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),
             padding: const .fromLTRB(16, 8, 16, 0),
             child: Row(
+              spacing: 8,
               children: [
                 Expanded(
                   child: Text(
@@ -373,6 +398,13 @@ class const SectionHeader(
                         .copyWith(color: colors.onSurfaceVariant),
                   ),
                 ),
+                if (muted)
+                  Icon(
+                    LucideIcons.bellOff,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                    semanticLabel: 'Muted',
+                  ),
                 AnimatedRotation(
                   turns: open ? 0 : -.25,
                   duration: MediaQuery.reduceMotionOf(context)
@@ -404,6 +436,7 @@ class const ChannelTile(final ChannelRow row, {super.key}) extends StatelessWidg
       strong: row.unread || row.mentions > 0,
       badge: row.mentions > 0 ? MentionBadge(row.mentions) : null,
       onTap: () => openConversation(context, row),
+      onLongPress: () => showChannelMenu(context, row),
     ),
   );
 }
@@ -461,6 +494,7 @@ class const MessageTile(final ChannelRow row, {super.key}) extends StatelessWidg
       hint: strong ? 'Unread' : null,
       child: InkWell(
         onTap: () => openConversation(context, row),
+        onLongPress: () => showChannelMenu(context, row),
         child: Container(
           constraints: const BoxConstraints(minHeight: 72),
           padding: const .symmetric(horizontal: 16, vertical: 8),

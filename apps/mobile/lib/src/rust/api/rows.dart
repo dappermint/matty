@@ -8,6 +8,8 @@ import 'integrations.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+
+import 'sections.dart';
 part 'rows.freezed.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
@@ -542,14 +544,37 @@ class ChannelSection {
   /// Its channels, in order.
   final List<ChannelRow> channels;
 
+  /// The user made it, so they can rename and delete it.
+  final bool custom;
+
+  /// How its channels are ordered.
+  final SectionSort sort;
+
+  /// The user muted it, with every channel in it.
+  final bool muted;
+
+  /// It is closed, and only shows what is unread.
+  final bool collapsed;
+
   const ChannelSection({
     required this.id,
     required this.title,
     required this.channels,
+    required this.custom,
+    required this.sort,
+    required this.muted,
+    required this.collapsed,
   });
 
   @override
-  int get hashCode => id.hashCode ^ title.hashCode ^ channels.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      channels.hashCode ^
+      custom.hashCode ^
+      sort.hashCode ^
+      muted.hashCode ^
+      collapsed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -558,7 +583,11 @@ class ChannelSection {
           runtimeType == other.runtimeType &&
           id == other.id &&
           title == other.title &&
-          channels == other.channels;
+          channels == other.channels &&
+          custom == other.custom &&
+          sort == other.sort &&
+          muted == other.muted &&
+          collapsed == other.collapsed;
 }
 
 /// When a custom status clears. The app works out the moment in the phone's

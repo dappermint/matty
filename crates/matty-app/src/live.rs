@@ -44,7 +44,9 @@ use crate::profile::{AdminRole, AuthorTag, UserProfile};
 use crate::remote_images::RemoteImages;
 use crate::right_pane::{FoundFile, ListedPost, SearchHints, SearchModel, ThreadModel};
 use crate::settings::{NameFormat, SavedAccount};
-use crate::sidebar::{Category, CategoryKind, ChannelKind, ChannelRow, DEFAULT_CHANNEL, Presence};
+use crate::sidebar::{
+    Category, CategoryKind, ChannelKind, ChannelRow, DEFAULT_CHANNEL, Presence, Sorting,
+};
 use crate::team_members::TeamPerson;
 use crate::team_settings::TeamSettings;
 use crate::teams::TeamRights;
@@ -4108,12 +4110,12 @@ impl Live {
     /// the name the sidebar shows; or as the user placed them (`manual`).
     fn sorted<'a>(&self, section: &'a SidebarSection) -> Vec<&'a SidebarChannel> {
         let mut channels: Vec<&SidebarChannel> = section.channels.iter().collect();
-        match effective_sorting(section) {
-            "recent" => channels.sort_by_key(|channel| Reverse(channel.active_at)),
-            "alpha" => {
+        match Sorting::of(section) {
+            Sorting::Recent => channels.sort_by_key(|channel| Reverse(channel.active_at)),
+            Sorting::Alphabetical => {
                 channels.sort_by_cached_key(|channel| self.sidebar_name(channel).to_lowercase())
             }
-            _ => {}
+            Sorting::Manual => {}
         }
         channels
     }
@@ -6021,7 +6023,7 @@ impl Live {
                     Category::new(section.id.clone(), section.display_name.clone(), rows);
                 category.collapsed = section.collapsed;
                 category.kind = CategoryKind::from_server(&section.kind);
-                category.sorting = crate::sidebar::Sorting::from_server(effective_sorting(section));
+                category.sorting = Sorting::of(section);
                 category.muted = section.muted;
                 category
             })
@@ -6558,17 +6560,6 @@ fn sign_in_error(url: &str, with: SignInWith, error: &ApiError) -> SignInFailure
         (error, _) => error.user_reason(),
     };
     SignInFailure::Message(message.into())
-}
-
-/// The sorting a category's channels follow. The server's default (an
-/// empty `sorting`) reads as the web app reads it: newest first for direct
-/// messages, A to Z for every other category.
-fn effective_sorting(section: &SidebarSection) -> &str {
-    match section.sorting.as_str() {
-        "" if section.kind == "direct_messages" => "recent",
-        "" => "alpha",
-        sorting => sorting,
-    }
 }
 
 /// An archived channel's row, to open it and read from Browse or search.
@@ -7649,11 +7640,11 @@ pub(crate) mod tests {
             let categories = live.categories(&[section]);
             assert_eq!(
                 categories[0].sorting,
-                crate::sidebar::Sorting::from_server(if sorting.is_empty() {
-                    "recent"
-                } else {
-                    sorting
-                })
+                match sorting {
+                    "alpha" => Sorting::Alphabetical,
+                    "manual" => Sorting::Manual,
+                    _ => Sorting::Recent,
+                }
             );
             categories[0]
                 .rows

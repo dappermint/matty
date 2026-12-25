@@ -1361,6 +1361,78 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('sections are made, sorted, closed and deleted on the server', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    Future<void> hold(String name, String action) async {
+      await tester.longPress(find.text(name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+
+    expect(top('Design'), lessThan(top('Town Square')));
+    await hold('Channels', 'Mark as read');
+    await waitFor(tester, () => server.unseen.isEmpty);
+    await waitFor(tester, () => core.sections.single.channels.every((row) => !row.unread));
+
+    // A new section starts with the channel that was held.
+    await hold('Town Square', 'Move to section');
+    expect(shows('Favorites'), isTrue);
+    await tester.tap(find.text('New section'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'A name that is far too long');
+    await tester.pump();
+    expect(shows('Use at most 22 characters.'), isTrue);
+    await tester.enterText(find.byType(TextField), 'Everyone');
+    await tester.pump();
+    await tester.tap(find.text('Create'));
+    await waitFor(tester, () => core.sections.length == 2);
+    await tester.pumpAndSettle();
+    expect(core.sections.first.channels.single.name, 'Town Square');
+    expect(top('Town Square'), lessThan(top('Channels')));
+
+    await hold('Design', 'Move to section');
+    await tester.tap(find.text('Everyone').last);
+    await waitFor(tester, () => core.sections.first.channels.length == 2);
+    expect(top('Design'), lessThan(top('Town Square')));
+    await hold('Everyone', 'Sort');
+    await tester.tap(find.text('By hand'));
+    await waitFor(tester, () => core.sections.first.sort == .byHand);
+    await hold('Design', 'Move down');
+    await waitFor(tester, () => top('Town Square') < top('Design'));
+
+    await hold('Everyone', 'Move section down');
+    await waitFor(tester, () => top('Channels') < top('Everyone'));
+    await hold('Everyone', 'Mute section');
+    await waitFor(tester, () => core.sections.last.muted);
+    await hold('Everyone', 'Rename');
+    await tester.enterText(find.byType(TextField), 'All of us');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.sections.last.title == 'All of us');
+    await tester.pumpAndSettle();
+
+    // It is closed at once, and stays so on the server.
+    await tester.tap(find.text('All of us'));
+    await tester.pumpAndSettle();
+    expect(shows('Town Square'), isFalse);
+    await waitFor(tester, () => server.sections['made0']!['collapsed'] == true);
+    await tester.tap(find.text('All of us'));
+    await tester.pumpAndSettle();
+    expect(shows('Town Square'), isTrue);
+
+    await hold('All of us', 'Delete section');
+    expect(shows('Delete All of us?'), isTrue);
+    await tester.tap(find.text('Delete'));
+    await waitFor(tester, () => !shows('All of us') && shows('Town Square'));
+    expect(core.sections.single.channels, hasLength(3));
+    core.dispose();
+  });
+
   testWidgets('a channel says what it notifies the phone about', (tester) async {
     await begin(tester);
     server.settings = {'push': 'all'};

@@ -2,6 +2,7 @@
 //! Markdown is parsed, and emoji are characters.
 
 use super::integrations::{CardAction, Choice, Form, FormProblem};
+use super::sections::SectionSort;
 
 /// Something changed on screen. Each event replaces what the last one of its
 /// kind said.
@@ -575,6 +576,14 @@ pub struct ChannelSection {
     pub title: String,
     /// Its channels, in order.
     pub channels: Vec<ChannelRow>,
+    /// The user made it, so they can rename and delete it.
+    pub custom: bool,
+    /// How its channels are ordered.
+    pub sort: SectionSort,
+    /// The user muted it, with every channel in it.
+    pub muted: bool,
+    /// It is closed, and only shows what is unread.
+    pub collapsed: bool,
 }
 
 /// A channel or a direct message.

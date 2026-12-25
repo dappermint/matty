@@ -393,6 +393,14 @@ pub enum Command {
         /// Muted or not.
         muted: bool,
     },
+    /// Closes or opens a category, as clicking its header does in the web app;
+    /// [`ChangeSet::Sidebar`](crate::ChangeSet::Sidebar) follows.
+    CollapseCategory {
+        /// The category.
+        category_id: String,
+        /// Closed or open.
+        collapsed: bool,
+    },
     /// Puts a category at `index` in its team's sidebar, as dragging its
     /// header does; [`ChangeSet::Sidebar`](crate::ChangeSet::Sidebar)
     /// follows.
@@ -1930,6 +1938,23 @@ impl Engine {
                     {
                         category.muted = muted;
                         writes.push(category_write(self.me.as_deref(), category));
+                    }
+                }
+                Command::CollapseCategory {
+                    category_id,
+                    collapsed,
+                } => {
+                    if let Some(mut category) = sidebar::category(&tx, &category_id)?
+                        && let Some(order) = sidebar::category_sort_order(&tx, &category_id)?
+                    {
+                        // Kept here at once, so that closing one and opening it
+                        // again does not wait for the server.
+                        category.collapsed = collapsed;
+                        sidebar::upsert_category(&tx, &category.team_id, &category, order)?;
+                        dirty.teams.insert(category.team_id.clone());
+                        if connected(self.session.as_ref()) {
+                            writes.push(category_write(self.me.as_deref(), category));
+                        }
                     }
                 }
                 Command::PlaceCategory { category_id, index } => {

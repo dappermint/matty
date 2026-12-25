@@ -272,29 +272,65 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   final _favorites = <String>{};
 
-  List<Map<String, Object?>> get _categories => [
-    for (final (type, name, channels) in [
-      ('favorites', 'Favorites', _favorites),
-      (
-        'channels',
-        'Channels',
-        _channels.keys.where((id) => id != 'dm' && !_favorites.contains(id)),
-      ),
-      ('direct_messages', 'Direct Messages', ['dm'].where((id) => !_favorites.contains(id))),
-    ])
-      {
-        'id': type,
-        'team_id': 'team',
-        'user_id': 'ada',
-        'type': type,
-        'display_name': name,
-        'channel_ids': [...channels],
-      },
-  ];
+  /// Ada's sections as she changed them: their names, settings and channels by
+  /// id. Those she made are here from the start, the others once she changes
+  /// them.
+  final sections = <String, Map<String, Object?>>{};
+  List<String> _sectionOrder = ['favorites', 'channels', 'direct_messages'];
+
+  List<Map<String, Object?>> get _categories {
+    List<String> ids(String section) => [...?sections[section]?['channel_ids'] as List?];
+    final placed = {
+      ..._favorites,
+      for (final id in _sectionOrder)
+        if (id.startsWith('made')) ...ids(id),
+    };
+    return [
+      for (final id in _sectionOrder)
+        {
+          'team_id': 'team',
+          'user_id': 'ada',
+          'type': id.startsWith('made') ? 'custom' : id,
+          'display_name': switch (id) {
+            'favorites' => 'Favorites',
+            'channels' => 'Channels',
+            _ => 'Direct Messages',
+          },
+          ...?sections[id],
+          'id': id,
+          'channel_ids': switch (id) {
+            'favorites' => [..._favorites],
+            'channels' || 'direct_messages' =>
+              {
+                // In the order she gave them, then the rest.
+                ...ids(id).where((channel) => _channels.containsKey(channel)),
+                ..._channels.keys,
+              }.where((channel) {
+                final direct = channel == 'dm' || channel.startsWith('dm-');
+                return !placed.contains(channel) && direct == (id == 'direct_messages');
+              }).toList(),
+            _ => ids(id),
+          },
+        },
+    ];
+  }
+
+  void _changeSection(Map<String, Object?> section) {
+    final id = section['id']! as String;
+    sections[id] = section;
+    if (id == 'favorites') {
+      _favorites
+        ..clear()
+        ..addAll((section['channel_ids']! as List).cast());
+    }
+  }
 
   /// Ada's notification settings for a channel.
   Map<String, Object?> notify(String channel) => _notify[channel] ??= {'mark_unread': 'all'};
   final _notify = <String, Map<String, Object?>>{};
+
+  /// The channels Ada has not read.
+  final unseen = {'design'};
 
   /// Whether Ada is in a second team, Lab.
   bool hasLab = false;
@@ -940,9 +976,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             {
               'channel_id': id,
               'user_id': 'ada',
-              'msg_count': id == 'design' ? 0 : 1 << 20,
-              'msg_count_root': id == 'design' ? 0 : 1 << 20,
-              'last_viewed_at': id == 'design' ? 1 : DateTime.now().millisecondsSinceEpoch,
+              'msg_count': unseen.contains(id) ? 0 : 1 << 20,
+              'msg_count_root': unseen.contains(id) ? 0 : 1 << 20,
+              'last_viewed_at': unseen.contains(id) ? 1 : DateTime.now().millisecondsSinceEpoch,
               'notify_props': notify(id),
             },
         ],
@@ -954,6 +990,25 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'order': [for (final category in _categories) category['id']],
         },
       ),
+      ('POST', ['users', 'me', 'teams', 'team', 'channels', 'categories']) => () {
+        final id = 'made${sections.length}';
+        sections[id] = body! as Map<String, Object?>;
+        _sectionOrder.insert(1, id);
+        return (201, _categories.firstWhere((category) => category['id'] == id));
+      }(),
+      ('PUT', ['users', 'me', 'teams', 'team', 'channels', 'categories']) => () {
+        (body! as List).cast<Map<String, Object?>>().forEach(_changeSection);
+        return (200, body);
+      }(),
+      ('PUT', ['users', 'me', 'teams', 'team', 'channels', 'categories', 'order']) => () {
+        _sectionOrder = (body! as List).cast<String>().toList();
+        return (200, body);
+      }(),
+      ('DELETE', ['users', 'me', 'teams', 'team', 'channels', 'categories', final id]) => () {
+        sections.remove(id);
+        _sectionOrder.remove(id);
+        return (200, done);
+      }(),
       ('GET', ['emoji']) => (200, const <Object>[]),
       ('GET', ['users']) => (
         200,
@@ -1117,6 +1172,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         _updated[id] = DateTime.now().millisecondsSinceEpoch;
         _tell('channel_updated', {'channel': jsonEncode(_channel(id))}, id);
         return (200, _channel(id));
+      }(),
+      ('POST', ['channels', 'members', _, 'view']) => () {
+        unseen.remove((body! as Map<String, Object?>)['channel_id']);
+        return (200, done);
       }(),
       ('GET', ['channels', final id, 'members', 'me']) => (200, _member(id, 'ada')),
       ('GET', ['channels', final id, 'members']) => (

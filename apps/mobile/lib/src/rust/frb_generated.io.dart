@@ -7,6 +7,7 @@ import 'api/account.dart';
 import 'api/actions.dart';
 import 'api/integrations.dart';
 import 'api/rows.dart';
+import 'api/sections.dart';
 import 'api/you.dart';
 
 import 'dart:async';
@@ -156,6 +157,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChannelNotify dco_decode_channel_notify(dynamic raw);
+
+  @protected
+  ChannelPlace dco_decode_channel_place(dynamic raw);
 
   @protected
   ChannelRow dco_decode_channel_row(dynamic raw);
@@ -329,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RichBlock> dco_decode_list_rich_block(dynamic raw);
 
   @protected
+  List<SectionName> dco_decode_list_section_name(dynamic raw);
+
+  @protected
   List<Span> dco_decode_list_span(dynamic raw);
 
   @protected
@@ -438,6 +445,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RichBlock dco_decode_rich_block(dynamic raw);
+
+  @protected
+  SectionName dco_decode_section_name(dynamic raw);
+
+  @protected
+  SectionSort dco_decode_section_sort(dynamic raw);
 
   @protected
   ServerAnswer dco_decode_server_answer(dynamic raw);
@@ -625,6 +638,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChannelNotify sse_decode_channel_notify(SseDeserializer deserializer);
 
   @protected
+  ChannelPlace sse_decode_channel_place(SseDeserializer deserializer);
+
+  @protected
   ChannelRow sse_decode_channel_row(SseDeserializer deserializer);
 
   @protected
@@ -802,6 +818,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RichBlock> sse_decode_list_rich_block(SseDeserializer deserializer);
 
   @protected
+  List<SectionName> sse_decode_list_section_name(SseDeserializer deserializer);
+
+  @protected
   List<Span> sse_decode_list_span(SseDeserializer deserializer);
 
   @protected
@@ -927,6 +946,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RichBlock sse_decode_rich_block(SseDeserializer deserializer);
+
+  @protected
+  SectionName sse_decode_section_name(SseDeserializer deserializer);
+
+  @protected
+  SectionSort sse_decode_section_sort(SseDeserializer deserializer);
 
   @protected
   ServerAnswer sse_decode_server_answer(SseDeserializer deserializer);
@@ -1155,6 +1180,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_channel_notify(ChannelNotify self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_channel_place(ChannelPlace self, SseSerializer serializer);
 
   @protected
   void sse_encode_channel_row(ChannelRow self, SseSerializer serializer);
@@ -1388,6 +1416,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_section_name(
+    List<SectionName> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_span(List<Span> self, SseSerializer serializer);
 
   @protected
@@ -1542,6 +1576,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rich_block(RichBlock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_section_name(SectionName self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_section_sort(SectionSort self, SseSerializer serializer);
 
   @protected
   void sse_encode_server_answer(ServerAnswer self, SseSerializer serializer);
