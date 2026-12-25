@@ -102,6 +102,12 @@ class MattyCore extends ChangeNotifier {
   /// The threads of replies that a channel was asked to show, by reply.
   final inThread = <String, String>{};
 
+  /// Where links into Matty lead.
+  final linked = StreamController<CoreEvent_Linked>.broadcast();
+
+  /// How many screens show each channel or thread, by its id.
+  final screens = <String, int>{};
+
   /// Channels that could not show the message asked for.
   final notShown = StreamController<String>.broadcast();
 
@@ -359,6 +365,8 @@ class MattyCore extends ChangeNotifier {
         about[event.channelId] = event.about;
       case CoreEvent_Pinned():
         pinned[event.channelId] = event.rows;
+      case CoreEvent_Linked():
+        linked.add(event);
       case CoreEvent_InThread():
         inThread[event.postId] = event.rootId;
       case CoreEvent_Files():
@@ -389,6 +397,8 @@ class MattyCore extends ChangeNotifier {
         avatars[event.userId] = event.bytes;
       case CoreEvent_CustomEmoji():
         customEmoji[event.name] = event.bytes;
+      case CoreEvent_Image(:final fileId, :final bytes) when fileId.contains('://'):
+        unawaited(_takeFromWeb(fileId, bytes));
       case CoreEvent_Image():
         _images[event.fileId] = event.bytes;
       case CoreEvent_Upload():
@@ -397,6 +407,28 @@ class MattyCore extends ChangeNotifier {
         }
       case CoreEvent_Download():
         downloads[event.fileId] = event.state;
+    }
+  }
+
+  /// Keeps a picture from the web, unless opening it would take too much of the
+  /// phone's memory. The server checks the pictures people upload.
+  Future<void> _takeFromWeb(String url, Uint8List bytes) async {
+    if (!await fitsInMemory(bytes) || _disposed) return;
+    _images[url] = bytes;
+    notifyListeners();
+  }
+
+  /// Whether a picture has at most 24 million pixels, the desktop app's limit.
+  /// Reads only its header: a small file can say it is of any size.
+  static Future<bool> fitsInMemory(Uint8List bytes) async {
+    if (!sizeInHeader(bytes)) return false;
+    try {
+      final picture = await ImageDescriptor.encoded(await ImmutableBuffer.fromUint8List(bytes));
+      final pixels = picture.width * picture.height;
+      picture.dispose();
+      return pixels <= 24_000_000;
+    } on Exception {
+      return false;
     }
   }
 
@@ -562,9 +594,21 @@ class MattyCore extends ChangeNotifier {
     opened.close();
     failures.close();
     notShown.close();
+    linked.close();
     super.dispose();
   }
 }
+
+/// Whether a picture is of a kind that says its size at the start. Phones open
+/// others whole to learn it, such as HEIC and AVIF.
+bool sizeInHeader(Uint8List bytes) => switch (bytes) {
+  [0x89, 0x50, 0x4e, 0x47, ...] => true, // PNG
+  [0xff, 0xd8, 0xff, ...] => true, // JPEG
+  [0x47, 0x49, 0x46, 0x38, ...] => true, // GIF
+  [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50, ...] => true, // WebP
+  [0x42, 0x4d, ...] => true, // BMP
+  _ => false,
+};
 
 /// A file on the phone that goes with the message being written.
 class Attachment({
@@ -592,4 +636,9 @@ class const Core({super.key, required MattyCore core, required super.child})
   /// The same, for code that runs once and need not hear of changes.
   static MattyCore read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<Core>()!.notifier!;
+}
+
+extension ImageTileParts on ImageTile {
+  /// It is not one of the server's files.
+  bool get isOnWeb => fileId.contains('://');
 }

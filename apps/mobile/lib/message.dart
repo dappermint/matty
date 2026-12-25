@@ -3,12 +3,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'core.dart';
 import 'dates.dart';
 import 'emoji.dart';
 import 'files.dart';
+import 'links.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
@@ -106,6 +106,7 @@ class const Message(
                       ),
                     for (final file in post.files) AttachedFile(file),
                     for (final card in post.cards) IntegrationCard(card),
+                    if (post.preview case final preview?) LinkPreview(preview),
                     if (post.failed case final reason?)
                       Row(
                         spacing: 8,
@@ -364,13 +365,8 @@ class _SpanTextState extends State<SpanText> {
     super.dispose();
   }
 
-  TapGestureRecognizer _link(String url) => _links.putIfAbsent(
-    url,
-    () => TapGestureRecognizer()
-      ..onTap = () {
-        if (Uri.tryParse(url) case final uri?) launchUrl(uri, mode: .externalApplication);
-      },
-  );
+  TapGestureRecognizer _link(String url) =>
+      _links.putIfAbsent(url, () => TapGestureRecognizer()..onTap = () => followLink(context, url));
 
   @override
   Widget build(BuildContext context) {
