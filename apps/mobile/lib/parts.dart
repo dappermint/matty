@@ -283,6 +283,27 @@ class const ChoiceBar<T extends Object>(
   }
 }
 
+/// What a list is narrowed to, and the way to change it.
+class const Narrow(final String label, {super.key, required final VoidCallback onPressed})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: onPressed,
+    iconAlignment: .end,
+    icon: const Icon(LucideIcons.chevronDown, size: 16),
+    label: Text(label),
+  );
+}
+
+/// Every [Narrow] above a list. Nothing without any.
+class const NarrowBar(final List<Widget> children, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const .symmetric(horizontal: 8),
+    child: Wrap(children: children),
+  );
+}
+
 /// A channel's name in a list from more than one channel.
 String listedName(ChannelRow channel) =>
     channel.archived ? '${channel.name} (Archived)' : channel.name;
@@ -537,6 +558,29 @@ Future<DateTime?> pickTime(BuildContext context, {required String title}) {
         onDateTimeChanged: (value) => at = value,
       ),
       onDone: () => Navigator.pop(context, at),
+    ),
+  );
+}
+
+/// Asks for a day up to today, on a sheet from the bottom.
+Future<DateTime?> pickDay(BuildContext context, {required String title, DateTime? from}) {
+  final now = DateTime.now();
+  var day = DateTime(now.year, now.month, now.day);
+  return showModalBottomSheet<DateTime>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
+    builder: (context) => PickerSheet(
+      title: title,
+      picker: CupertinoDatePicker(
+        mode: .date,
+        initialDateTime: day,
+        minimumDate: from,
+        maximumDate: now,
+        onDateTimeChanged: (value) => day = value,
+      ),
+      onDone: () => Navigator.pop(context, day),
     ),
   );
 }

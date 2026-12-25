@@ -7,6 +7,7 @@ import 'api/account.dart';
 import 'api/actions.dart';
 import 'api/integrations.dart';
 import 'api/rows.dart';
+import 'api/search.dart';
 import 'api/you.dart';
 
 import 'dart:async';
@@ -329,6 +330,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RichBlock> dco_decode_list_rich_block(dynamic raw);
 
   @protected
+  List<SearchSuggestion> dco_decode_list_search_suggestion(dynamic raw);
+
+  @protected
   List<Span> dco_decode_list_span(dynamic raw);
 
   @protected
@@ -438,6 +442,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RichBlock dco_decode_rich_block(dynamic raw);
+
+  @protected
+  SearchDays dco_decode_search_days(dynamic raw);
+
+  @protected
+  SearchSuggestion dco_decode_search_suggestion(dynamic raw);
 
   @protected
   ServerAnswer dco_decode_server_answer(dynamic raw);
@@ -802,6 +812,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RichBlock> sse_decode_list_rich_block(SseDeserializer deserializer);
 
   @protected
+  List<SearchSuggestion> sse_decode_list_search_suggestion(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<Span> sse_decode_list_span(SseDeserializer deserializer);
 
   @protected
@@ -927,6 +942,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RichBlock sse_decode_rich_block(SseDeserializer deserializer);
+
+  @protected
+  SearchDays sse_decode_search_days(SseDeserializer deserializer);
+
+  @protected
+  SearchSuggestion sse_decode_search_suggestion(SseDeserializer deserializer);
 
   @protected
   ServerAnswer sse_decode_server_answer(SseDeserializer deserializer);
@@ -1388,6 +1409,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_search_suggestion(
+    List<SearchSuggestion> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_span(List<Span> self, SseSerializer serializer);
 
   @protected
@@ -1542,6 +1569,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rich_block(RichBlock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_search_days(SearchDays self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_search_suggestion(
+    SearchSuggestion self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_server_answer(ServerAnswer self, SseSerializer serializer);

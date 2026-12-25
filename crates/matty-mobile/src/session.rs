@@ -45,6 +45,8 @@ use crate::rights::{DEFAULT_CHANNEL, Roles};
 use crate::text;
 use crate::watch;
 
+mod search;
+
 /// The demo workspace the web demo also opens.
 const DEMO: &[u8] = include_bytes!("../../matty-web/demo/demo.sqlite");
 
@@ -675,7 +677,7 @@ impl Session {
         }
     }
 
-    pub fn search(&self, terms: String, page: u32, time_zone_offset: i32) {
+    pub fn search(&self, terms: String, page: u32, time_zone_offset: i32, all_teams: bool) {
         let mut state = lock(&self.state);
         if page == 0 {
             state.found = Found {
@@ -688,7 +690,7 @@ impl Session {
             terms,
             time_zone_offset,
             page,
-            all_teams: false,
+            all_teams,
         });
     }
 
@@ -1451,6 +1453,11 @@ impl State {
                         let rows = self.people(&users, true);
                         events.push(CoreEvent::Members { channel_id, rows });
                     } else {
+                        for user in users.iter() {
+                            self.users
+                                .entry(user.id.clone())
+                                .or_insert_with(|| user.clone());
+                        }
                         let rows = self.people(&users, false);
                         events.push(CoreEvent::People { rows });
                     }
@@ -2564,6 +2571,8 @@ impl State {
         let author = self.users.get(&post.user_id).cloned();
         let author = author.as_ref();
         let name = author.map_or_else(String::new, |user| self.names.of(user));
+        let mine = post.user_id == self.me.id;
+        let by_hook = post.props.get("from_webhook").and_then(|v| v.as_str()) == Some("true");
         ActivityRow {
             kind,
             post_id: post.id.clone(),
@@ -2572,9 +2581,12 @@ impl State {
             user_id: post.user_id.clone(),
             first_name: author.map_or_else(String::new, |user| self.names.short(user)),
             author: name,
-            mine: post.user_id == self.me.id,
+            mine,
             at: post.create_at,
             unread,
+            by_bot: !mine && (by_hook || author.is_some_and(|user| user.is_bot)),
+            has_files: !post.file_ids.is_empty(),
+            has_links: !matty_markdown::web_links(&matty_markdown::parse(&post.message)).is_empty(),
             in_thread: !post.root_id.is_empty(),
             spans: text::one_line(blocks),
         }

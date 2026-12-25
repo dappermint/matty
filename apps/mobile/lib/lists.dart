@@ -12,6 +12,7 @@ import 'files.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
+import 'src/rust/api/search.dart';
 
 /// The threads the user follows.
 class const ThreadsScreen({super.key}) extends StatelessWidget {
@@ -136,7 +137,13 @@ enum const _Find(final String label) {
 }
 
 /// Finds messages and files in the team and the user's direct ones.
-class const SearchScreen(final String terms, {super.key}) extends StatefulWidget {
+class const SearchScreen(
+  final String terms, {
+  super.key,
+
+  /// It searches at once. Otherwise [terms] wait for more words.
+  final bool run = true,
+}) extends StatefulWidget {
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
@@ -144,25 +151,48 @@ class const SearchScreen(final String terms, {super.key}) extends StatefulWidget
 class _SearchScreenState extends State<SearchScreen> {
   late final _box = TextEditingController(text: widget.terms);
   final _focus = FocusNode();
-  late String _terms = widget.terms;
+  late final bool _runs = widget.run && widget.terms.isNotEmpty;
+  late String _terms = _runs ? widget.terms : '';
   _Find _find = .messages;
+
+  /// What the messages found are narrowed to. Null is every channel.
+  String? _channel;
+  bool _everywhere = false;
+  final _only = <_Only>{};
 
   /// The next page to ask for, and how many rows there were when it was.
   int _page = 0;
   int _askedAt = -1;
 
+  static String get _today => _iso(DateTime.now());
+  static String _iso(DateTime day) => day.toIso8601String().substring(0, 10);
+
   @override
   void initState() {
     super.initState();
+    _box.addListener(_knowPeople);
     _search(_terms);
+  }
+
+  /// Asks once for everyone, to finish `from:` with.
+  void _knowPeople() {
+    if (!_box.text.contains('from:')) return;
+    _box.removeListener(_knowPeople);
+    rust.loadPeople();
   }
 
   void _search(String terms) {
     _terms = terms;
     if (terms.isEmpty) return;
+    _channel = null;
+    Core.read(context).rememberSearch(terms);
+    _again();
+  }
+
+  /// Asks for the first page.
+  void _again() {
     _page = 0;
     _askedAt = -1;
-    Core.read(context).rememberSearch(terms);
     _ask();
   }
 
@@ -174,10 +204,16 @@ class _SearchScreenState extends State<SearchScreen> {
     );
     if (whole) {
       _focus.unfocus();
-      setState(() => _search(text));
+      setState(() => _search(text.trim()));
     } else {
       _focus.requestFocus();
     }
+  }
+
+  /// Adds a term to what is written.
+  void _add(String term) {
+    final written = _box.text.trimRight();
+    _write(written.isEmpty ? term : '$written $term');
   }
 
   @override
@@ -187,8 +223,12 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _ask() =>
-      rust.search(terms: _terms, page: _page++, utcOffset: DateTime.now().timeZoneOffset.inSeconds);
+  void _ask() => rust.search(
+    terms: _terms,
+    page: _page++,
+    utcOffset: DateTime.now().timeZoneOffset.inSeconds,
+    allTeams: _everywhere,
+  );
 
   void _more(int rows) {
     if (_askedAt == rows) return;
@@ -196,9 +236,165 @@ class _SearchScreenState extends State<SearchScreen> {
     _ask();
   }
 
+  Future<void> _pickDays(SearchDays chosen, int firstWeekday) async {
+    final days = await pickOne<SearchDays>(
+      context,
+      title: 'Sent',
+      choices: [
+        for (final days in SearchDays.values)
+          (days, days == .other ? 'Between two days…' : _daysName(days)),
+      ],
+      chosen: chosen,
+    );
+    if (days == null || !mounted) return;
+    if (days != .other) {
+      return _write(
+        searchOnDays(terms: _terms, days: days, today: _today, firstWeekday: firstWeekday),
+        whole: true,
+      );
+    }
+    final first = await pickDay(context, title: 'First day');
+    if (first == null || !mounted) return;
+    final last = await pickDay(context, title: 'Last day', from: first);
+    if (last == null || !mounted) return;
+    _write(searchBetween(terms: _terms, first: _iso(first), last: _iso(last)), whole: true);
+  }
+
+  static String _daysName(SearchDays days) => switch (days) {
+    .any => 'Any time',
+    .today => 'Today',
+    .week => 'This week',
+    .month => 'This month',
+    .other => 'Chosen days',
+  };
+
+  Future<void> _pickTeams() async {
+    final everywhere = await pickOne(
+      context,
+      title: 'Search in',
+      choices: const [(false, 'This team'), (true, 'All teams')],
+      chosen: _everywhere,
+    );
+    if (everywhere == null || everywhere == _everywhere || !mounted) return;
+    setState(() {
+      _everywhere = everywhere;
+      _channel = null;
+      _again();
+    });
+  }
+
+  /// Offers the channels the messages found are in, those with most first.
+  Future<void> _pickChannel(List<ActivityRow> rows) async {
+    final counts = <String, int>{};
+    for (final ActivityRow(:channel) in rows) {
+      counts.update(channel.id, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final names = {for (final row in rows) row.channel.id: listedName(row.channel)};
+    final channels = names.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+    final picked = await pickOne<(String?,)>(
+      context,
+      title: 'Channel',
+      choices: [
+        ((null,), 'All channels'),
+        for (final id in channels) ((id,), '${names[id]} (${counts[id]})'),
+      ],
+      chosen: (_channel,),
+    );
+    if (picked != null && mounted) setState(() => _channel = picked.$1);
+  }
+
+  Future<void> _pickOnly() => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
+    builder: (_) => StatefulBuilder(
+      builder: (context, redraw) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: .min,
+            children: [
+              const SheetHandle(),
+              for (final only in _Only.values)
+                SwitchListTile.adaptive(
+                  value: _only.contains(only),
+                  title: Text(only.label),
+                  subtitle: only.about.isEmpty ? null : Text(only.about),
+                  onChanged: (on) {
+                    setState(() => on ? _only.add(only) : _only.remove(only));
+                    redraw(() {});
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// The rows left of those found.
+  List<ActivityRow> _narrow(List<ActivityRow> rows) {
+    final threads = <String>{};
+    final left = [
+      for (final row in rows)
+        if ((_channel == null || row.channel.id == _channel) &&
+            _only.every((only) => only.keeps(row)) &&
+            (!_only.contains(_Only.threads) ||
+                threads.add(row.rootId.isEmpty ? row.postId : row.rootId)))
+          row,
+    ];
+    return _only.contains(_Only.oldest) ? (left..sort((a, b) => a.at.compareTo(b.at))) : left;
+  }
+
+  Widget _messages(List<ActivityRow> rows, {required bool more}) {
+    final shown = _narrow(rows);
+    final narrowed = _channel != null || _only.isNotEmpty;
+    if (rows.isEmpty) return EmptyNote('No message has “$_terms” in it.');
+    if (shown.isEmpty && !more) return const EmptyNote('No messages match.');
+    return ListView.separated(
+      key: ValueKey(_terms),
+      keyboardDismissBehavior: .onDrag,
+      itemCount: shown.length + (more ? 1 : 0),
+      separatorBuilder: (_, _) => const Divider(),
+      itemBuilder: (context, index) {
+        if (index < shown.length) return ActivityTile(shown[index]);
+        // Few of the next ones may match, so they come one page at a time.
+        if (narrowed && _askedAt != rows.length) {
+          return ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 60),
+            child: Center(
+              child: TextButton(
+                onPressed: () => setState(() => _more(rows.length)),
+                child: const Text('Look through older messages'),
+              ),
+            ),
+          );
+        }
+        if (!narrowed) _more(rows.length);
+        return const SizedBox(
+          height: 60,
+          child: Center(child: CircularProgressIndicator.adaptive()),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final found = Core.of(context).found;
+    final core = Core.of(context);
+    final found = switch (core.found) {
+      final found? when found.terms == _terms => found,
+      _ => null,
+    };
+    final rows = found?.rows ?? const [];
+    final firstWeekday = MaterialLocalizations.of(context).firstDayOfWeekIndex;
+    final days = searchDays(terms: _terms, today: _today, firstWeekday: firstWeekday);
+    final narrows = [
+      Narrow(_daysName(days), onPressed: () => _pickDays(days, firstWeekday)),
+      if (core.teams.length > 1)
+        Narrow(_everywhere ? 'All teams' : 'This team', onPressed: _pickTeams),
+    ];
+    final channel = rows.where((row) => row.channel.id == _channel).firstOrNull?.channel;
     return Scaffold(
       appBar: AppBar(titleSpacing: 0, title: const Text('Search')),
       body: Column(
@@ -207,50 +403,67 @@ class _SearchScreenState extends State<SearchScreen> {
             'Search messages and files',
             controller: _box,
             focusNode: _focus,
-            autofocus: widget.terms.isEmpty,
+            autofocus: !_runs,
             onChanged: (terms) {
               if (terms.isEmpty && _terms.isNotEmpty) setState(() => _terms = '');
             },
             onSearch: (terms) => setState(() => _search(terms)),
           ),
-          if (_terms.isNotEmpty) ...[
-            Padding(
-              padding: const .fromLTRB(16, 0, 16, 6),
-              child: ChoiceBar(
-                _find,
-                choices: {for (final find in _Find.values) find: find.label},
-                onChanged: (find) => setState(() => _find = find),
-              ),
-            ),
-            const Divider(),
-          ],
           Expanded(
-            child: switch (found) {
-              _ when _terms.isEmpty => _SearchHelp(_write),
-              CoreEvent_Found(:final problem?) => EmptyNote(problem),
-              CoreEvent_Found(:final terms, :final files) when terms == _terms && _find == .files =>
-                files.isEmpty
-                    ? EmptyNote('No file has “$terms” in it.')
-                    : FileList(files, key: ValueKey(terms), withChannel: true),
-              CoreEvent_Found(:final terms, :final rows, :final more) when terms == _terms =>
-                rows.isEmpty
-                    ? EmptyNote('No message has “$terms” in it.')
-                    : ListView.separated(
-                        key: ValueKey(terms),
-                        keyboardDismissBehavior: .onDrag,
-                        itemCount: rows.length + (more ? 1 : 0),
-                        separatorBuilder: (_, _) => const Divider(),
-                        itemBuilder: (context, index) {
-                          if (index < rows.length) return ActivityTile(rows[index]);
-                          _more(rows.length);
-                          return const Padding(
-                            padding: .all(16),
-                            child: Center(child: CircularProgressIndicator.adaptive()),
-                          );
-                        },
-                      ),
-              _ => const Center(child: CircularProgressIndicator.adaptive()),
-            },
+            child: ValueListenableBuilder(
+              valueListenable: _box,
+              builder: (context, written, results) {
+                final suggested = written.text == _terms
+                    ? const <SearchSuggestion>[]
+                    : searchSuggestions(terms: written.text, today: _today);
+                if (suggested.isNotEmpty) return _Suggestions(suggested, onPick: _write);
+                return results!;
+              },
+              child: _terms.isEmpty
+                  ? _SearchHelp(onWrite: _add, onSearch: (terms) => _write(terms, whole: true))
+                  : Column(
+                      crossAxisAlignment: .stretch,
+                      children: [
+                        Padding(
+                          padding: const .fromLTRB(16, 0, 16, 6),
+                          child: ChoiceBar(
+                            _find,
+                            choices: {for (final find in _Find.values) find: find.label},
+                            onChanged: (find) => setState(() => _find = find),
+                          ),
+                        ),
+                        const Divider(),
+                        if (_find == .messages || found == null)
+                          NarrowBar([
+                            ...narrows,
+                            if (_find == .messages) ...[
+                              Narrow(
+                                channel == null ? 'All channels' : listedName(channel),
+                                onPressed: () => _pickChannel(rows),
+                              ),
+                              Narrow(
+                                _only.isEmpty ? 'Filters' : 'Filters (${_only.length})',
+                                onPressed: _pickOnly,
+                              ),
+                            ],
+                          ]),
+                        Expanded(
+                          child: switch (found) {
+                            null => const Center(child: CircularProgressIndicator.adaptive()),
+                            CoreEvent_Found(:final problem?) => EmptyNote(problem),
+                            CoreEvent_Found(:final files) when _find == .files => FileList(
+                              files,
+                              key: ValueKey(_terms),
+                              withChannel: true,
+                              narrowed: narrows,
+                              none: 'No file has “$_terms” in it.',
+                            ),
+                            CoreEvent_Found(:final more) => _messages(rows, more: more),
+                          },
+                        ),
+                      ],
+                    ),
+            ),
           ),
         ],
       ),
@@ -258,10 +471,50 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
-/// What the user searched for before, and what a search can say. [onWrite] puts
-/// it in the box.
-class const _SearchHelp(final void Function(String text, {bool whole}) onWrite)
-    extends StatelessWidget {
+/// Which of the messages found to show, and how.
+enum const _Only(final String label, [final String about = '']) {
+  files('With files'),
+  links('With links'),
+  people('Written by people', 'Without bots and integrations.'),
+  loud('Without muted channels'),
+  threads('One for each thread'),
+  oldest('Oldest first', 'Of the messages loaded so far.');
+
+  bool keeps(ActivityRow row) => switch (this) {
+    files => row.hasFiles,
+    links => row.hasLinks,
+    people => !row.byBot,
+    loud => !row.channel.muted,
+    threads || oldest => true,
+  };
+}
+
+/// People, channels or days to finish a search with.
+class const _Suggestions(
+  final List<SearchSuggestion> suggested, {
+  required final ValueChanged<String> onPick,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => ListView(
+    children: [
+      for (final SearchSuggestion(:terms, :title, :about, :userId) in suggested)
+        ListTile(
+          minTileHeight: 60,
+          leading: userId == null ? null : Avatar(userId: userId, name: title),
+          title: Text(title, overflow: .ellipsis),
+          subtitle: Text(about, overflow: .ellipsis),
+          onTap: () => onPick(terms),
+        ),
+    ],
+  );
+}
+
+/// What the user searched for before, which [onSearch] runs again, and what a
+/// search can say, which [onWrite] adds to the box.
+class const _SearchHelp({
+  required final ValueChanged<String> onWrite,
+  required final ValueChanged<String> onSearch,
+}) extends StatelessWidget {
   /// Runs a search again. The pin at its end keeps it or lets it go.
   Widget _again(MattyCore core, String terms, {required bool pinned, bool canPin = true}) =>
       ListTile(
@@ -276,7 +529,7 @@ class const _SearchHelp(final void Function(String text, {bool whole}) onWrite)
                 icon: Icon(pinned ? LucideIcons.pinOff : LucideIcons.pin, size: 18),
               )
             : null,
-        onTap: () => onWrite(terms, whole: true),
+        onTap: () => onSearch(terms),
       );
 
   @override

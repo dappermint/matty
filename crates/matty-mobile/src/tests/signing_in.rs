@@ -429,7 +429,7 @@ async fn a_real_server_takes_a_message() {
             .then_some(()),
         _ => None,
     });
-    actions::search(word, 0, 0);
+    actions::search(word, 0, 0, false);
     first(&events, |event| match event {
         CoreEvent::Found { rows, .. } => rows.iter().any(|r| r.post_id == sent.id).then_some(()),
         _ => None,

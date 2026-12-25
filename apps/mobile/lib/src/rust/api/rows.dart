@@ -96,6 +96,15 @@ class ActivityRow {
   /// It is in a thread the user follows.
   final bool inThread;
 
+  /// A bot or an integration wrote it.
+  final bool byBot;
+
+  /// Files go with it.
+  final bool hasFiles;
+
+  /// Its text links to a web page.
+  final bool hasLinks;
+
   /// Its text on one line, without links. Empty when it is only files or
   /// an integration's cards.
   final List<Span> spans;
@@ -112,6 +121,9 @@ class ActivityRow {
     required this.at,
     required this.unread,
     required this.inThread,
+    required this.byBot,
+    required this.hasFiles,
+    required this.hasLinks,
     required this.spans,
   });
 
@@ -128,6 +140,9 @@ class ActivityRow {
       at.hashCode ^
       unread.hashCode ^
       inThread.hashCode ^
+      byBot.hashCode ^
+      hasFiles.hashCode ^
+      hasLinks.hashCode ^
       spans.hashCode;
 
   @override
@@ -146,6 +161,9 @@ class ActivityRow {
           at == other.at &&
           unread == other.unread &&
           inThread == other.inThread &&
+          byBot == other.byBot &&
+          hasFiles == other.hasFiles &&
+          hasLinks == other.hasLinks &&
           spans == other.spans;
 }
 

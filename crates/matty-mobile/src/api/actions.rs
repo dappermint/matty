@@ -98,11 +98,11 @@ pub fn show_newest(channel_id: String) {
     session::send(Command::LoadLatest { channel_id });
 }
 
-/// Searches the open team's messages and the user's direct ones. The answer
-/// is `CoreEvent::Found`. `utc_offset` is the phone's, in seconds, for terms
-/// such as `on:2026-12-24`.
-pub fn search(terms: String, page: u32, utc_offset: i32) {
-    session().search(terms, page, utc_offset);
+/// Searches the open team's messages and the user's direct ones, or those of
+/// `all_teams`. The answer is `CoreEvent::Found`. `utc_offset` is the phone's,
+/// in seconds, for terms such as `on:2026-12-24`.
+pub fn search(terms: String, page: u32, utc_offset: i32, all_teams: bool) {
+    session().search(terms, page, utc_offset, all_teams);
 }
 
 /// Loads the messages the user saved, which arrive as `CoreEvent::Saved`.

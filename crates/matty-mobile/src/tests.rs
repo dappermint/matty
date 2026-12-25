@@ -240,12 +240,48 @@ fn the_toolchain_is_the_repositorys() {
 }
 
 #[test]
+fn a_search_is_finished_and_narrowed() {
+    use crate::api::search::{
+        SearchDays, search_between, search_days, search_in_channel, search_on_days,
+        search_suggestions,
+    };
+    let app = App::open();
+    let channels = app.channels();
+    actions::load_people();
+    app.until(|event| matches!(event, CoreEvent::People { .. }).then_some(()));
+    let suggest = |terms: &str| search_suggestions(terms.to_owned(), "2026-12-24".to_owned());
+
+    let people = suggest("deploy -from:@aik");
+    assert_eq!(people[0].terms, "deploy -from:aiko ");
+    assert_eq!(people[0].about, "@aiko");
+    assert!(people[0].user_id.is_some());
+    assert_eq!(suggest("in:launch")[0].title, "Launch v2");
+    assert_eq!(suggest("on:yes")[0].terms, "on:2026-12-23 ");
+    assert_eq!(suggest("on:").len(), 6);
+    assert!(suggest("deploy").is_empty() && suggest("from:aiko ").is_empty());
+
+    let days = |terms: &str| search_days(terms.to_owned(), "2026-12-24".to_owned(), 1);
+    let on = |terms: &str, days| search_on_days(terms.to_owned(), days, "2026-12-24".to_owned(), 1);
+    assert_eq!(days("deploy"), SearchDays::Any);
+    let week = on("on:2026-01-01 deploy", SearchDays::Week);
+    assert_eq!(week, "deploy after:2026-12-20");
+    assert_eq!(days(&week), SearchDays::Week);
+    assert_eq!(on(&week, SearchDays::Any), "deploy");
+    let between = search_between(week, "2026-12-01".to_owned(), "2026-12-05".to_owned());
+    assert_eq!(between, "deploy after:2026-11-30 before:2026-12-06");
+    assert_eq!(days(&between), SearchDays::Other);
+
+    let launch = channels.iter().find(|row| row.name == "Launch v2").unwrap();
+    assert_eq!(search_in_channel(launch.id.clone()), "in:launch-v2 ");
+}
+
+#[test]
 fn messages_are_searched_and_saved() {
     let app = App::open();
     // Once the team is known.
     app.channels();
     let search = |terms: &str| {
-        actions::search(terms.to_owned(), 0, 0);
+        actions::search(terms.to_owned(), 0, 0, false);
         app.until(|event| match event {
             CoreEvent::Found {
                 terms: asked, rows, ..

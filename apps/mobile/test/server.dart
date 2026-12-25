@@ -203,12 +203,33 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// The groups that can be mentioned. Ada is in the first.
   List<String> groups = const [];
 
-  /// Whether a search finds `message`.
-  static bool _matches(String message, Map<String, Object?> search) {
+  /// Whether a search finds `post`: by its words, who wrote it, its channel
+  /// and its day.
+  bool _matches(Map<String, Object?> post, Map<String, Object?> search) {
     final terms = (search['terms']! as String).toLowerCase();
-    final any = search['is_or_search'] == true ? terms.split(' ') : [terms];
-    return any.any(message.toLowerCase().contains);
+    final message = (post['message']! as String).toLowerCase();
+    if (search['is_or_search'] == true) return terms.split(' ').any(message.contains);
+    final words = <String>[];
+    final day = DateTime.fromMillisecondsSinceEpoch(post['create_at']! as int)
+        .toIso8601String()
+        .substring(0, 10);
+    for (final word in terms.split(' ')) {
+      final fits = switch (word.split(':')) {
+        ['from', final user] => post['user_id'] == user,
+        ['in', final channel] => post['channel_id'] == channel.replaceFirst('@cyd', 'dm'),
+        ['on', final on] => day == on,
+        ['after', final after] => day.compareTo(after) > 0,
+        ['before', final before] => day.compareTo(before) < 0,
+        _ => null,
+      };
+      if (fits == null) words.add(word);
+      if (fits == false) return false;
+    }
+    return message.contains(words.join(' '));
   }
+
+  /// How many searches were for every team.
+  int everywhere = 0;
 
   static Map<String, Object?> _group(String name) => {
     'id': name,
@@ -634,7 +655,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         ..write('<p>Signed in.</p><script>window.location.href = "$link"</script>');
       return request.response.close().ignore();
     }
-    if (path.startsWith('files')) return _file(request, path);
+    if (path.startsWith('files') && path != 'files/search') return _file(request, path);
     if (path.split('/') case ['users', final user, 'image'] when request.method != 'DELETE') {
       return _image(request, user == 'me' ? 'ada' : user);
     }
@@ -1012,11 +1033,15 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ),
       ('POST', ['teams', 'team' || 'lab', 'posts', 'search']) => (
         200,
-        _list(
-          _posts.where(
-            (post) => _matches(post['message']! as String, body! as Map<String, Object?>),
-          ),
-        ),
+        _list(_posts.where((post) => _matches(post, body! as Map<String, Object?>))),
+      ),
+      ('POST', ['posts', 'search']) => () {
+        everywhere++;
+        return (200, _list(_posts.where((post) => _matches(post, body! as Map<String, Object?>))));
+      }(),
+      ('POST', ['files', 'search']) => (
+        200,
+        {'order': const <String>[], 'file_infos': const <String, Object>{}},
       ),
       ('POST', ['teams', 'team' || 'lab', 'files', 'search']) => () {
         final terms = ((body! as Map<String, Object?>)['terms']! as String).toLowerCase();

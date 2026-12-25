@@ -605,6 +605,101 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('a search is finished with names and narrowed', (tester) async {
+    await begin(tester);
+    server
+      ..hasLab = true
+      ..say('bea', 'design', 'Icons are at https://example.com/icons')
+      ..say('cyd', 'town', 'New icons at last');
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.byType(TextField));
+    await tester.testTextInput.receiveAction(.search);
+    await tester.pumpAndSettle();
+    final box = find.byType(TextField);
+    String written() => tester.widget<TextField>(box).controller!.text;
+    Finder tiles() => find.byType(ActivityTile);
+
+    // People and days are offered while they are typed.
+    await tester.enterText(box, 'icons');
+    await tester.tap(find.text('from:ada'));
+    await waitFor(tester, () => shows('Bea Ortiz'));
+    expect(written(), 'icons from:');
+    await tester.tap(find.text('Bea Ortiz'));
+    await tester.pumpAndSettle();
+    expect(written(), 'icons from:bea ');
+    await tester.testTextInput.receiveAction(.search);
+    await waitFor(tester, () => tiles().evaluate().length == 2);
+    await tester.enterText(box, 'icons on:yes');
+    await tester.pump();
+    expect(shows('Yesterday'), isTrue);
+
+    await tester.enterText(box, 'icons');
+    await tester.testTextInput.receiveAction(.search);
+    await waitFor(tester, () => tiles().evaluate().length == 3);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('All channels'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design (2)'));
+    await tester.pumpAndSettle();
+    expect(tiles(), findsNWidgets(2));
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('With links'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(tiles(), findsOneWidget);
+    expect(shows('Filters (1)'), isTrue);
+
+    // Days go in the search itself.
+    await tester.tap(find.text('Any time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Today'));
+    await waitFor(tester, () => core.found!.terms.startsWith('icons on:'));
+    expect(tiles(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(written(), startsWith('icons on:'));
+    await tester.tap(find.text('This team'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All teams'));
+    await waitFor(tester, () => server.everywhere == 1);
+
+    // It fits a small phone with large text.
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Filters (1)'));
+    await tester.pumpAndSettle();
+    core.dispose();
+  });
+
+  testWidgets('a channel is searched from its details', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Channel details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search messages and files'));
+    await tester.pumpAndSettle();
+    final box = tester.widget<TextField>(find.byType(TextField));
+    expect(box.controller!.text, 'in:design ');
+    expect(core.found, isNull);
+    await tester.enterText(find.byType(TextField), 'in:design new');
+    await tester.testTextInput.receiveAction(.search);
+    await waitFor(tester, () => find.byType(ActivityTile).evaluate().length == 1);
+    core.dispose();
+  });
+
   testWidgets('older threads load at the end of the list', (tester) async {
     await begin(tester);
     server

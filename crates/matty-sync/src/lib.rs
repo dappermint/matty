@@ -30,7 +30,7 @@ mod outbox;
 mod presence;
 mod priority;
 mod request;
-mod search_terms;
+pub mod search_terms;
 mod typing;
 #[cfg(not(target_family = "wasm"))]
 mod wake;

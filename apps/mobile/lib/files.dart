@@ -297,6 +297,12 @@ class const FileList(
 
   /// Says which channel each is in.
   final bool withChannel = false,
+
+  /// What else the list is narrowed by, before its own.
+  final List<Widget> narrowed = const [],
+
+  /// What it says without any files.
+  final String none = 'No files match.',
 }) extends StatefulWidget {
   @override
   State<FileList> createState() => _FileListState();
@@ -377,19 +383,16 @@ class _FileListState extends State<FileList> {
     return Column(
       crossAxisAlignment: .stretch,
       children: [
-        if (kinds.length > 1 || authors.length > 1 || _kind != null || _author != null)
-          Padding(
-            padding: const .symmetric(horizontal: 8),
-            child: Wrap(
-              children: [
-                _Narrow(_name(_kind), onPressed: () => _pickKind(kinds)),
-                _Narrow(_from(_author), onPressed: () => _pickAuthor(authors)),
-              ],
-            ),
-          ),
+        NarrowBar([
+          ...widget.narrowed,
+          if (kinds.length > 1 || authors.length > 1 || _kind != null || _author != null) ...[
+            Narrow(_name(_kind), onPressed: () => _pickKind(kinds)),
+            Narrow(_from(_author), onPressed: () => _pickAuthor(authors)),
+          ],
+        ]),
         Expanded(
           child: shown.isEmpty
-              ? const EmptyNote('No files match.')
+              ? EmptyNote(widget.files.isEmpty ? widget.none : 'No files match.')
               : ListView.builder(
                   keyboardDismissBehavior: .onDrag,
                   itemCount: shown.length,
@@ -403,18 +406,6 @@ class _FileListState extends State<FileList> {
       ],
     );
   }
-}
-
-/// What a list is narrowed to, and the way to change it.
-class const _Narrow(final String label, {required final VoidCallback onPressed})
-    extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => TextButton.icon(
-    onPressed: onPressed,
-    iconAlignment: .end,
-    icon: const Icon(LucideIcons.chevronDown, size: 16),
-    label: Text(label),
-  );
 }
 
 class const _FileTile(

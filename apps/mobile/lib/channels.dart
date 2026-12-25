@@ -12,6 +12,7 @@ import 'message.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
+import 'src/rust/api/search.dart';
 
 /// How long a list may take before its screen opens without it.
 const _patience = Duration(milliseconds: 400);
@@ -415,6 +416,18 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
               onTap: () => openChannelNotify(context, row),
             ),
           ],
+          // A group message has no name to search in.
+          if (row.kind != .group)
+            _More(
+              icon: LucideIcons.search,
+              title: 'Search messages and files',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => SearchScreen(searchInChannel(channelId: row.id), run: false),
+                ),
+              ),
+            ),
           _More(
             icon: LucideIcons.pin,
             title: 'Pinned messages',

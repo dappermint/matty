@@ -86,17 +86,19 @@ Future<void> showMessage({required String channelId, required String postId}) =>
 Future<void> showNewest({required String channelId}) =>
     RustLib.instance.api.crateApiActionsShowNewest(channelId: channelId);
 
-/// Searches the open team's messages and the user's direct ones. The answer
-/// is `CoreEvent::Found`. `utc_offset` is the phone's, in seconds, for terms
-/// such as `on:2026-12-24`.
+/// Searches the open team's messages and the user's direct ones, or those of
+/// `all_teams`. The answer is `CoreEvent::Found`. `utc_offset` is the phone's,
+/// in seconds, for terms such as `on:2026-12-24`.
 Future<void> search({
   required String terms,
   required int page,
   required int utcOffset,
+  required bool allTeams,
 }) => RustLib.instance.api.crateApiActionsSearch(
   terms: terms,
   page: page,
   utcOffset: utcOffset,
+  allTeams: allTeams,
 );
 
 /// Loads the messages the user saved, which arrive as `CoreEvent::Saved`.

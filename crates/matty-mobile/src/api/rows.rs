@@ -779,6 +779,12 @@ pub struct ActivityRow {
     pub unread: bool,
     /// It is in a thread the user follows.
     pub in_thread: bool,
+    /// A bot or an integration wrote it.
+    pub by_bot: bool,
+    /// Files go with it.
+    pub has_files: bool,
+    /// Its text links to a web page.
+    pub has_links: bool,
     /// Its text on one line, without links. Empty when it is only files or
     /// an integration's cards.
     pub spans: Vec<Span>,

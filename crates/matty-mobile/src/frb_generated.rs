@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 767777157;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1076732882;
 
 // Section: executor
 
@@ -2994,15 +2994,191 @@ fn wire__crate__api__actions__search_impl(
             let api_terms = <String>::sse_decode(&mut deserializer);
             let api_page = <u32>::sse_decode(&mut deserializer);
             let api_utc_offset = <i32>::sse_decode(&mut deserializer);
+            let api_all_teams = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, ()>((move || {
                     let output_ok = Ok::<_, ()>({
-                        crate::api::actions::search(api_terms, api_page, api_utc_offset);
+                        crate::api::actions::search(
+                            api_terms,
+                            api_page,
+                            api_utc_offset,
+                            api_all_teams,
+                        );
                     })?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
+        },
+    )
+}
+fn wire__crate__api__search__search_between_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_between",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_terms = <String>::sse_decode(&mut deserializer);
+            let api_first = <String>::sse_decode(&mut deserializer);
+            let api_last = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::search::search_between(
+                    api_terms, api_first, api_last,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__search__search_days_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_days",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_terms = <String>::sse_decode(&mut deserializer);
+            let api_today = <String>::sse_decode(&mut deserializer);
+            let api_first_weekday = <u8>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::search::search_days(
+                    api_terms,
+                    api_today,
+                    api_first_weekday,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__search__search_in_channel_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_in_channel",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_channel_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::search::search_in_channel(api_channel_id))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__search__search_on_days_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_on_days",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_terms = <String>::sse_decode(&mut deserializer);
+            let api_days = <crate::api::search::SearchDays>::sse_decode(&mut deserializer);
+            let api_today = <String>::sse_decode(&mut deserializer);
+            let api_first_weekday = <u8>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::search::search_on_days(
+                    api_terms,
+                    api_days,
+                    api_today,
+                    api_first_weekday,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__search__search_suggestions_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_suggestions",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_terms = <String>::sse_decode(&mut deserializer);
+            let api_today = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::search::search_suggestions(api_terms, api_today))?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -4097,6 +4273,9 @@ impl SseDecode for crate::api::rows::ActivityRow {
         let mut var_at = <i64>::sse_decode(deserializer);
         let mut var_unread = <bool>::sse_decode(deserializer);
         let mut var_inThread = <bool>::sse_decode(deserializer);
+        let mut var_byBot = <bool>::sse_decode(deserializer);
+        let mut var_hasFiles = <bool>::sse_decode(deserializer);
+        let mut var_hasLinks = <bool>::sse_decode(deserializer);
         let mut var_spans = <Vec<crate::api::rows::Span>>::sse_decode(deserializer);
         return crate::api::rows::ActivityRow {
             kind: var_kind,
@@ -4110,6 +4289,9 @@ impl SseDecode for crate::api::rows::ActivityRow {
             at: var_at,
             unread: var_unread,
             in_thread: var_inThread,
+            by_bot: var_byBot,
+            has_files: var_hasFiles,
+            has_links: var_hasLinks,
             spans: var_spans,
         };
     }
@@ -5441,6 +5623,20 @@ impl SseDecode for Vec<crate::api::rows::RichBlock> {
     }
 }
 
+impl SseDecode for Vec<crate::api::search::SearchSuggestion> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::search::SearchSuggestion>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::rows::Span> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6124,6 +6320,37 @@ impl SseDecode for crate::api::rows::RichBlock {
     }
 }
 
+impl SseDecode for crate::api::search::SearchDays {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::search::SearchDays::Any,
+            1 => crate::api::search::SearchDays::Today,
+            2 => crate::api::search::SearchDays::Week,
+            3 => crate::api::search::SearchDays::Month,
+            4 => crate::api::search::SearchDays::Other,
+            _ => unreachable!("Invalid variant for SearchDays: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::search::SearchSuggestion {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_terms = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_about = <String>::sse_decode(deserializer);
+        let mut var_userId = <Option<String>>::sse_decode(deserializer);
+        return crate::api::search::SearchSuggestion {
+            terms: var_terms,
+            title: var_title,
+            about: var_about,
+            user_id: var_userId,
+        };
+    }
+}
+
 impl SseDecode for crate::api::account::ServerAnswer {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6436,31 +6663,31 @@ fn pde_ffi_dispatcher_primary_impl(
         83 => wire__crate__api__integrations__run_action_impl(port, ptr, rust_vec_len, data_len),
         84 => wire__crate__api__actions__save_draft_impl(port, ptr, rust_vec_len, data_len),
         85 => wire__crate__api__actions__search_impl(port, ptr, rust_vec_len, data_len),
-        87 => wire__crate__api__actions__send_message_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__actions__set_channel_admin_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__you__set_mfa_impl(port, ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__you__set_picture_impl(port, ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__actions__set_pinned_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__you__set_presence_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__you__set_profile_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__actions__set_saved_impl(port, ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__you__set_status_impl(port, ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__you__set_token_active_impl(port, ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__actions__show_message_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__actions__show_newest_impl(port, ptr, rust_vec_len, data_len),
-        99 => wire__crate__api__actions__show_team_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__account__sign_in_impl(port, ptr, rust_vec_len, data_len),
-        101 => {
+        92 => wire__crate__api__actions__send_message_impl(port, ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__actions__set_channel_admin_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__you__set_mfa_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__you__set_picture_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__actions__set_pinned_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__you__set_presence_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__you__set_profile_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__actions__set_saved_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__you__set_status_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__you__set_token_active_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__actions__show_message_impl(port, ptr, rust_vec_len, data_len),
+        103 => wire__crate__api__actions__show_newest_impl(port, ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__actions__show_team_impl(port, ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__account__sign_in_impl(port, ptr, rust_vec_len, data_len),
+        106 => {
             wire__crate__api__account__sign_in_with_token_impl(port, ptr, rust_vec_len, data_len)
         }
-        102 => wire__crate__api__account__sign_out_impl(port, ptr, rust_vec_len, data_len),
-        103 => wire__crate__api__you__sign_out_device_impl(port, ptr, rust_vec_len, data_len),
-        104 => wire__crate__api__rows__span_default_impl(port, ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__actions__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__actions__typing_impl(port, ptr, rust_vec_len, data_len),
-        108 => wire__crate__api__actions__unarchive_channel_impl(port, ptr, rust_vec_len, data_len),
-        110 => wire__crate__api__actions__upload_impl(port, ptr, rust_vec_len, data_len),
-        111 => wire__crate__api__account__watch_account_impl(port, ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__account__sign_out_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__you__sign_out_device_impl(port, ptr, rust_vec_len, data_len),
+        109 => wire__crate__api__rows__span_default_impl(port, ptr, rust_vec_len, data_len),
+        111 => wire__crate__api__actions__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__actions__typing_impl(port, ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__actions__unarchive_channel_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__actions__upload_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__account__watch_account_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6485,9 +6712,14 @@ fn pde_ffi_dispatcher_sync_impl(
         72 => wire__crate__api__account__opens_on_impl(ptr, rust_vec_len, data_len),
         73 => wire__crate__api__you__password_problem_impl(ptr, rust_vec_len, data_len),
         74 => wire__crate__api__you__password_rules_impl(ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__integrations__send_form_impl(ptr, rust_vec_len, data_len),
-        105 => wire__crate__api__account__start_browser_impl(ptr, rust_vec_len, data_len),
-        109 => wire__crate__api__account__unwatch_account_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__search__search_between_impl(ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__search__search_days_impl(ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__search__search_in_channel_impl(ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__search__search_on_days_impl(ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__search__search_suggestions_impl(ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__integrations__send_form_impl(ptr, rust_vec_len, data_len),
+        110 => wire__crate__api__account__start_browser_impl(ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__account__unwatch_account_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6604,6 +6836,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::ActivityRow {
             self.at.into_into_dart().into_dart(),
             self.unread.into_into_dart().into_dart(),
             self.in_thread.into_into_dart().into_dart(),
+            self.by_bot.into_into_dart().into_dart(),
+            self.has_files.into_into_dart().into_dart(),
+            self.has_links.into_into_dart().into_dart(),
             self.spans.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -8161,6 +8396,53 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::RichBlock>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::search::SearchDays {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Any => 0.into_dart(),
+            Self::Today => 1.into_dart(),
+            Self::Week => 2.into_dart(),
+            Self::Month => 3.into_dart(),
+            Self::Other => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::search::SearchDays
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchDays>
+    for crate::api::search::SearchDays
+{
+    fn into_into_dart(self) -> crate::api::search::SearchDays {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::search::SearchSuggestion {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.terms.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.about.into_into_dart().into_dart(),
+            self.user_id.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::search::SearchSuggestion
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchSuggestion>
+    for crate::api::search::SearchSuggestion
+{
+    fn into_into_dart(self) -> crate::api::search::SearchSuggestion {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::account::ServerAnswer {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -8511,6 +8793,9 @@ impl SseEncode for crate::api::rows::ActivityRow {
         <i64>::sse_encode(self.at, serializer);
         <bool>::sse_encode(self.unread, serializer);
         <bool>::sse_encode(self.in_thread, serializer);
+        <bool>::sse_encode(self.by_bot, serializer);
+        <bool>::sse_encode(self.has_files, serializer);
+        <bool>::sse_encode(self.has_links, serializer);
         <Vec<crate::api::rows::Span>>::sse_encode(self.spans, serializer);
     }
 }
@@ -9539,6 +9824,16 @@ impl SseEncode for Vec<crate::api::rows::RichBlock> {
     }
 }
 
+impl SseEncode for Vec<crate::api::search::SearchSuggestion> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::search::SearchSuggestion>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::rows::Span> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10105,6 +10400,35 @@ impl SseEncode for crate::api::rows::RichBlock {
                 unimplemented!("");
             }
         }
+    }
+}
+
+impl SseEncode for crate::api::search::SearchDays {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::search::SearchDays::Any => 0,
+                crate::api::search::SearchDays::Today => 1,
+                crate::api::search::SearchDays::Week => 2,
+                crate::api::search::SearchDays::Month => 3,
+                crate::api::search::SearchDays::Other => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::search::SearchSuggestion {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.terms, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.about, serializer);
+        <Option<String>>::sse_encode(self.user_id, serializer);
     }
 }
 
