@@ -39,6 +39,7 @@ impl DialogLookup {
     pub fn command(&self, channel_id: String, team_id: String) -> matty_sync::Command {
         matty_sync::Command::App(match &self.url {
             Some(url) => matty_sync::AppCommand::DialogLookup {
+                number: 0,
                 url: url.clone(),
                 callback_id: self.callback_id.clone(),
                 state: self.state.clone(),
@@ -49,6 +50,7 @@ impl DialogLookup {
                 team_id,
             },
             None => matty_sync::AppCommand::Lookup {
+                number: 0,
                 callback_id: self.callback_id.clone(),
                 state: self.state.clone(),
                 field: self.field.clone(),
@@ -249,6 +251,7 @@ mod tests {
 
     fn request() -> Arc<OpenDialogRequest> {
         Arc::new(OpenDialogRequest {
+            trigger_id: String::new(),
             url: format!("{}hello", matty_sync::APP_DIALOG_URL),
             dialog: matty_api::models::Dialog {
                 callback_id: "9".into(),
@@ -394,6 +397,7 @@ mod tests {
         ];
         let change = |query: &str, options: Vec<(SharedString, SharedString)>| {
             DialogChange::from_change(&matty_sync::ChangeSet::AppLookup {
+                number: 0,
                 callback_id: "9".into(),
                 field: "issue".into(),
                 query: query.into(),
