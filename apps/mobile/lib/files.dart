@@ -17,7 +17,7 @@ import 'integrations.dart';
 import 'links.dart';
 import 'message.dart';
 import 'parts.dart';
-import 'send_priority.dart';
+import 'priority.dart';
 import 'src/rust/api/rows.dart';
 
 enum _Source { photos, camera, files, priority }
@@ -545,8 +545,17 @@ class const _FileTile(
                   crossAxisAlignment: .start,
                   children: [
                     Text(file.name, maxLines: 1, overflow: .ellipsis, style: text.bodyLarge),
-                    Text(
-                      '${file.author}$where · ${Moment(file.at).short(context)} · ${_size(file.size)}',
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          if (file.bot) BotTag.span,
+                          TextSpan(
+                            text:
+                                '${file.author}$where · ${Moment(file.at).short(context)}'
+                                ' · ${_size(file.size)}',
+                          ),
+                        ],
+                      ),
                       maxLines: 2,
                       overflow: .ellipsis,
                       style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),

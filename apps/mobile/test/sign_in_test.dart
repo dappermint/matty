@@ -2,15 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoDatePicker;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2_platform_interface/flutter_web_auth_2_platform_interface.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:matty/about.dart';
 import 'package:matty/bookmarks.dart';
 import 'package:matty/commands.dart';
 import 'package:matty/conversation.dart';
@@ -20,10 +22,11 @@ import 'package:matty/files.dart';
 import 'package:matty/home.dart';
 import 'package:matty/integrations.dart';
 import 'package:matty/later.dart';
+import 'package:matty/links.dart';
 import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
-import 'package:matty/send_priority.dart';
+import 'package:matty/priority.dart';
 import 'package:matty/sign_in.dart';
 import 'package:matty/src/rust/api/actions.dart' as rust;
 import 'package:matty/src/rust/api/rows.dart';
@@ -119,6 +122,7 @@ void main() {
     await tester.tap(find.text('You'));
     await tester.pumpAndSettle();
     expect(find.text('Ada Lovelace'), findsOneWidget);
+    await _reveal(tester, 'Sign out');
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out').last);
@@ -662,6 +666,42 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('times to send at follow the clock the user chose', (tester) async {
+    await begin(tester);
+    server.planAhead();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.scheduled.length == 3);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Hello');
+    for (final (military, nine) in [('false', '9:00 AM'), ('true', '09:00')]) {
+      server.prefer('display_settings', 'use_military_time', military);
+      await waitFor(tester, () => shows('Message scheduled for tomorrow at $nine.'));
+      await tester.longPress(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(shows('Tomorrow at $nine'), isTrue);
+      await tester.tap(find.text('Another time'));
+      await tester.pumpAndSettle();
+      final wheels = tester.widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker));
+      expect(wheels.use24hFormat, military == 'true');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.textContaining('Message scheduled'));
+    await tester.pumpAndSettle();
+    expect(shows('Send tomorrow at 09:00'), isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(PriorityTag),
+        matching: find.text('Urgent · Acknowledgement requested'),
+      ),
+      findsOneWidget,
+    );
+    core.dispose();
+  });
+
   testWidgets('scheduled messages say what is wrong, and fit large text', (tester) async {
     await begin(tester);
     server.planAhead();
@@ -722,7 +762,6 @@ void main() {
 
   testWidgets('a message is marked as urgent', (tester) async {
     await begin(tester);
-    server.prioritizes = true;
     await findServer(tester);
     await signIn(tester, 'ada', 'right');
     await waitFor(tester, () => shows('Town Square') && core.loaded);
@@ -876,6 +915,75 @@ void main() {
     await tester.tap(find.text('Remove picture'));
     await waitFor(tester, () => listEquals(core.avatars['ada'], FakeServer.generated));
     await waitFor(tester, () => !core.me!.hasPicture);
+    core.dispose();
+  });
+
+  testWidgets('a status and a profile stay open until the server takes them', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+
+    server.refusesProfile = true;
+    await tester.tap(find.text('Set a status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('In a meeting'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => find.byType(SnackBar).evaluate().isNotEmpty);
+    expect(find.widgetWithText(TextField, 'In a meeting'), findsOneWidget);
+    server.refusesProfile = false;
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.status != null);
+    await tester.pumpAndSettle();
+    expect(find.text('Clear after'), findsNothing);
+    expect(server.status!['duration'], 'one_hour');
+    final ends = core.me!.status!.until;
+
+    // Changing its words does not change when it ends.
+    await tester.tap(find.text('In a meeting'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsNothing);
+    expect(find.textContaining('Until '), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'In a long meeting');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.status!.text == 'In a long meeting');
+    await tester.pumpAndSettle();
+    expect(core.me!.status!.until, ends);
+    expect(server.status!['duration'], 'date_and_time');
+    // One that stays keeps staying.
+    await tester.tap(find.text('In a long meeting'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear after'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Don’t clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.status!.until == 0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('In a long meeting'));
+    await tester.pumpAndSettle();
+    expect(find.text('Don’t clear'), findsOneWidget);
+    // Nothing changed, so there is nothing to wait for.
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clear after'), findsNothing);
+
+    server.refusesProfile = true;
+    await tester.tap(find.text('Edit profile'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(2), 'Countess');
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => find.byType(SnackBar).evaluate().isNotEmpty);
+    expect(find.widgetWithText(TextField, 'Countess'), findsOneWidget);
+    server.refusesProfile = false;
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.profile.nickname == 'Countess');
+    await tester.pumpAndSettle();
+    expect(find.text('Job title'), findsNothing);
     core.dispose();
   });
 
@@ -1344,6 +1452,7 @@ void main() {
     await waitFor(tester, () => core.me?.server == secondHost && core.loaded);
     await tester.tap(find.text('You'));
     await tester.pumpAndSettle();
+    await _reveal(tester, 'Sign out');
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     final leaving = core.accounts.current!.key;
@@ -1551,6 +1660,100 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('integrations post under names and pictures of their own', (tester) async {
+    await begin(tester);
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    server.integrate();
+    await tester.tap(find.text('Activity'));
+    // Whoever chooses a name is marked wherever it shows.
+    Finder marked(String text) => find.descendant(
+      of: find.ancestor(
+        of: find.textContaining(text, findRichText: true),
+        matching: find.byType(InkWell),
+      ),
+      matching: find.byType(BotTag),
+    );
+    await waitFor(tester, () => marked('Alerts mentioned you in Design').evaluate().isNotEmpty);
+    await tester.tap(find.text('Messages'));
+    await waitFor(tester, () => marked('Reports: Your report is ready.').evaluate().isNotEmpty);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Builds') && shows('Helper'));
+    final posts = core.channels['design']!.reversed.take(7).toList().reversed;
+    expect(
+      [for (final post in posts) (post.author, post.bot, post.continues)],
+      [
+        ('Builds', true, false),
+        ('Alerts', true, false),
+        // It chose no name, and is no person either.
+        ('Cyd Moreau', true, false),
+        ('Ada Lovelace', false, false),
+        ('Helper', true, false),
+        // An AI agent's words do not pass for hers.
+        ('Ada Lovelace', false, false),
+        ('Ada Lovelace', false, false),
+      ],
+    );
+    expect(find.text('AI-generated, posted by @helper'), findsOneWidget);
+    Finder message(String author) =>
+        find.ancestor(of: find.text(author), matching: find.byType(Message)).last;
+    Finder within(String author, Finder what) =>
+        find.descendant(of: message(author), matching: what);
+    await waitFor(tester, () => within('Builds', find.byType(Image)).evaluate().isNotEmpty);
+    expect(within('Alerts', find.byIcon(LucideIcons.webhook)), findsOneWidget);
+    // The last is on the quote of what Alerts said.
+    expect(find.byType(BotTag), findsNWidgets(5));
+    expect(find.descendant(of: find.byType(LinkPreview), matching: find.byType(BotTag)), findsOne);
+    // Nothing on the phone's own network is asked for a picture.
+    await waitFor(tester, () => core.noImage.any((url) => url.contains('127.0.0.1')));
+    expect(server.iconsAsked, 1);
+    final backup = find.ancestor(
+      of: find.textContaining('The backup is done.', findRichText: true),
+      matching: find.byType(Message),
+    );
+    expect(find.descendant(of: backup, matching: find.byIcon(LucideIcons.webhook)), findsOneWidget);
+
+    // They say who made them, and lead no further.
+    await tester.tap(find.text('Builds'));
+    await tester.pumpAndSettle();
+    expect(find.text('An integration made by @ada posted this.'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.longPress(message('Alerts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save message'));
+    await tester.pumpAndSettle();
+    await tester.longPress(message('Alerts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('About this integration'));
+    await tester.pumpAndSettle();
+    expect(find.text('An integration made by @ada posted this.'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Also away from their channel.
+    await tester.tap(find.text('Saved'));
+    await waitFor(tester, () => marked('Alerts in Design').evaluate().isNotEmpty);
+
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ActivityTile));
+    await waitFor(tester, () => find.byType(BotTag).evaluate().isNotEmpty);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    core.dispose();
+  });
+
   testWidgets('an integration\'s card and form fit large text', (tester) async {
     await begin(tester);
     server.offerDeploy();
@@ -1605,7 +1808,6 @@ void main() {
     await tester.enterText(box, '/');
     await tester.pump();
     final first = tester.getRect(row('/away'));
-    expect(lists('/collapse'), isFalse);
     await waitFor(
       tester,
       () => tester.widget<CommandList>(find.byType(CommandList)).rows.length > 23,
@@ -1677,6 +1879,13 @@ void main() {
     await send('/mute');
     await waitFor(tester, () => server.notify('design')['mark_unread'] == 'mention');
     expect(shows('Channel muted.'), isTrue);
+    ScaffoldMessenger.of(tester.element(box)).removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await send('/collapse');
+    await waitFor(
+      tester,
+      () => server.preferences[('display_settings', 'collapse_previews')] == 'true',
+    );
     ScaffoldMessenger.of(tester.element(box)).removeCurrentSnackBar();
     await tester.pumpAndSettle();
     await send('/header');
@@ -2019,13 +2228,13 @@ void main() {
     expect(tester.takeException(), isNull);
     final list = find.byType(SuggestionList);
     final line = tester.getRect(find.byType(ScheduledLine));
-    final tag = tester.getRect(find.byType(PriorityTag));
+    final tag = tester.getRect(find.byType(ChosenPriority));
     await tester.enterText(box, '@');
     await waitFor(tester, () => list.evaluate().isNotEmpty);
     await tester.pumpAndSettle();
     // The list covers the line, and moves nothing.
     expect(tester.getRect(find.byType(ScheduledLine)), line);
-    expect(tester.getRect(find.byType(PriorityTag)), tag);
+    expect(tester.getRect(find.byType(ChosenPriority)), tag);
     expect(tester.getRect(list).bottom, lessThanOrEqualTo(tag.top));
     expect(tester.getRect(list).height, greaterThan(12 + 2 * 40));
     expect(tester.getRect(box).bottom, lessThanOrEqualTo(568 - 253));
@@ -2501,7 +2710,10 @@ void main() {
     await signIn(tester, 'ada', 'right');
     await waitFor(tester, () => shows('Design') && core.loaded);
     await tester.tap(find.text('Design'));
-    await waitFor(tester, () => core.about['design'] != null);
+    await waitFor(
+      tester,
+      () => core.about['design'] != null && shows('The new icons are ready for a look.'),
+    );
     await tester.tap(find.byTooltip('Channel details'));
     await tester.pumpAndSettle();
     await waitFor(tester, () => shows('All new messages'));
@@ -2558,6 +2770,361 @@ void main() {
     await tester.pump();
     expect(chosen('Nothing'), isFalse);
     expect(server.notify('design')['push'], 'default');
+  });
+
+  testWidgets('the preview of a link comes off the user\'s own message', (tester) async {
+    await begin(tester);
+    List<Map<String, Object?>> preview(String title) => [
+      {
+        'type': 'opengraph',
+        'url': 'https://example.com/$title',
+        'data': {'title': title, 'site_name': 'Example'},
+      },
+    ];
+    server
+      ..say('bea', 'design', 'https://example.com/Theirs', embeds: preview('Theirs'))
+      ..say('ada', 'design', 'https://example.com/Mine', embeds: preview('Mine'));
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Theirs') && shows('Mine'));
+
+    Future<void> menu(String title) async {
+      await tester.longPress(
+        find
+            .descendant(
+              of: find.ancestor(of: find.text(title), matching: find.byType(Message)),
+              matching: find.byType(Blocks),
+            )
+            .first,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(shows('Copy text'), isTrue);
+    }
+
+    await menu('Theirs');
+    expect(shows('Remove link preview'), isFalse);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await menu('Mine');
+    await tester.ensureVisible(find.text('Remove link preview'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove link preview'));
+    await waitFor(tester, () => !shows('Mine'));
+    // The message and what else it has stay.
+    expect(core.channels['design']!.last.source, 'https://example.com/Mine');
+    expect(shows('Theirs'), isTrue);
+
+    // That is no other version of what it says.
+    final mine = find.byType(Message).first;
+    await tester.longPress(mine);
+    await tester.pumpAndSettle();
+    expect(shows('View edit history') || shows('Remove link preview'), isFalse);
+    await tester.tap(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Never mind the link.');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
+    await waitFor(tester, () => core.channels['design']!.last.hasVersions);
+    await tester.pumpAndSettle();
+    await tester.longPress(mine);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View edit history'));
+    await waitFor(tester, () => find.textContaining('Earlier version').evaluate().isNotEmpty);
+    expect(find.textContaining('Earlier version'), findsOneWidget);
+    core.dispose();
+  });
+
+  testWidgets('a message of a webhook is forwarded and its file is marked', (tester) async {
+    await begin(tester);
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    server
+      ..takeReports()
+      ..hook('ada', 'design', 'https://example.com/log', name: 'Alerts')
+      ..say(
+        'ada',
+        'design',
+        'The log of last night.',
+        file: ('Nightly.txt', utf8.encode('All is well.')),
+        props: {'from_webhook': 'true', 'override_username': 'Nightly'},
+      );
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Alerts') && core.channels['design']!.last.canFlag);
+    await tester.pumpAndSettle();
+    final id = core.channels['design']!.firstWhere((post) => post.author == 'Alerts').id;
+
+    await tester.longPress(find.ancestor(of: find.text('Alerts'), matching: find.byType(Message)));
+    await tester.pumpAndSettle();
+    final menu = [
+      for (final action in tester.widgetList<SheetAction>(find.byType(SheetAction))) action.label,
+    ];
+    expect(
+      menu.where(
+        const {
+          'Forward',
+          'Edit message',
+          'About this integration',
+          'Delete message',
+          'Quarantine for Review',
+        }.contains,
+      ),
+      [
+        'Forward',
+        'Edit message',
+        'About this integration',
+        'Delete message',
+        'Quarantine for Review',
+      ],
+    );
+    await tester.tap(find.text('Forward'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Town Square').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last) == server.linkTo(id));
+    await tester.pumpAndSettle();
+
+    // The file is not Ada's.
+    await tester.tap(find.byTooltip('Channel details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Files'));
+    await waitFor(tester, () => shows('Nightly.txt'));
+    expect(find.textContaining('Nightly · ', findRichText: true), findsOneWidget);
+    expect(find.byType(BotTag), findsOneWidget);
+    core.dispose();
+  });
+
+  testWidgets('a message takes as many different reactions as the server allows', (tester) async {
+    await begin(tester);
+    List<Map<String, Object?>> from(String user, List<String> names) => [
+      for (final name in names) {'user_id': user, 'emoji_name': name, 'create_at': 1},
+    ];
+    server
+      ..mostReactions = 2
+      ..say(
+        'bea',
+        'design',
+        'Full',
+        metadata: {
+          'reactions': from('cyd', ['tada', 'eyes']),
+        },
+      )
+      ..say(
+        'bea',
+        'design',
+        'Room',
+        metadata: {
+          'reactions': from('cyd', ['tada']),
+        },
+      );
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    PostRow row(String text) => core.channels['design']!.lastWhere((post) => post.source == text);
+    await waitFor(
+      tester,
+      () =>
+          (core.channels['design']?.any((post) => post.source == 'Room') ?? false) &&
+          !row('Full').canReactAnew,
+    );
+    await tester.pumpAndSettle();
+    Finder message(String text) => find.ancestor(
+      of: find.textContaining(text, findRichText: true),
+      matching: find.byType(Message),
+    );
+
+    await tester.longPress(message('Full'));
+    await tester.pumpAndSettle();
+    expect(shows('Copy text'), isTrue);
+    expect(find.byTooltip('More emoji'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // Those it has can still be joined.
+    await tester.tap(
+      find.descendant(of: message('Full'), matching: find.bySemanticsLabel('tada, 1')),
+    );
+    await waitFor(tester, () => row('Full').reactions.any((chip) => chip.mine && chip.count == 2));
+
+    await tester.longPress(message('Room'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('More emoji'), findsOneWidget);
+    core.dispose();
+  });
+
+  testWidgets('what matters is marked, and acknowledged when it asks for it', (tester) async {
+    await begin(tester);
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    server.prioritize();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(
+      tester,
+      () =>
+          shows('Important') &&
+          shows('Urgent') &&
+          shows('1 acknowledged') &&
+          shows('Waiting for Bea Ortiz, Cyd Moreau'),
+    );
+    final urgent = find.ancestor(of: find.text('Urgent'), matching: find.byType(Message));
+    final button = find.descendant(
+      of: urgent,
+      matching: find.widgetWithText(OutlinedButton, 'Acknowledge'),
+    );
+    final count = find.text('1 acknowledged');
+    // Beside the button, but below it where text is large.
+    tester.view.physicalSize = const Size(800, 1600);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(count).dy, tester.getCenter(button).dy);
+    tester.view.physicalSize = const Size(320, 1600);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(count).dy, greaterThan(tester.getBottomLeft(button).dy));
+    expect(tester.getTopLeft(count).dx, tester.getTopLeft(button).dx);
+    // There is no button on Ada's own message.
+    expect(find.text('Acknowledge'), findsNWidgets(2));
+
+    await tester.tap(button);
+    await waitFor(tester, () => shows('Acknowledged by you and 1 other'));
+    expect(find.text('Acknowledge'), findsOneWidget);
+    await tester.tap(find.text('Acknowledged by you and 1 other'));
+    await tester.pumpAndSettle();
+    expect(shows('@cyd') && shows('@ada'), isTrue);
+    await tester.tap(find.text('Remove your acknowledgement'));
+    await waitFor(tester, () => shows('1 acknowledged'));
+
+    // Someone answers what Ada asked.
+    server.acknowledge('bea', core.channels['design']!.last.id);
+    await waitFor(tester, () => shows('Waiting for Cyd Moreau'));
+
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    core.dispose();
+  });
+
+  testWidgets('a server without priorities shows none', (tester) async {
+    await begin(tester);
+    server
+      ..prioritizes = false
+      ..prioritize();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(
+      tester,
+      () => find.textContaining('Do not deploy', findRichText: true).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(shows('Urgent') || shows('Acknowledge'), isFalse);
+    core.dispose();
+  });
+
+  testWidgets('a screen reader gets who, when and what can be done', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await begin(tester);
+    final at = DateTime(2026, 12, 2, 9, 41);
+    server
+      ..say('bea', 'design', 'First', at: at)
+      ..say(
+        'bea',
+        'design',
+        'Second',
+        at: at.add(const Duration(minutes: 1)),
+        metadata: {
+          'reactions': [
+            {'user_id': 'cyd', 'emoji_name': 'tada', 'create_at': 1},
+          ],
+        },
+      )
+      ..hook('cyd', 'design', 'Look here, @ada.', name: 'Alerts', mentions: ['ada']);
+    final hooked = server.last;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Activity'));
+    final mention = find.textContaining('Alerts mentioned you', findRichText: true);
+    await waitFor(tester, () => mention.evaluate().isNotEmpty);
+    expect(tester.getSemantics(mention).label, startsWith('Unread\n'));
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design'));
+    Finder message(String text) => find.ancestor(
+      of: find.textContaining(text, findRichText: true),
+      matching: find.byType(Message),
+    );
+    await waitFor(tester, () => message('Second').evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+
+    final second = tester.getSemantics(message('Second'));
+    expect(second.label, startsWith('Bea Ortiz, 9:42 AM\nSecond'));
+    // Those with the name above their text say it once.
+    expect('Bea Ortiz'.allMatches(tester.getSemantics(message('First')).label), hasLength(1));
+
+    final chip = tester.getSemantics(find.bySemanticsLabel('tada, 1'));
+    expect(chip.getSemanticsData().hasAction(.tap), isTrue);
+    chip.owner!.performAction(chip.id, .tap);
+    await waitFor(tester, () => find.bySemanticsLabel('tada, 2').evaluate().isNotEmpty);
+
+    const action = CustomSemanticsAction(label: 'Message actions');
+    final id = CustomSemanticsAction.getIdentifier(action);
+    expect(second.getSemanticsData().customSemanticsActionIds, contains(id));
+    second.owner!.performAction(second.id, .customAction, id);
+    await tester.pumpAndSettle();
+    expect(shows('Copy text'), isTrue);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // A long name, a tag and both marks, at the largest text on a small phone.
+    unawaited(rust.setSaved(postId: hooked, saved: true));
+    unawaited(rust.setPinned(postId: hooked, pinned: true));
+    await waitFor(tester, () {
+      final post = core.channels['design']!.last;
+      return post.saved && post.pinned;
+    });
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    expect(message('Look here'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+    core.dispose();
+  });
+
+  testWidgets('a server without emoji offers none', (tester) async {
+    await begin(tester);
+    server.offersEmoji = false;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () {
+      final posts = core.channels['town'] ?? const [];
+      return shows('See you there.') && posts.every((post) => !post.canReactAnew);
+    });
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    expect(shows('Copy text'), isTrue);
+    expect(find.byTooltip('More emoji'), findsNothing);
+    core.dispose();
   });
 
   testWidgets('a message is reported to the reviewers', (tester) async {
@@ -2941,6 +3508,363 @@ void main() {
         'desktop': 'all',
       }),
     );
+    core.dispose();
+  });
+
+  Future<void> openDisplay(WidgetTester tester) async {
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Display'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a problem is reported with the versions, and nothing of the server', (tester) async {
+    final opened = <String>[];
+    UrlLauncherPlatform.instance = _Launcher(opened.add);
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'About Matty');
+    await tester.tap(find.text('About Matty'));
+    await tester.pumpAndSettle();
+    expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: $version+'));
+    expect(find.text(version), findsOneWidget);
+    expect(find.textContaining('Mattermost '), findsOneWidget);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+    await tester.tap(find.text('Report a problem'));
+    await tester.pumpAndSettle();
+    final report = Uri.parse(opened.single);
+    expect((report.host, report.path), ('github.com', '/karyalabs/matty/issues/new'));
+    expect(report.queryParameters['diagnostics'], contains('Server: Mattermost '));
+    expect(opened.single, isNot(contains(Uri.parse(server.address).host)));
+
+    await tester.tap(find.text('Open source licenses'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LicensePage), findsOneWidget);
+    core.dispose();
+  });
+
+  testWidgets('how things show is changed, here and on another device', (tester) async {
+    const display = 'display_settings';
+    await begin(tester);
+    server
+      ..nicknames['bea'] = 'Bumble'
+      ..say('bea', 'design', 'That works :)', at: DateTime(2026, 12, 2, 16, 10));
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await openDisplay(tester);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+    await tester.tap(find.text('Show names as'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Username'));
+    await waitFor(tester, () => server.preferences[(display, 'name_format')] == 'username');
+    await tester.tap(find.text('Clock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('24-hour'));
+    await waitFor(tester, () => server.preferences[(display, 'use_military_time')] == 'true');
+    await _reveal(tester, 'Emoticons as emoji');
+    await tester.tap(find.text('Emoticons as emoji'));
+    await waitFor(
+      tester,
+      () => server.preferences[(display, 'render_emoticons_as_emoji')] == 'false',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('16:10'));
+    expect(find.text('bea'), findsWidgets);
+    expect(find.textContaining('That works :)', findRichText: true), findsOneWidget);
+
+    // What another device changes shows at once.
+    server
+      ..prefer(display, 'use_military_time', 'false')
+      ..prefer(display, 'name_format', 'nickname_full_name')
+      ..prefer(display, 'render_emoticons_as_emoji', 'true');
+    await waitFor(tester, () => shows('4:10 PM') && shows('Bumble'));
+    expect(find.textContaining('That works 🙂', findRichText: true), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // As the phone is means that the account says nothing.
+    await openDisplay(tester);
+    expect(find.text('12-hour'), findsOneWidget);
+    await tester.tap(find.text('Clock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Same as phone'));
+    await waitFor(tester, () => !server.preferences.containsKey((display, 'use_military_time')));
+    expect(find.text('Same as phone'), findsOneWidget);
+    core.dispose();
+  });
+
+  testWidgets('the display settings fit large text on a small phone', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'Display');
+    await tester.tap(find.text('Display'));
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Show names as',
+      'Clock',
+      'Collapsed reply threads',
+      'Website link previews',
+      'Collapse link previews',
+      'Emoticons as emoji',
+      'Join and leave messages',
+      'Group unread channels',
+    ]) {
+      await _reveal(tester, label);
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      expect(tester.takeException(), isNull);
+    }
+    core.dispose();
+  });
+
+  testWidgets('what the server decides about how things show is not offered', (tester) async {
+    await begin(tester);
+    server
+      ..namesHere = 'full_name'
+      ..namesLocked = true
+      ..threadsHere = 'always_on'
+      ..previewsHere = false;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await openDisplay(tester);
+    expect(find.text('Clock'), findsOneWidget);
+    for (final locked in ['Show names as', 'Collapsed reply threads', 'Website link previews']) {
+      expect(find.text(locked), findsNothing);
+    }
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    core.dispose();
+  });
+
+  testWidgets('previews are closed or gone, as the user wants them', (tester) async {
+    await begin(tester);
+    server
+      ..preferences[('display_settings', 'collapse_previews')] = 'true'
+      ..say(
+        'bea',
+        'design',
+        'https://example.com/plan',
+        embeds: [
+          {
+            'type': 'opengraph',
+            'url': 'https://example.com/plan',
+            'data': {'title': 'The plan', 'url': 'https://example.com/plan'},
+          },
+        ],
+      );
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Show preview'));
+    expect(find.text('The plan'), findsNothing);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Show preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('The plan'), findsOneWidget);
+    await tester.tap(find.text('Hide preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('The plan'), findsNothing);
+    server.prefer('display_settings', 'collapse_previews', 'false');
+    await waitFor(tester, () => shows('The plan') && !shows('Show preview'));
+    server.prefer('display_settings', 'link_previews', 'false');
+    await waitFor(tester, () => !shows('The plan'));
+    core.dispose();
+  });
+
+  testWidgets('others joining is hidden, and older messages still come', (tester) async {
+    await begin(tester);
+    server.preferences[('advanced_settings', 'join_leave')] = 'false';
+    // More than a page of them, above which there are messages.
+    for (var minute = 0; minute < 90; minute++) {
+      server.join('cyd', 'design', at: DateTime(2026, 12, 3, 9, minute));
+    }
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('The new icons are ready for a look.'));
+    expect(find.textContaining('joined the channel', findRichText: true), findsNothing);
+    server.prefer('advanced_settings', 'join_leave', 'true');
+    await waitFor(
+      tester,
+      () => find.textContaining('joined the channel', findRichText: true).evaluate().isNotEmpty,
+    );
+    core.dispose();
+  });
+
+  testWidgets('replies show in the channel without collapsed threads', (tester) async {
+    await begin(tester);
+    server.say('bea', 'design', 'Which day suits you?', at: DateTime(2026, 12, 2, 9));
+    final root = server.last;
+    server
+      ..say('cyd', 'design', 'Something else.', at: DateTime(2026, 12, 2, 10))
+      ..say('cyd', 'design', 'Monday, please.', root: root, at: DateTime(2026, 12, 2, 11));
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Something else.'));
+    expect(find.text('Monday, please.'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await openDisplay(tester);
+    await tester.tap(find.text('Collapsed reply threads'));
+    await waitFor(
+      tester,
+      () => server.preferences[('display_settings', 'collapsed_reply_threads')] == 'off',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // Activity has only mentions now.
+    await tester.tap(find.text('Activity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Threads'), findsNothing);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Threads'), findsNothing);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Monday, please.'));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    // One to an integration names it, and says what it is.
+    server.hook('cyd', 'design', 'Build 1843 failed.', name: 'Builds');
+    final build = server.last;
+    server
+      ..say('cyd', 'design', 'One thing between.')
+      ..say('bea', 'design', 'On it.', root: build);
+    final answered = find.textContaining('Builds: Build 1843 failed.', findRichText: true);
+    await waitFor(tester, () => answered.evaluate().isNotEmpty);
+    expect(find.descendant(of: answered, matching: find.byType(BotTag)), findsOneWidget);
+    await tester.tap(find.text('Replied to Bea Ortiz: Which day suits you?'));
+    await waitFor(tester, () => shows('Thread') && shows('1 reply'));
+    expect(core.places.value.last.root, root);
+    core.dispose();
+  });
+
+  testWidgets('a reply in the channel is edited, forwarded and answered with a command', (
+    tester,
+  ) async {
+    await begin(tester);
+    server
+      ..preferences[('display_settings', 'collapsed_reply_threads')] = 'off'
+      ..preferences[('display_settings', 'use_military_time')] = 'true'
+      ..preferences[('display_settings', 'name_format')] = 'username'
+      ..say('ada', 'town', 'On my way.', root: 'post0');
+    final reply = server.last;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => shows('Replied to bea: Welcome to the new workspace.'));
+
+    Future<void> choose(String text, String action) async {
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        find.ancestor(
+          of: find.textContaining(text, findRichText: true),
+          matching: find.byType(Message),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(action));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+    }
+
+    await choose('On my way.', 'Edit message');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Nearly there.');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
+    await waitFor(tester, () => shows('Edited') && find.byTooltip('Save').evaluate().isEmpty);
+    await tester.tap(find.text('Edited'));
+    await waitFor(tester, () => shows('Restore'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(RegExp(r'^Earlier version\n.* at \d\d:\d\d$')), findsOneWidget);
+    await tester.pageBack();
+
+    // Names in the list of places read as the user has them.
+    await choose('Nearly there.', 'Forward');
+    await tester.pumpAndSettle();
+    expect(find.text('cyd'), findsWidgets);
+    expect(find.text('Cyd Moreau'), findsNothing);
+    await tester.tap(find.text('Design').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last) == server.linkTo(reply));
+    await tester.pump(const Duration(seconds: 5));
+
+    await choose('Nearly there.', 'Reply in thread');
+    await waitFor(tester, () => shows('Thread'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '/deploy staging');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send').last);
+    await waitFor(tester, () => shows('Only visible to you'));
+    expect(server.commands.single['root_id'], 'post0');
+    core.dispose();
+  });
+
+  testWidgets('unread channels are grouped at the top of Home', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    expect(find.text('Unreads'), findsNothing);
+    server.say('bea', 'design', 'Have a look?');
+    await waitFor(
+      tester,
+      () => core.sections.any((s) => s.channels.any((c) => c.id == 'design' && c.unread)),
+    );
+    await openDisplay(tester);
+    await _reveal(tester, 'Group unread channels');
+    await tester.tap(find.text('Group unread channels'));
+    await waitFor(
+      tester,
+      () => server.preferences[('sidebar_settings', 'show_unread_section')] == 'true',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home'));
+    await waitFor(tester, () => shows('Unreads'));
+    await tester.pumpAndSettle();
+    expect(core.sections.first.channels.map((c) => c.id), contains('design'));
+    expect(find.text('Design'), findsOneWidget);
+    // Read, it is back in its own section.
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Have a look?'));
+    await tester.pageBack();
+    await waitFor(
+      tester,
+      () => core.sections.every(
+        (s) => s.id != 'matty-unreads' || s.channels.every((c) => c.id != 'design'),
+      ),
+    );
+    expect(find.text('Design'), findsOneWidget);
     core.dispose();
   });
 

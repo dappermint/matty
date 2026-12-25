@@ -4,19 +4,46 @@ import 'package:material_ui/material_ui.dart';
 import 'core.dart';
 import 'src/rust/api/rows.dart';
 
-const _standard = SendPriority(level: .standard, ack: false);
+const _standard = SendPriority(ack: false);
 
-String _level(SendLevel level) => switch (level) {
-  .standard => 'Standard',
+String _name(Priority? level) => switch (level) {
+  null => 'Standard',
   .important => 'Important',
   .urgent => 'Urgent',
 };
 
-/// How a message is marked: Urgent · Acknowledgement requested.
-String priorityWords(SendPriority priority) => [
-  if (priority.level != .standard) _level(priority.level),
-  if (priority.ack) 'Acknowledgement requested',
-].join(' · ');
+/// How a message is marked, the same wherever it shows: ⚠ Urgent.
+class const PriorityTag(final Priority? level, {super.key, final bool ack = false})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final color = level == .urgent ? colors.error : colors.primary;
+    return Row(
+      mainAxisSize: .min,
+      spacing: 6,
+      children: [
+        Icon(
+          switch (level) {
+            null => LucideIcons.circleCheck,
+            .important => LucideIcons.circleAlert,
+            .urgent => LucideIcons.triangleAlert,
+          },
+          size: 14,
+          color: color,
+        ),
+        Flexible(
+          child: Text(
+            [if (level != null) _name(level), if (ack) 'Acknowledgement requested'].join(' · '),
+            maxLines: 2,
+            overflow: .ellipsis,
+            style: TextTheme.of(context).bodySmall!.copyWith(fontWeight: .w600, color: color),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// Asks how the message being written in a channel is marked.
 Future<void> choosePriority(BuildContext context, String channelId) async {
@@ -43,7 +70,7 @@ class const _PrioritySheet(final SendPriority chosen, {required final bool asksA
 }
 
 class _PrioritySheetState extends State<_PrioritySheet> {
-  late SendLevel _chosen = widget.chosen.level;
+  late Priority? _chosen = widget.chosen.level;
   late bool _ack = widget.chosen.ack;
 
   @override
@@ -63,12 +90,12 @@ class _PrioritySheetState extends State<_PrioritySheet> {
                 child: Text('Message priority', style: text.titleMedium),
               ),
             ),
-            for (final level in SendLevel.values)
+            for (final level in [null, ...Priority.values])
               ListTile(
                 minTileHeight: 52,
                 contentPadding: const .symmetric(horizontal: 20),
                 selected: level == _chosen,
-                title: Text(_level(level), style: text.bodyLarge),
+                title: Text(_name(level), style: text.bodyLarge),
                 trailing: level == _chosen ? const Icon(LucideIcons.check, size: 20) : null,
                 onTap: () => setState(() => _chosen = level),
               ),
@@ -98,12 +125,10 @@ class _PrioritySheetState extends State<_PrioritySheet> {
 
 /// Above the message being written in a channel: how it is marked, to change it
 /// or take it off.
-class const PriorityTag(final String channelId, final SendPriority priority, {super.key})
+class const ChosenPriority(final String channelId, final SendPriority priority, {super.key})
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final colors = ColorScheme.of(context);
-    final color = priority.level == .urgent ? colors.error : colors.primary;
     return Row(
       children: [
         Expanded(
@@ -113,27 +138,13 @@ class const PriorityTag(final String channelId, final SendPriority priority, {su
               onTap: () => choosePriority(context, channelId),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    const SizedBox(width: 4),
-                    Icon(
-                      priority.level == .urgent
-                          ? LucideIcons.triangleAlert
-                          : LucideIcons.circleAlert,
-                      size: 16,
-                      color: color,
-                    ),
-                    Expanded(
-                      child: Text(
-                        priorityWords(priority),
-                        maxLines: 2,
-                        overflow: .ellipsis,
-                        style: TextTheme.of(context).bodySmall!
-                            .copyWith(color: color, fontWeight: .w600),
-                      ),
-                    ),
-                  ],
+                child: Padding(
+                  padding: const .only(left: 10),
+                  child: Align(
+                    alignment: .centerLeft,
+                    heightFactor: 1,
+                    child: PriorityTag(priority.level, ack: priority.ack),
+                  ),
                 ),
               ),
             ),
@@ -142,7 +153,7 @@ class const PriorityTag(final String channelId, final SendPriority priority, {su
         IconButton(
           tooltip: 'Remove priority',
           onPressed: () => Core.read(context).prioritize(channelId, null),
-          icon: Icon(LucideIcons.x, size: 20, color: colors.onSurfaceVariant),
+          icon: Icon(LucideIcons.x, size: 20, color: ColorScheme.of(context).onSurfaceVariant),
         ),
       ],
     );

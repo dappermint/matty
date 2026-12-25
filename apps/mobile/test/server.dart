@@ -108,6 +108,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     'ada': ('Ada', 'Lovelace'),
     'bea': ('Bea', 'Ortiz'),
     'cyd': ('Cyd', 'Moreau'),
+    'helper': ('Helper', ''),
   };
 
   Map<String, Object?> _user(String id) => {
@@ -123,6 +124,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     'create_at': 1,
     'update_at': 1,
     'delete_at': 0,
+    'is_bot': id == 'helper',
     'last_picture_update': ?_pictures[id]?.$1,
     if (id == 'ada') ...{'auth_service': directory ? 'ldap' : '', ..._profile},
   };
@@ -134,6 +136,41 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   String? nameFormat;
   String namesHere = '';
 
+  /// Whether the server decides how names read, whether it has collapsed reply
+  /// threads, and whether it has previews of links.
+  bool namesLocked = false;
+  String threadsHere = 'default_on';
+  bool previewsHere = true;
+
+  /// Ada's other preferences: each category and name with its value.
+  final preferences = <(String, String), String>{};
+
+  /// Ada changes a preference on another device.
+  void prefer(String category, String name, String value) {
+    preferences[(category, name)] = value;
+    _tell('preferences_changed', {
+      'preferences': jsonEncode([
+        {'user_id': 'ada', 'category': category, 'name': name, 'value': value},
+      ]),
+    }, '');
+  }
+
+  /// Someone joins a channel, which a message there says.
+  void join(String user, String channel, {DateTime? at}) {
+    final text = '$user joined the channel.';
+    final post = _post('join${_posts.length}', user, channel, text, at ?? DateTime.now())
+      ..['type'] = 'system_join_channel'
+      ..['props'] = {'username': user};
+    _posts.add(post);
+    _tell('posted', {
+      'post': jsonEncode(post),
+      'channel_type': _channels[channel]!.$1,
+      'channel_display_name': _channels[channel]!.$2,
+      'sender_name': '@$user',
+      'team_id': 'team',
+    }, channel);
+  }
+
   /// Ada signs in with the company's directory, which has everything of her
   /// profile but the nickname.
   bool directory = false;
@@ -141,6 +178,11 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// What Ada changed about herself, and what the app sent for it last.
   final _profile = <String, Object?>{};
   Map<String, Object?>? patched;
+
+  /// Ada's custom status as the app sent it, and whether the server refuses
+  /// what she changes about herself.
+  Map<String, Object?>? status;
+  bool refusesProfile = false;
 
   /// The message Ada is to be reminded of, and when, in seconds.
   (String, int)? reminder;
@@ -150,7 +192,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   /// Whether messages can be marked as important or urgent. To ask for an
   /// acknowledgement takes a license too.
-  bool prioritizes = false;
+  bool prioritizes = true;
 
   /// How the last message was marked.
   Object? priority;
@@ -161,7 +203,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// Ada wrote messages for later: one for tomorrow morning in Town Square, a
   /// reply for the week after, and one that could not be sent.
   void planAhead() {
-    schedules = prioritizes = true;
+    schedules = true;
     final now = DateTime.now();
     DateTime day(int days) => DateTime(now.year, now.month, now.day + days, 9);
     for (final (channel, root, text, at, problem) in [
@@ -428,11 +470,14 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     Map<String, Object?> images = const {},
     List<String> mentions = const [],
     List<Map<String, Object?>> cards = const [],
+    Map<String, Object?> props = const {},
+    Map<String, Object?> metadata = const {},
   }) {
     final id = 'said${_posts.length}';
     final post = _post(id, user, channel, text, at ?? DateTime.now(), root: root);
-    post['metadata'] = {'embeds': embeds, 'images': images};
+    post['metadata'] = {'embeds': embeds, 'images': images, ...metadata};
     post['props'] = {
+      ...props,
       if (cards.isNotEmpty) 'attachments': cards,
       // Those the server found, also when Ada is not in them.
       'channel_mentions': {
@@ -459,6 +504,97 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       if (mentions.isNotEmpty) 'mentions': jsonEncode(mentions),
     }, channel);
   }
+
+  /// The message of the webhook called Alerts.
+  String get _hooked =>
+      _posts.lastWhere((post) => '${post['message']}'.contains('db-2**'))['id']! as String;
+
+  /// Messages in Design that matter, from Bea and from Ada.
+  void prioritize() {
+    license = 'professional';
+    Map<String, Object?> asking(String label) => {
+      'priority': {'priority': label, 'requested_ack': true},
+    };
+    say('bea', 'design', 'The office is closed on Friday.', metadata: asking('important'));
+    say('bea', 'design', 'Do not deploy before noon.', metadata: asking('urgent'));
+    say('ada', 'design', 'Please read the new rules, @bea and @cyd.', metadata: asking(''));
+    acknowledge('cyd', _posts[_posts.length - 2]['id']! as String);
+  }
+
+  /// [user] acknowledges a message, or takes that back with 0 for [at].
+  Map<String, Object?> acknowledge(String user, String id, {int? at}) {
+    final ack = {
+      'user_id': user,
+      'post_id': id,
+      'acknowledged_at': at ?? DateTime.now().millisecondsSinceEpoch,
+    };
+    final post = _posts.firstWhere((post) => post['id'] == id);
+    final metadata = post['metadata']! as Map<String, Object?>;
+    final others = (metadata['acknowledgements'] as List? ?? const []).where(
+      (other) => (other as Map)['user_id'] != user,
+    );
+    metadata['acknowledgements'] = [...others, if (at != 0) ack];
+    _tell(at == 0 ? 'post_acknowledgement_removed' : 'post_acknowledgement_added', {
+      'acknowledgement': jsonEncode(ack),
+    }, post['channel_id']! as String);
+    return ack;
+  }
+
+  /// A webhook that [maker] made posts as [name], with a picture at [icon].
+  void hook(
+    String maker,
+    String channel,
+    String text, {
+    String? name,
+    String? icon,
+    String root = '',
+    List<String> mentions = const [],
+  }) => say(
+    maker,
+    channel,
+    text,
+    root: root,
+    mentions: mentions,
+    props: {'from_webhook': 'true', 'override_username': ?name, 'override_icon_url': ?icon},
+  );
+
+  /// Three webhooks, a bot and an AI agent say something in Design, and a
+  /// webhook in Cyd's direct message.
+  void integrate() {
+    hook('ada', 'design', 'Build 1843 passed.', name: 'Builds', icon: '$address/ci.png');
+    hook(
+      'ada',
+      'design',
+      'Disk space is low on **db-2**, @ada.',
+      name: 'Alerts',
+      mentions: ['ada'],
+    );
+    hook('cyd', 'design', 'The backup is done.', icon: 'http://127.0.0.1:${_http.port}/ci.png');
+    say('ada', 'design', 'I will look at the disk.');
+    say('helper', 'design', 'The standup starts in ten minutes.');
+    say(
+      'ada',
+      'design',
+      'The disk of db-2 filled up with old backups.',
+      props: {'ai_generated_by': 'helper', 'ai_generated_by_username': 'helper'},
+    );
+    say('ada', 'design', 'I deleted them.', embeds: [quote(_hooked)]);
+    hook('cyd', 'dm', 'Your report is ready.', name: 'Reports');
+  }
+
+  /// Whether the server offers emoji to choose from.
+  bool offersEmoji = true;
+
+  /// How many different emoji a message can have.
+  int mostReactions = 50;
+
+  /// How often someone asked for `/ci.png`, which is a white tick on green.
+  int iconsAsked = 0;
+  static final _tick = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAAABlBMVEUupE/////er4qmAAAAUElEQVR42u2TMQIA'
+    'IQjD6P8/fZMebs2Ai81qOhShKoSHkUR9lBAMCAam/YkCx7Pn/4JToCtW4SaZA9qaPdAl+gNVp2CCfdfkBuGb4VcZ'
+    'whU+52kArappDuYAAAAASUVORK5CYII=',
+  );
 
   /// An integration's message with buttons and a menu, in Design.
   void offerDeploy({DateTime? at}) => say(
@@ -821,6 +957,13 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       return request.response.close().ignore();
     }
     if (path.startsWith('files')) return _file(request, path);
+    if (path == '/ci.png') {
+      request.response
+        ..headers.contentType = ContentType('image', 'png')
+        ..add(_tick);
+      iconsAsked++;
+      return request.response.close().ignore();
+    }
     if (path.split('/') case ['users', final user, 'image'] when request.method != 'DELETE') {
       return _image(request, user == 'me' ? 'ada' : user);
     }
@@ -983,9 +1126,12 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'EnforceMultifactorAuthentication': '$mfaRequired',
           'EnableUserAccessTokens': '$hasTokens',
           'EnableSignUpWithGitLab': 'true',
-          'CollapsedThreads': 'default_on',
+          'CollapsedThreads': threadsHere,
           'TeammateNameDisplay': namesHere,
-          'EnableLinkPreviews': 'true',
+          'EnableEmojiPicker': '$offersEmoji',
+          'UniqueEmojiReactionLimitPerPost': '$mostReactions',
+          'LockTeammateNameDisplay': '$namesLocked',
+          'EnableLinkPreviews': '$previewsHere',
           'SiteName': 'Example',
           'PasswordMinimumLength': '10',
           'SendPushNotifications': 'true',
@@ -1008,8 +1154,15 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('GET', ['groups']) => (200, groups.map(_group).toList()),
       ('GET', ['users', 'me', 'groups']) => (200, groups.take(1).map(_group).toList()),
       ('GET', ['users', 'me']) => (200, {..._user('ada'), 'notify_props': ?settings}),
+      ('PUT' || 'DELETE', ['users', 'me' || 'ada', 'status', 'custom']) => () {
+        if (refusesProfile) return refused(400, 'none', 'Not now, please.');
+        status = body as Map<String, Object?>?;
+        _profile['props'] = {if (status != null) 'customStatus': jsonEncode(status)};
+        return (200, done);
+      }(),
       ('PUT', ['users', 'me' || 'ada', 'patch']) => () {
         final change = body! as Map<String, Object?>;
+        if (refusesProfile) return refused(400, 'none', 'Not now, please.');
         if (change['notify_props'] case final Map<String, Object?> chosen) {
           settings = chosen.cast();
         } else {
@@ -1096,6 +1249,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
               'name': 'name_format',
               'value': format,
             },
+          for (final MapEntry(key: (category, name), :value) in preferences.entries)
+            {'user_id': 'ada', 'category': category, 'name': name, 'value': value},
         ],
       ),
       ('GET', ['users', 'me', 'teams']) => (
@@ -1159,7 +1314,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('GET', ['users']) => (
         200,
         [
-          for (final id in _users.keys)
+          for (final id in _users.keys.where((id) => id != 'helper'))
             if (switch (request.uri.queryParameters) {
               {'in_channel': final channel} => _in(channel).contains(id),
               {'not_in_channel': final channel} => !_in(channel).contains(id),
@@ -1262,6 +1417,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             case 'favorite_channel':
               preference['value'] == 'true' ? _favorites.add(name) : _favorites.remove(name);
               _tell('sidebar_category_updated', {'updatedCategories': jsonEncode(_categories)}, '');
+            case final String category when category.endsWith('_settings'):
+              preferences[(category, name)] = preference['value']! as String;
           }
         }
         return (200, done);
@@ -1269,6 +1426,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('POST', ['users', 'me', 'preferences', 'delete']) => () {
         for (final preference in (body! as List).cast<Map<String, Object?>>()) {
           _saved.remove(preference['name']);
+          preferences.remove((preference['category'], preference['name']));
         }
         return (200, done);
       }(),
@@ -1489,8 +1647,11 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         return (
           200,
           _change(id, 'post_edited', {
-            'message': (body! as Map<String, Object?>)['message'],
-            'edit_at': DateTime.now().millisecondsSinceEpoch,
+            for (final MapEntry(:key, :value) in (body! as Map<String, Object?>).entries)
+              if (const {'message', 'props'}.contains(key)) key: value,
+            // Only its text makes it an edited one.
+            if ((body as Map).containsKey('message'))
+              'edit_at': DateTime.now().millisecondsSinceEpoch,
           }),
         );
       }(),
@@ -1507,6 +1668,12 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         return (200, done);
       }(),
       ('GET', ['posts', final id, 'edit_history']) => (200, _versions[id] ?? const <Object>[]),
+      ('POST', ['reactions']) => (201, body),
+      ('POST', ['users', 'me', 'posts', final id, 'ack']) => (200, acknowledge('ada', id)),
+      ('DELETE', ['users', 'me', 'posts', final id, 'ack']) => () {
+        acknowledge('ada', id, at: 0);
+        return (200, done);
+      }(),
       ('DELETE', ['posts', final id]) => () {
         _change(id, 'post_deleted', {'delete_at': DateTime.now().millisecondsSinceEpoch});
         _posts.removeWhere((post) => post['id'] == id || post['root_id'] == id);

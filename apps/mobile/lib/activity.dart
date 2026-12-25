@@ -50,28 +50,32 @@ class _ActivityTabState extends State<ActivityTab> {
   Widget build(BuildContext context) {
     final text = TextTheme.of(context);
     final core = Core.of(context);
-    final rows = core.activity.where(_filter.shows).toList();
+    // There is nothing to narrow without threads.
+    final threads = core.me?.display.threads ?? true;
+    final filter = threads ? _filter : _Filter.mentions;
+    final rows = core.activity.where(filter.shows).toList();
     return Scaffold(
       appBar: AppBar(title: Text('Activity', style: text.headlineMedium)),
       body: Column(
         children: [
-          Padding(
-            padding: const .fromLTRB(16, 0, 16, 6),
-            child: ChoiceBar(
-              _filter,
-              choices: {for (final filter in _Filter.values) filter: filter.label},
-              onChanged: (filter) => setState(() => _filter = filter),
+          if (threads)
+            Padding(
+              padding: const .fromLTRB(16, 0, 16, 6),
+              child: ChoiceBar(
+                _filter,
+                choices: {for (final filter in _Filter.values) filter: filter.label},
+                onChanged: (filter) => setState(() => _filter = filter),
+              ),
             ),
-          ),
           const Divider(),
           Expanded(
             child: rows.isEmpty
-                ? EmptyNote(_filter.none)
+                ? EmptyNote(filter.none)
                 : ActivityList(
                     rows,
                     // Each filter starts at its own top.
-                    key: ValueKey(_filter),
-                    older: _filter != .mentions && core.olderThreads,
+                    key: ValueKey(filter),
+                    older: filter != .mentions && core.olderThreads,
                   ),
           ),
         ],
@@ -104,7 +108,7 @@ class const ActivityTile(final ActivityRow row, {super.key}) extends StatelessWi
     final quiet = text.bodySmall!.copyWith(color: colors.onSurfaceVariant);
     return Semantics(
       button: true,
-      hint: row.unread ? 'Unread' : null,
+      label: row.unread ? 'Unread' : null,
       child: InkWell(
         onTap: () => openConversation(
           context,
@@ -121,7 +125,7 @@ class const ActivityTile(final ActivityRow row, {super.key}) extends StatelessWi
             crossAxisAlignment: .start,
             spacing: 12,
             children: [
-              Avatar(userId: row.userId, name: row.author, size: 40),
+              Avatar(userId: row.userId, name: row.author, webhook: row.webhook, size: 40),
               Expanded(
                 child: Column(
                   crossAxisAlignment: .start,
@@ -132,8 +136,13 @@ class const ActivityTile(final ActivityRow row, {super.key}) extends StatelessWi
                       spacing: 8,
                       children: [
                         Expanded(
-                          child: Text(
-                            _what,
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                if (row.bot) BotTag.span,
+                                TextSpan(text: _what),
+                              ],
+                            ),
                             maxLines: 2,
                             overflow: .ellipsis,
                             style: text.labelLarge!.copyWith(

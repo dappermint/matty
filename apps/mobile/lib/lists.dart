@@ -385,8 +385,8 @@ class const UnsentTile({
   required final String text,
   required final List<DraftFile> files,
 
-  /// How it is marked, or empty.
-  final String marks = '',
+  /// How it is marked.
+  final Widget? marks,
   final Widget? note,
   required final VoidCallback onTap,
 }) extends StatelessWidget {
@@ -426,7 +426,7 @@ class const UnsentTile({
                   ),
                 ],
               ),
-            if (marks.isNotEmpty) Text(marks, style: quiet),
+            ?marks,
             ?note,
           ],
         ),

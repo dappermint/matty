@@ -13,7 +13,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'suggestions.dart';
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -43,6 +43,53 @@ class AccessToken {
           id == other.id &&
           description == other.description &&
           active == other.active;
+}
+
+/// Who acknowledged a message.
+class Acknowledgements {
+  /// The user ids of who did, the signed-in user's too. `people` has more
+  /// about them.
+  final List<String> by;
+
+  /// The user did.
+  final bool mine;
+
+  /// The user may do so now.
+  final bool canAcknowledge;
+
+  /// Until when the user can take theirs back, in milliseconds since 1970,
+  /// or 0.
+  final PlatformInt64 undoUntil;
+
+  /// The names of those the user's own message asks who have yet to.
+  final List<String> waiting;
+
+  const Acknowledgements({
+    required this.by,
+    required this.mine,
+    required this.canAcknowledge,
+    required this.undoUntil,
+    required this.waiting,
+  });
+
+  @override
+  int get hashCode =>
+      by.hashCode ^
+      mine.hashCode ^
+      canAcknowledge.hashCode ^
+      undoUntil.hashCode ^
+      waiting.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Acknowledgements &&
+          runtimeType == other.runtimeType &&
+          by == other.by &&
+          mine == other.mine &&
+          canAcknowledge == other.canAcknowledge &&
+          undoUntil == other.undoUntil &&
+          waiting == other.waiting;
 }
 
 /// Why something is in Activity.
@@ -81,11 +128,17 @@ class ActivityRow {
   /// Who wrote it, for their picture.
   final String userId;
 
+  /// The integration that posted it for them, which `author` then names.
+  final Webhook? webhook;
+
   /// Their name.
   final String author;
 
   /// Their first name, or what `author` says without one.
   final String firstName;
+
+  /// A bot or an integration wrote it.
+  final bool bot;
 
   /// The signed-in user wrote it.
   final bool mine;
@@ -109,8 +162,10 @@ class ActivityRow {
     required this.rootId,
     required this.channel,
     required this.userId,
+    this.webhook,
     required this.author,
     required this.firstName,
+    required this.bot,
     required this.mine,
     required this.at,
     required this.unread,
@@ -125,8 +180,10 @@ class ActivityRow {
       rootId.hashCode ^
       channel.hashCode ^
       userId.hashCode ^
+      webhook.hashCode ^
       author.hashCode ^
       firstName.hashCode ^
+      bot.hashCode ^
       mine.hashCode ^
       at.hashCode ^
       unread.hashCode ^
@@ -143,8 +200,10 @@ class ActivityRow {
           rootId == other.rootId &&
           channel == other.channel &&
           userId == other.userId &&
+          webhook == other.webhook &&
           author == other.author &&
           firstName == other.firstName &&
+          bot == other.bot &&
           mine == other.mine &&
           at == other.at &&
           unread == other.unread &&
@@ -580,6 +639,9 @@ class ChannelRow {
   /// not have it.
   final String preview;
 
+  /// A bot or an integration wrote it, and not the other person.
+  final bool previewBot;
+
   /// How many people are in the channel, or 0 when not known.
   final int members;
 
@@ -607,6 +669,7 @@ class ChannelRow {
     this.presence,
     required this.isMe,
     required this.preview,
+    required this.previewBot,
     required this.members,
     required this.purpose,
     required this.canLeave,
@@ -630,6 +693,7 @@ class ChannelRow {
       presence.hashCode ^
       isMe.hashCode ^
       preview.hashCode ^
+      previewBot.hashCode ^
       members.hashCode ^
       purpose.hashCode ^
       canLeave.hashCode ^
@@ -652,6 +716,7 @@ class ChannelRow {
           presence == other.presence &&
           isMe == other.isMe &&
           preview == other.preview &&
+          previewBot == other.previewBot &&
           members == other.members &&
           purpose == other.purpose &&
           canLeave == other.canLeave &&
@@ -709,6 +774,21 @@ enum ClearAfter {
 
   /// At the end of Sunday.
   week,
+
+  /// At a moment of its own, such as when the status it changes ended.
+  moment,
+}
+
+/// How times read.
+enum Clock {
+  /// As the phone is set, when the user never chose.
+  phone,
+
+  /// 4:10 PM.
+  hours12,
+
+  /// 16:10.
+  hours24,
 }
 
 @freezed
@@ -1191,6 +1271,112 @@ class Disguise {
           real == other.real;
 }
 
+/// How the user wants things shown, in all of Mattermost's apps.
+class Display {
+  /// What people are called. `None` when the server decides.
+  final NameStyle? names;
+
+  /// How times read.
+  final Clock clock;
+
+  /// `:)` shows as an emoji.
+  final bool emoticons;
+
+  /// Messages show what their first link leads to. `None` when the server
+  /// has no previews.
+  final bool? linkPreviews;
+
+  /// Those previews start closed.
+  final bool collapsePreviews;
+
+  /// Messages say when others join and leave.
+  final bool joins;
+
+  /// Replies stay in their threads, instead of the channel.
+  final bool threads;
+
+  /// The user decides that, not the server.
+  final bool mayChooseThreads;
+
+  /// Unread channels have a section of their own.
+  final bool groupUnreads;
+
+  const Display({
+    this.names,
+    required this.clock,
+    required this.emoticons,
+    this.linkPreviews,
+    required this.collapsePreviews,
+    required this.joins,
+    required this.threads,
+    required this.mayChooseThreads,
+    required this.groupUnreads,
+  });
+
+  /// Mattermost's own, until the account's are known.
+  static Future<Display> default_() =>
+      RustLib.instance.api.crateApiRowsDisplayDefault();
+
+  @override
+  int get hashCode =>
+      names.hashCode ^
+      clock.hashCode ^
+      emoticons.hashCode ^
+      linkPreviews.hashCode ^
+      collapsePreviews.hashCode ^
+      joins.hashCode ^
+      threads.hashCode ^
+      mayChooseThreads.hashCode ^
+      groupUnreads.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Display &&
+          runtimeType == other.runtimeType &&
+          names == other.names &&
+          clock == other.clock &&
+          emoticons == other.emoticons &&
+          linkPreviews == other.linkPreviews &&
+          collapsePreviews == other.collapsePreviews &&
+          joins == other.joins &&
+          threads == other.threads &&
+          mayChooseThreads == other.mayChooseThreads &&
+          groupUnreads == other.groupUnreads;
+}
+
+@freezed
+sealed class DisplayChange with _$DisplayChange {
+  const DisplayChange._();
+
+  /// Its `names`.
+  const factory DisplayChange.names(NameStyle field0) = DisplayChange_Names;
+
+  /// Its `clock`.
+  const factory DisplayChange.clock(Clock field0) = DisplayChange_Clock;
+
+  /// Its `emoticons`.
+  const factory DisplayChange.emoticons(bool field0) = DisplayChange_Emoticons;
+
+  /// Its `link_previews`.
+  const factory DisplayChange.linkPreviews(bool field0) =
+      DisplayChange_LinkPreviews;
+
+  /// Its `collapse_previews`.
+  const factory DisplayChange.collapsePreviews(bool field0) =
+      DisplayChange_CollapsePreviews;
+
+  /// Its `joins`.
+  const factory DisplayChange.joins(bool field0) = DisplayChange_Joins;
+
+  /// Its `threads`.
+  const factory DisplayChange.threads(bool field0) = DisplayChange_Threads;
+
+  /// Its `group_unreads`.
+  const factory DisplayChange.groupUnreads(bool field0) =
+      DisplayChange_GroupUnreads;
+}
+
 /// A file that goes with a draft or a scheduled message.
 class DraftFile {
   /// Its id on the server, for `send_message` and `save_draft`.
@@ -1417,6 +1603,9 @@ class FoundFile {
   /// Who sent it.
   final String author;
 
+  /// A bot sent it, or an integration in a channel that was opened.
+  final bool bot;
+
   /// When, in milliseconds since 1970.
   final PlatformInt64 at;
 
@@ -1429,6 +1618,7 @@ class FoundFile {
     required this.postId,
     required this.channel,
     required this.author,
+    required this.bot,
     required this.at,
   });
 
@@ -1442,6 +1632,7 @@ class FoundFile {
       postId.hashCode ^
       channel.hashCode ^
       author.hashCode ^
+      bot.hashCode ^
       at.hashCode;
 
   @override
@@ -1457,6 +1648,7 @@ class FoundFile {
           postId == other.postId &&
           channel == other.channel &&
           author == other.author &&
+          bot == other.bot &&
           at == other.at;
 }
 
@@ -1593,6 +1785,13 @@ class Me {
   /// What notifies them.
   final MyNotify notify;
 
+  /// How they want things shown.
+  final Display display;
+
+  /// What their server runs, such as "Mattermost 10.5.0, Team Edition".
+  /// Empty until it says.
+  final String serverVersion;
+
   /// They chose a picture, so it can be removed.
   final bool hasPicture;
 
@@ -1630,6 +1829,8 @@ class Me {
     required this.mfa,
     required this.hasTokens,
     required this.notify,
+    required this.display,
+    required this.serverVersion,
     required this.hasPicture,
     this.presence,
     this.status,
@@ -1654,6 +1855,8 @@ class Me {
       mfa.hashCode ^
       hasTokens.hashCode ^
       notify.hashCode ^
+      display.hashCode ^
+      serverVersion.hashCode ^
       hasPicture.hashCode ^
       presence.hashCode ^
       status.hashCode ^
@@ -1678,6 +1881,8 @@ class Me {
           mfa == other.mfa &&
           hasTokens == other.hasTokens &&
           notify == other.notify &&
+          display == other.display &&
+          serverVersion == other.serverVersion &&
           hasPicture == other.hasPicture &&
           presence == other.presence &&
           status == other.status &&
@@ -1794,6 +1999,19 @@ sealed class MyNotifyChange with _$MyNotifyChange {
   /// Takes one of `keywords` out.
   const factory MyNotifyChange.removeKeyword(String field0) =
       MyNotifyChange_RemoveKeyword;
+}
+
+/// What people are called. One without that name has the next: a nickname, a
+/// full name, a username.
+enum NameStyle {
+  /// By nickname.
+  nickname,
+
+  /// By first and last name.
+  fullName,
+
+  /// By username.
+  username,
 }
 
 @freezed
@@ -1977,11 +2195,33 @@ class PostRow {
   /// Message id.
   final String id;
 
+  /// The first message of the thread it replies in, or empty.
+  final String rootId;
+
+  /// That message, when this one shows in the channel away from it.
+  final ReplyTo? replyTo;
+
   /// Who wrote it, for their picture.
   final String userId;
 
+  /// The integration that posted it for them, which `author` then names.
+  final Webhook? webhook;
+
   /// Their name.
   final String author;
+
+  /// A bot or an integration wrote it.
+  final bool bot;
+
+  /// An AI agent wrote it: the username of who posted it for the agent, or
+  /// empty when the agent did.
+  final String? aiGenerated;
+
+  /// The label its author gave it.
+  final Priority? priority;
+
+  /// Its author asked for acknowledgements.
+  final Acknowledgements? acks;
 
   /// The signed-in user wrote it.
   final bool mine;
@@ -2015,11 +2255,18 @@ class PostRow {
   /// The user may delete it.
   final bool canDelete;
 
-  /// The user may add and remove reactions.
+  /// The user may add to the reactions it has, and take theirs back.
   final bool canReact;
+
+  /// The user may also add an emoji it does not have yet: the server offers
+  /// emoji, and takes more different ones on a message.
+  final bool canReactAnew;
 
   /// It can be pinned: its channel is not archived.
   final bool canPin;
+
+  /// The user may take the preview of its link off.
+  final bool canRemovePreview;
 
   /// The user may report it to the team's content reviewers.
   final bool canFlag;
@@ -2072,8 +2319,15 @@ class PostRow {
 
   const PostRow({
     required this.id,
+    required this.rootId,
+    this.replyTo,
     required this.userId,
+    this.webhook,
     required this.author,
+    required this.bot,
+    this.aiGenerated,
+    this.priority,
+    this.acks,
     required this.mine,
     required this.createdAt,
     required this.continues,
@@ -2085,7 +2339,9 @@ class PostRow {
     required this.canEdit,
     required this.canDelete,
     required this.canReact,
+    required this.canReactAnew,
     required this.canPin,
+    required this.canRemovePreview,
     required this.canFlag,
     required this.system,
     required this.private,
@@ -2107,8 +2363,15 @@ class PostRow {
   @override
   int get hashCode =>
       id.hashCode ^
+      rootId.hashCode ^
+      replyTo.hashCode ^
       userId.hashCode ^
+      webhook.hashCode ^
       author.hashCode ^
+      bot.hashCode ^
+      aiGenerated.hashCode ^
+      priority.hashCode ^
+      acks.hashCode ^
       mine.hashCode ^
       createdAt.hashCode ^
       continues.hashCode ^
@@ -2120,7 +2383,9 @@ class PostRow {
       canEdit.hashCode ^
       canDelete.hashCode ^
       canReact.hashCode ^
+      canReactAnew.hashCode ^
       canPin.hashCode ^
+      canRemovePreview.hashCode ^
       canFlag.hashCode ^
       system.hashCode ^
       private.hashCode ^
@@ -2144,8 +2409,15 @@ class PostRow {
       other is PostRow &&
           runtimeType == other.runtimeType &&
           id == other.id &&
+          rootId == other.rootId &&
+          replyTo == other.replyTo &&
           userId == other.userId &&
+          webhook == other.webhook &&
           author == other.author &&
+          bot == other.bot &&
+          aiGenerated == other.aiGenerated &&
+          priority == other.priority &&
+          acks == other.acks &&
           mine == other.mine &&
           createdAt == other.createdAt &&
           continues == other.continues &&
@@ -2157,7 +2429,9 @@ class PostRow {
           canEdit == other.canEdit &&
           canDelete == other.canDelete &&
           canReact == other.canReact &&
+          canReactAnew == other.canReactAnew &&
           canPin == other.canPin &&
+          canRemovePreview == other.canRemovePreview &&
           canFlag == other.canFlag &&
           system == other.system &&
           private == other.private &&
@@ -2230,6 +2504,9 @@ sealed class Preview with _$Preview {
     /// Who wrote it. Empty until the phone knows their name.
     required String author,
 
+    /// A bot or an integration wrote it.
+    required bool bot,
+
     /// Its channel, or empty for a direct or group message.
     required String channel,
 
@@ -2242,6 +2519,15 @@ sealed class Preview with _$Preview {
     /// How many files are with it.
     required int files,
   }) = Preview_Quote;
+}
+
+/// How much a message matters to its author.
+enum Priority {
+  /// Read it soon.
+  important,
+
+  /// Read it now.
+  urgent,
 }
 
 /// What users can change about themselves.
@@ -2369,6 +2655,32 @@ class ReactionChip {
           custom == other.custom &&
           count == other.count &&
           mine == other.mine;
+}
+
+/// What a reply that shows in the channel answers.
+class ReplyTo {
+  /// Who wrote it.
+  final String author;
+
+  /// A bot or an integration wrote it.
+  final bool bot;
+
+  /// Its text on one line. Empty when it is only files or cards.
+  final String text;
+
+  const ReplyTo({required this.author, required this.bot, required this.text});
+
+  @override
+  int get hashCode => author.hashCode ^ bot.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReplyTo &&
+          runtimeType == other.runtimeType &&
+          author == other.author &&
+          bot == other.bot &&
+          text == other.text;
 }
 
 @freezed
@@ -2502,30 +2814,15 @@ class ScheduledRow {
           problem == other.problem;
 }
 
-/// The label on a message.
-enum SendLevel {
-  /// None.
-  standard,
-
-  /// "Important".
-  important,
-
-  /// "Urgent".
-  urgent;
-
-  static Future<SendLevel> default_() =>
-      RustLib.instance.api.crateApiRowsSendLevelDefault();
-}
-
 /// How the user marks a message they write. Replies have none.
 class SendPriority {
   /// The label it gets.
-  final SendLevel level;
+  final Priority? level;
 
   /// It asks those who read it to say so.
   final bool ack;
 
-  const SendPriority({required this.level, required this.ack});
+  const SendPriority({this.level, required this.ack});
 
   static Future<SendPriority> default_() =>
       RustLib.instance.api.crateApiRowsSendPriorityDefault();
@@ -2774,6 +3071,28 @@ class Version {
           at == other.at &&
           blocks == other.blocks &&
           source == other.source;
+}
+
+/// An integration that posts under a name and a picture of its own.
+class Webhook {
+  /// The address of its picture, which `load_icon` takes, if it has one.
+  final String? icon;
+
+  /// The username of the person who made it, or empty until known.
+  final String madeBy;
+
+  const Webhook({this.icon, required this.madeBy});
+
+  @override
+  int get hashCode => icon.hashCode ^ madeBy.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Webhook &&
+          runtimeType == other.runtimeType &&
+          icon == other.icon &&
+          madeBy == other.madeBy;
 }
 
 /// A picture written into a message.

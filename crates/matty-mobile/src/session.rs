@@ -24,6 +24,8 @@ use matty_notify::mention::{add_keywords, keywords, remove_keyword};
 use matty_notify::{KeywordList, Level, MentionKeys};
 use matty_store::posts::ThreadSummary;
 use matty_store::sidebar::{SidebarChannel, SidebarSection};
+use matty_sync::acknowledgements::{UNDO_WINDOW_MS, acknowledged, not_acknowledged};
+use matty_sync::authors::{AiGenerated, ai_generated, from_webhook, webhook_icon, webhook_name};
 use matty_sync::ephemeral::{is_ephemeral, take_ephemeral, with_ephemeral, with_thread_ephemeral};
 use matty_sync::links::{self, LinkTarget, Opening};
 use matty_sync::slash::{self, Builtin, Line, Local, Slash};
@@ -36,14 +38,15 @@ use crate::account::{self, Account};
 use crate::api::commands::{CommandRow, SendStep};
 use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
-    AccessToken, ActivityKind, ActivityRow, Bookmark, Bookmarks, Card, CardField, ChannelAbout,
-    ChannelKind, ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device,
-    DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, FoundFile,
-    ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel,
-    NotifyWhen, OpenChannel, PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview,
-    Profile, ProfileLocks, ReactionChip, RichBlock, ScheduledRow, SendLevel, SendPriority,
-    StatusLine, TeamRights, TeamTab, Transfer, Version,
+    AccessToken, Acknowledgements, ActivityKind, ActivityRow, Bookmark, Bookmarks, Card, CardField,
+    ChannelAbout, ChannelKind, ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent,
+    Device, Display, DisplayChange, DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FlagForm,
+    ForwardHome, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange,
+    NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem, PasswordRules, PersonRow,
+    PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ReactionChip, ReplyTo, RichBlock,
+    ScheduledRow, SendPriority, StatusLine, TeamRights, TeamTab, Transfer, Version, Webhook,
 };
+use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
 use crate::text;
@@ -171,26 +174,15 @@ pub fn priority(chosen: Option<SendPriority>, root_id: &str) -> Option<PostPrior
 pub fn allowed_priority(chosen: SendPriority, labels: bool, acks: bool) -> Option<PostPriority> {
     let priority = PostPriority {
         priority: match chosen.level {
-            SendLevel::Standard => "",
-            SendLevel::Important => PostPriority::IMPORTANT,
-            SendLevel::Urgent => PostPriority::URGENT,
+            None => "",
+            Some(Priority::Important) => PostPriority::IMPORTANT,
+            Some(Priority::Urgent) => PostPriority::URGENT,
         }
         .to_owned(),
         requested_ack: chosen.ack && acks,
         persistent_notifications: false,
     };
     (labels && priority.is_set()).then_some(priority)
-}
-
-fn send_priority(priority: &PostPriority) -> SendPriority {
-    SendPriority {
-        level: match priority.priority.as_str() {
-            PostPriority::IMPORTANT => SendLevel::Important,
-            PostPriority::URGENT => SendLevel::Urgent,
-            _ => SendLevel::Standard,
-        },
-        ack: priority.requested_ack,
-    }
 }
 
 /// The open workspace, if there is one.
@@ -253,6 +245,10 @@ fn open(
     if files.is_some() {
         let _ = std::fs::remove_dir_all(&opened);
     }
+    let display = Settings {
+        kept: files.as_ref().map(|files| files.media.join("display")),
+        ..Settings::default()
+    };
     let session = Arc::new(Session {
         changes: changes.clone(),
         state: Mutex::new(State {
@@ -265,9 +261,13 @@ fn open(
             groups: HashSet::new(),
             me: Me {
                 has_statuses: true,
+                can_prioritize: files.is_none(),
+                can_ask_ack: files.is_none(),
                 server: account::host(&server).to_owned(),
+                display: display.last(),
                 ..me
             },
+            display,
             server,
             demo: files.is_none(),
             online: true,
@@ -279,7 +279,6 @@ fn open(
             sidebars: HashMap::new(),
             users: HashMap::new(),
             names: Names::kept_at(files.as_ref().map(|files| files.media.join("names"))),
-            emoticons: true,
             posts: HashMap::new(),
             threads: HashMap::new(),
             older_replies: HashMap::new(),
@@ -305,7 +304,9 @@ fn open(
             user_groups: Vec::new(),
             asks_before_wide: false,
             followed_link: None,
-            link_previews: true,
+            reply_roots: HashMap::new(),
+            begun: HashSet::new(),
+            filled: HashMap::new(),
             channel_files: None,
             typing: Vec::new(),
             found: Found::default(),
@@ -320,6 +321,7 @@ fn open(
             files_asked: HashSet::new(),
             failed: HashMap::new(),
             edit_limit: None,
+            most_reactions: u64::MAX,
             is_admin: false,
             avatars_asked: HashMap::new(),
             synced_profile: SyncedProfile::default(),
@@ -487,10 +489,20 @@ impl Session {
     pub fn close_channel(&self, channel_id: String) {
         let mut state = lock(&self.state);
         state.posts.remove(&channel_id);
+        state.reply_roots.remove(&channel_id);
+        state.begun.remove(&channel_id);
+        state.filled.remove(&channel_id);
         state.away.remove(&channel_id);
         state.commands.remove(&(channel_id.clone(), String::new()));
         drop(state);
         self.send(Command::CloseChannel { channel_id });
+    }
+
+    pub fn load_older(&self, channel_id: String) {
+        if let Some(filled) = lock(&self.state).filled.get_mut(&channel_id) {
+            filled.pages = 0;
+        }
+        self.send(Command::LoadOlder { channel_id });
     }
 
     pub fn open_thread(&self, root_id: String) {
@@ -619,6 +631,7 @@ impl Session {
                 ClearAfter::FourHours => "four_hours",
                 ClearAfter::Today => "today",
                 ClearAfter::Week => "this_week",
+                ClearAfter::Moment => "date_and_time",
             }
             .into(),
             expires_at: until
@@ -953,6 +966,16 @@ impl Session {
         None
     }
 
+    pub fn people(&self, user_ids: &[String]) -> Vec<PersonRow> {
+        let mut state = lock(&self.state);
+        let known = user_ids.iter().filter_map(|id| state.users.get(id));
+        let rows: Vec<PersonRow> = known.map(|user| state.person(user)).collect();
+        for row in &rows {
+            state.ask_avatar(&row.id);
+        }
+        rows
+    }
+
     pub fn link_to(&self, post_id: &str) -> String {
         lock(&self.state).link_to(post_id)
     }
@@ -1165,6 +1188,16 @@ impl Session {
                 };
                 SendStep::Done { said: said.into() }
             }
+            Some(Local::CollapsePreviews(on)) if may("collapse") => {
+                drop(state);
+                self.send(display::command(DisplayChange::CollapsePreviews(on)));
+                let said = if on {
+                    "Link previews start closed."
+                } else {
+                    "Link previews start open."
+                };
+                SendStep::Done { said: said.into() }
+            }
             Some(Local::Status(status)) => {
                 let (presence, said) = match status {
                     "online" => (Presence::Online, "You are now online."),
@@ -1280,8 +1313,13 @@ struct State {
     asks_before_wide: bool,
     /// The link the user tapped, while the engine looks for what it names.
     followed_link: Option<FollowedLink>,
-    /// The server and the user want to see what links lead to.
-    link_previews: bool,
+    /// The messages that replies in open channels answer and that are not
+    /// among the channels' own, by channel id.
+    reply_roots: HashMap<String, Arc<[Post]>>,
+    /// Open channels whose first message is loaded.
+    begun: HashSet<String>,
+    /// How far back open channels go that hide some of their messages.
+    filled: HashMap<String, Reach>,
     /// The files of the channel they were last asked for.
     channel_files: Option<(String, Arc<[FileInfo]>)>,
     /// Notices that someone types, by channel, thread and person, while their
@@ -1331,8 +1369,8 @@ struct State {
     sidebars: HashMap<String, Arc<[SidebarSection]>>,
     users: HashMap<String, User>,
     names: Names,
-    /// Whether `:)` shows as an emoji.
-    emoticons: bool,
+    /// Where `me.display` comes from.
+    display: Settings,
     /// Open channels' messages by channel id.
     posts: HashMap<String, Arc<[Post]>>,
     /// Open threads' messages by their first message's id.
@@ -1374,6 +1412,9 @@ struct State {
     failed: HashMap<String, HashMap<String, String>>,
     /// How long after sending a message its text can change, in milliseconds.
     edit_limit: Option<i64>,
+    /// How many different emoji a message can have, none where the server
+    /// offers no emoji.
+    most_reactions: u64,
     /// The user may delete what others wrote.
     is_admin: bool,
     /// Open channels to draw again though their messages did not change.
@@ -1419,8 +1460,11 @@ impl State {
         let leave = self.open.get(channel_id).is_none_or(|(channel, _)| {
             matches!(channel.kind.as_str(), "O" | "P") && channel.name != DEFAULT_CHANNEL
         });
+        // The demo has no account to keep that.
+        let previews = !self.demo && self.me.display.link_previews == Some(true);
         move |trigger| match trigger {
-            "shortcuts" | "collapse" | "expand" => false,
+            "shortcuts" => false,
+            "collapse" | "expand" => previews,
             "leave" => leave,
             "header" | "purpose" | "rename" => about.as_ref().is_none_or(|about| about.can_edit),
             "kick" | "remove" => about.as_ref().is_none_or(|about| about.can_remove),
@@ -1550,6 +1594,7 @@ impl State {
         let mut connection = false;
         let mut activity = false;
         let mut names = false;
+        let mut display = false;
         let mut saved = false;
         let mut rows = false;
         let mut drafts = false;
@@ -1676,19 +1721,16 @@ impl State {
                     names = true;
                 }
                 ChangeSet::AccountPreferences(preferences) => {
-                    let display = |name: &str| {
-                        preferences
-                            .iter()
-                            .find(|p| p.category == "display_settings" && p.name == name)
-                            .map(|p| p.value.as_str())
-                    };
-                    let emoticons = display("render_emoticons_as_emoji") != Some("false");
-                    if std::mem::replace(&mut self.emoticons, emoticons) != emoticons {
-                        rows = true;
-                        home = true;
-                    }
-                    self.names.account =
-                        Some(display("name_format").and_then(NameFormat::from_server));
+                    let mut formats = preferences
+                        .iter()
+                        .filter(|p| p.category == "display_settings" && p.name == "name_format");
+                    self.names.account = Some(
+                        formats
+                            .next()
+                            .and_then(|p| NameFormat::from_server(&p.value)),
+                    );
+                    self.display.account = Some(preferences);
+                    display = true;
                     names |= self.names.settle();
                 }
                 ChangeSet::Config(server) => {
@@ -1696,6 +1738,14 @@ impl State {
                     self.names.server = format.and_then(NameFormat::from_server);
                     self.names.locked = server.teammate_name_display_locked;
                     names |= self.names.settle();
+                    self.display.server = Some(server.clone());
+                    display = true;
+                    let edition = if server.enterprise_ready {
+                        "Enterprise Edition"
+                    } else {
+                        "Team Edition"
+                    };
+                    self.me.server_version = format!("Mattermost {}, {edition}", server.version);
                     self.me.has_statuses = server.custom_statuses;
                     self.me.can_schedule = server.scheduled_posts;
                     self.me.can_prioritize = server.post_priority;
@@ -1717,6 +1767,10 @@ impl State {
                     self.edit_limit = server
                         .post_edit_time_limit
                         .and_then(|seconds| i64::try_from(seconds.saturating_mul(1000)).ok());
+                    self.most_reactions = match server.emoji_picker {
+                        true => server.reaction_limit.unwrap_or(u64::MAX),
+                        false => 0,
+                    };
                     home = true;
                     rows = true;
                 }
@@ -1904,8 +1958,11 @@ impl State {
                     posts,
                 } => events.push(CoreEvent::Versions {
                     post_id,
+                    // One that says the same, as when only the preview of a
+                    // link was taken off, is no other version to read.
                     rows: posts
-                        .iter()
+                        .chunk_by(|newer, older| newer.message == older.message)
+                        .map(|same| &same[0])
                         .map(|post| Version {
                             at: post.edit_at.max(post.create_at),
                             blocks: self.blocks_in(post, &post.message),
@@ -1934,9 +1991,12 @@ impl State {
                         events.push(CoreEvent::Linked { url, place });
                     }
                 }
-                ChangeSet::LinkPreviews(on) if on != self.link_previews => {
-                    self.link_previews = on;
-                    rows = true;
+                ChangeSet::CollapsedThreads(on) => {
+                    self.display.threads = Some(on);
+                    display = true;
+                }
+                ChangeSet::ReplyRoots { channel_id, roots } => {
+                    self.reply_roots.insert(channel_id, roots);
                 }
                 ChangeSet::RemoteImage { url, bytes, .. } => events.push(CoreEvent::Image {
                     file_id: url,
@@ -1972,10 +2032,15 @@ impl State {
                 }),
                 ChangeSet::History {
                     channel_id,
+                    at_start,
                     at_end,
                     failed,
-                    ..
                 } => {
+                    if at_start {
+                        self.begun.insert(channel_id.clone());
+                    } else {
+                        self.begun.remove(&channel_id);
+                    }
                     let moved = if at_end {
                         self.away.remove(&channel_id)
                     } else {
@@ -2189,9 +2254,7 @@ impl State {
                     };
                     activity = true;
                 }
-                ChangeSet::Arrived(arrived)
-                    if arrived.mentioned && arrived.post.user_id != self.me.id =>
-                {
+                ChangeSet::Arrived(arrived) if arrived.mentioned && !self.wrote(&arrived.post) => {
                     self.ask_mentions();
                 }
                 ChangeSet::Posts { channel_id, posts } => {
@@ -2319,6 +2382,14 @@ impl State {
                 needs_mfa: self.needs_mfa,
             });
         }
+        if display
+            && let Some(now) = self.display.now(self.names.format)
+            && now != self.me.display
+        {
+            self.display.keep(&now);
+            self.me.display = now;
+            names = true;
+        }
         if names {
             // A name or an emoji can be anywhere.
             home = true;
@@ -2407,8 +2478,18 @@ impl State {
                 };
                 let with_private = with_ephemeral(Some(&posts), private, &id);
                 let posts = with_private.as_deref().unwrap_or(&posts);
-                let shown = |post: &&Post| post.root_id.is_empty() || is_ephemeral(post);
-                let posts = self.rows(posts.iter().filter(shown), read_until);
+                let Display { joins, threads, .. } = self.me.display;
+                let shown: Vec<&Post> = posts
+                    .iter()
+                    .filter(|post| !threads || post.root_id.is_empty() || is_ephemeral(post))
+                    .filter(|post| joins || !matty_sync::joins::is_others(post, &self.me.id))
+                    .collect();
+                self.fill(&id, posts, &shown);
+                let mut rows = self.rows(shown.iter().copied(), read_until);
+                if !threads {
+                    self.name_threads(&id, &shown, &mut rows);
+                }
+                let posts = rows;
                 events.push(CoreEvent::Channel { id, posts, at_end });
             }
         }
@@ -2431,6 +2512,74 @@ impl State {
             }
         }
         events
+    }
+
+    /// Asks for older messages when hiding who joined leaves too few to fill
+    /// the screen, or when all that the last page brought is hidden: the
+    /// app asks again only for what is above another message.
+    fn fill(&mut self, id: &str, posts: &[Post], shown: &[&Post]) {
+        const ENOUGH: usize = 20;
+        // Not all of a channel that is only people joining.
+        const MOST_PAGES: u8 = 5;
+        let Some(first) = posts.first().map(|post| post.id.clone()) else {
+            return;
+        };
+        let all = self.me.display.joins || shown.len() == posts.len();
+        if all || self.begun.contains(id) {
+            return;
+        }
+        let top = shown.first().map(|post| post.id.clone());
+        let before = self.filled.get(id);
+        if before.is_some_and(|before| before.first == first) {
+            return;
+        }
+        let more = shown.len() < ENOUGH || before.is_some_and(|before| before.top == top);
+        let pages = before.map_or(0, |before| before.pages);
+        let pages = if !more {
+            0
+        } else if pages < MOST_PAGES {
+            self.sync.send(Command::LoadOlder {
+                channel_id: id.to_owned(),
+            });
+            pages + 1
+        } else {
+            pages
+        };
+        let filled = Reach { first, top, pages };
+        self.filled.insert(id.to_owned(), filled);
+    }
+
+    /// Says what each reply among a channel's messages answers, unless the one
+    /// above it is in the same thread, as the desktop app does.
+    fn name_threads(&self, channel_id: &str, posts: &[&Post], rows: &mut [PostRow]) {
+        let roots = self.reply_roots.get(channel_id);
+        let roots = roots.into_iter().flat_map(|roots| roots.iter());
+        let known: HashMap<&str, &Post> = posts
+            .iter()
+            .copied()
+            .chain(roots)
+            .map(|post| (post.id.as_str(), post))
+            .collect();
+        let mut above = String::new();
+        for row in rows {
+            let thread = match row.root_id.as_str() {
+                "" => row.id.clone(),
+                root => root.to_owned(),
+            };
+            let root = known.get(thread.as_str());
+            if let Some(root) = root.filter(|_| !row.root_id.is_empty() && thread != above) {
+                row.reply_to = Some(ReplyTo {
+                    author: self.author(root),
+                    bot: self.is_bot(root),
+                    text: text::one_line(self.blocks(&root.message))
+                        .iter()
+                        .map(|span| span.text.as_str())
+                        .collect(),
+                });
+                row.continues = false;
+            }
+            above = thread;
+        }
     }
 
     /// Shows a form in place of the one on screen.
@@ -2538,7 +2687,7 @@ impl State {
             .map(|channel| self.channel_row(channel))
             .collect();
         messages.sort_by_key(|row| std::cmp::Reverse(row.last_post_at));
-        let sections = listed
+        let mut sections = listed
             .iter()
             .filter(|section| section.kind != "direct_messages")
             .map(|section| ChannelSection {
@@ -2551,6 +2700,9 @@ impl State {
                     .collect(),
             })
             .collect();
+        if self.me.display.group_unreads {
+            display::group_unreads(&mut sections);
+        }
         CoreEvent::Home {
             me: Box::new(Me {
                 presence: self.presence(&self.me.id, &self.me.username),
@@ -2576,9 +2728,15 @@ impl State {
         let mut rows = Vec::new();
         let mut mentions = 0;
         let mut mentioned = HashSet::new();
-        let followed = self.followed.threads.clone();
+        // Without threads, replies are read in their channels.
+        let threads = self.me.display.threads;
+        let followed = if threads {
+            self.followed.threads.clone()
+        } else {
+            Arc::default()
+        };
         for post in self.mentions.clone().iter() {
-            if post.user_id == self.me.id || post.delete_at != 0 {
+            if self.wrote(post) || post.delete_at != 0 {
                 continue;
             }
             let thread = followed.iter().find(|thread| thread.id == post.root_id);
@@ -2626,7 +2784,7 @@ impl State {
             rows,
             mentions,
             threads: followed.iter().filter(|t| t.unread_replies > 0).count() as i32,
-            older: self.followed.more,
+            older: threads && self.followed.more,
             older_failed: self.followed.failed,
         }
     }
@@ -2667,7 +2825,8 @@ impl State {
                 root_id: post.root_id.clone(),
                 text: post.message.clone(),
                 files: self.unsent_files(&post.file_ids),
-                priority: post.metadata.priority.as_ref().map(send_priority),
+                priority: Some(self.marks(post.metadata.priority.as_ref()))
+                    .filter(|marks| *marks != SendPriority::default()),
                 at: post.scheduled_at,
                 problem: not_posted(&post.error_code).map(str::to_owned),
             });
@@ -2772,17 +2931,21 @@ impl State {
         }
     }
 
+    fn person(&self, user: &User) -> PersonRow {
+        PersonRow {
+            id: user.id.clone(),
+            username: user.username.clone(),
+            name: self.names.of(user),
+            presence: self.presence(&user.id, &user.username),
+            admin: false,
+        }
+    }
+
     fn people(&mut self, users: &[User], with_me: bool) -> Vec<PersonRow> {
         let mut rows: Vec<PersonRow> = users
             .iter()
             .filter(|user| user.delete_at == 0 && (with_me || user.id != self.me.id))
-            .map(|user| PersonRow {
-                id: user.id.clone(),
-                username: user.username.clone(),
-                name: self.names.of(user),
-                presence: self.presence(&user.id, &user.username),
-                admin: false,
-            })
+            .map(|user| self.person(user))
             .collect();
         rows.sort_by_key(|row| row.name.to_lowercase());
         for row in &rows {
@@ -2827,6 +2990,8 @@ impl State {
             mfa,
             has_tokens,
             notify: self.my_notify(&user.username),
+            display: self.me.display.clone(),
+            server_version: self.me.server_version.clone(),
             has_picture: user.last_picture_update > 0,
             presence: None,
             status: user.custom_status().as_ref().and_then(status_line),
@@ -2869,7 +3034,7 @@ impl State {
             groups: &self.groups,
             is_custom: &is_custom,
             channel: &|name| self.channel_called(name, post),
-            emoticons: self.emoticons,
+            emoticons: self.me.display.emoticons,
         };
         text::blocks(message, &known, picture)
     }
@@ -2906,9 +3071,11 @@ impl State {
     }
 
     /// The last message of a direct or group message on one line.
-    fn preview(&self, channel: &SidebarChannel) -> String {
+    /// Also says whether a bot or an integration wrote it, unless the whole
+    /// conversation is with that bot.
+    fn preview(&self, channel: &SidebarChannel) -> (String, bool) {
         let Some(post) = self.previews.get(&channel.id) else {
-            return String::new();
+            return Default::default();
         };
         let blocks = self.blocks(&post.message);
         let mut line: String = text::one_line(blocks)
@@ -2919,13 +3086,52 @@ impl State {
             line = "Attachment".to_owned();
         }
         let own_notes = channel.dm_user_id.as_deref() == Some(self.me.id.as_str());
-        if post.user_id == self.me.id && !own_notes {
-            return format!("You: {line}");
+        if self.wrote(post) && !own_notes {
+            return (format!("You: {line}"), false);
         }
-        match self.users.get(&post.user_id) {
-            Some(author) if channel.kind == "G" => format!("{}: {line}", self.names.short(author)),
-            _ => line,
+        let named = channel.kind == "G" || from_webhook(post);
+        match self.first_name(post) {
+            author if named && !author.is_empty() => {
+                (format!("{author}: {line}"), self.is_bot(post))
+            }
+            _ => (line, from_webhook(post)),
         }
+    }
+
+    /// Whether the user wrote it, and not an integration they made.
+    fn wrote(&self, post: &Post) -> bool {
+        post.user_id == self.me.id && !from_webhook(post)
+    }
+
+    /// Whether a bot or an integration wrote it. Those choose their names, so
+    /// everything that shows one has to say so.
+    fn is_bot(&self, post: &Post) -> bool {
+        let user = self.users.get(&post.user_id);
+        from_webhook(post) || user.is_some_and(|user| user.is_bot)
+    }
+
+    /// The name a message is from. Empty until the phone knows it.
+    fn author(&self, post: &Post) -> String {
+        let name = webhook_name(post).map(str::to_owned);
+        let user = || self.users.get(&post.user_id);
+        name.or_else(|| user().map(|user| self.names.of(user)))
+            .unwrap_or_default()
+    }
+
+    /// The same, but only a person's first name.
+    fn first_name(&self, post: &Post) -> String {
+        let name = webhook_name(post).map(str::to_owned);
+        let user = || self.users.get(&post.user_id);
+        name.or_else(|| user().map(|user| self.names.short(user)))
+            .unwrap_or_default()
+    }
+
+    fn webhook(&self, post: &Post) -> Option<Webhook> {
+        from_webhook(post).then(|| Webhook {
+            icon: webhook_icon(post).map(str::to_owned),
+            made_by: (self.users.get(&post.user_id))
+                .map_or_else(String::new, |user| user.username.clone()),
+        })
     }
 
     /// The user did not ask for it, or in the demo it was done here and there
@@ -3001,6 +3207,16 @@ impl State {
             let Some(channel) = self.readable(&file.channel_id) else {
                 continue;
             };
+            let user = self.users.get(&file.user_id);
+            // Only its message says that an integration sent a file.
+            let post = self.shown_post(&file.post_id);
+            let (author, bot) = match post.filter(|post| from_webhook(post)) {
+                Some(post) => (self.author(post), true),
+                None => (
+                    user.map_or_else(String::new, |user| self.names.of(user)),
+                    user.is_some_and(|user| user.is_bot),
+                ),
+            };
             rows.push(FoundFile {
                 id: file.id.clone(),
                 name: file.name.clone(),
@@ -3009,10 +3225,8 @@ impl State {
                 image: is_picture(file).then(|| image_tile(file)),
                 post_id: file.post_id.clone(),
                 channel,
-                author: self
-                    .users
-                    .get(&file.user_id)
-                    .map_or_else(String::new, |user| self.names.of(user)),
+                author,
+                bot,
                 at: file.create_at,
             });
         }
@@ -3028,18 +3242,17 @@ impl State {
     ) -> ActivityRow {
         self.ask_avatar(&post.user_id);
         let blocks = self.blocks(&post.message);
-        let author = self.users.get(&post.user_id).cloned();
-        let author = author.as_ref();
-        let name = author.map_or_else(String::new, |user| self.names.of(user));
         ActivityRow {
             kind,
             post_id: post.id.clone(),
             root_id: post.root_id.clone(),
             channel,
             user_id: post.user_id.clone(),
-            first_name: author.map_or_else(String::new, |user| self.names.short(user)),
-            author: name,
-            mine: post.user_id == self.me.id,
+            webhook: self.webhook(post),
+            author: self.author(post),
+            first_name: self.first_name(post),
+            bot: self.is_bot(post),
+            mine: self.wrote(post),
             at: post.create_at,
             unread,
             in_thread: !post.root_id.is_empty(),
@@ -3183,6 +3396,7 @@ impl State {
         if let Some(user_id) = &channel.dm_user_id {
             self.ask_avatar(user_id);
         }
+        let (preview, preview_bot) = self.preview(channel);
         ChannelRow {
             id: channel.id.clone(),
             kind: match channel.kind.as_str() {
@@ -3206,7 +3420,8 @@ impl State {
                 .as_ref()
                 .and_then(|user| self.presence(&user.id, &user.username)),
             is_me: channel.dm_user_id.as_deref() == Some(self.me.id.as_str()),
-            preview: self.preview(channel),
+            preview,
+            preview_bot,
             members: match self.members.get(&channel.id) {
                 Some(members) => *members as i32,
                 // Everyone in the made-up workspace is in its channels.
@@ -3267,26 +3482,41 @@ impl State {
                 .get(&post.channel_id)
                 .and_then(|failed| failed.get(&post.id))
                 .cloned();
+            let priority = self.marks(post.metadata.priority.as_ref()).level;
             // The marks of saved and pinned messages are next to the name.
             let continues = !first_unread
                 && !system
                 && !private
                 && !post.is_pinned
+                && priority.is_none()
                 && !self.saved.contains(&post.id)
+                && !from_webhook(post)
+                && ai_generated(post).is_none()
                 && rows.last().is_some_and(|above| {
                     !above.system
                         && !above.private
+                        && above.webhook.is_none()
+                        && above.ai_generated.is_none()
                         && above.user_id == post.user_id
                         && post.create_at - above.created_at < SAME_GROUP_MS
                 });
             let files = self.files(post);
+            let preview = self.preview_under(post);
+            let reactions = self.reactions(post);
             rows.push(PostRow {
                 id: post.id.clone(),
+                root_id: post.root_id.clone(),
+                reply_to: None,
                 user_id: post.user_id.clone(),
-                author: self
-                    .users
-                    .get(&post.user_id)
-                    .map_or_else(String::new, |user| self.names.of(user)),
+                webhook: self.webhook(post),
+                author: self.author(post),
+                ai_generated: ai_generated(post).map(|by| match by {
+                    AiGenerated::ByAgent => String::new(),
+                    AiGenerated::PostedBy(username) => username.to_owned(),
+                }),
+                bot: !system && self.is_bot(post),
+                priority,
+                acks: self.acks(post, can_pin && !unsent && !private),
                 mine,
                 created_at: post.create_at,
                 continues,
@@ -3308,7 +3538,15 @@ impl State {
                     && !private
                     && (mine && (may_delete || unsent) || self.is_admin && can_pin),
                 can_react: can_react && !private,
+                can_react_anew: can_react
+                    && !private
+                    && (reactions.len() as u64) < self.most_reactions,
                 can_pin: can_pin && !private,
+                can_remove_preview: mine
+                    && may_edit
+                    && !unsent
+                    && !private
+                    && matches!(preview, Some(Preview::Page { .. })),
                 can_flag: !system
                     && !private
                     && !unsent
@@ -3327,7 +3565,7 @@ impl State {
                 following: post.is_following.unwrap_or_default(),
                 source: post.message.clone(),
                 blocks: self.blocks_in(post, &post.message),
-                reactions: self.reactions(post),
+                reactions,
                 images: files
                     .iter()
                     .filter(|file| is_picture(file))
@@ -3347,12 +3585,55 @@ impl State {
                     .iter()
                     .map(|card| self.card(card, post))
                     .collect(),
-                preview: self.preview_under(post),
-                replies: post.reply_count as i32,
+                preview,
+                // The server counts its thread's for a reply too.
+                replies: if post.root_id.is_empty() {
+                    post.reply_count as i32
+                } else {
+                    0
+                },
                 last_reply_at: post.last_reply_at,
             });
         }
         rows
+    }
+
+    /// How a message is marked, as far as the server has that.
+    fn marks(&self, priority: Option<&PostPriority>) -> SendPriority {
+        let Some(priority) = priority.filter(|_| self.me.can_prioritize) else {
+            return SendPriority::default();
+        };
+        SendPriority {
+            level: match priority.priority.as_str() {
+                PostPriority::IMPORTANT => Some(Priority::Important),
+                PostPriority::URGENT => Some(Priority::Urgent),
+                _ => None,
+            },
+            ack: priority.requested_ack && self.me.can_ask_ack,
+        }
+    }
+
+    /// Who acknowledged a message that asks for it. `open` is whether that can
+    /// change.
+    fn acks(&self, post: &Post, open: bool) -> Option<Acknowledgements> {
+        if !self.marks(post.metadata.priority.as_ref()).ack {
+            return None;
+        }
+        let own = post.user_id == self.me.id;
+        let mine = acknowledged(post).find(|ack| ack.user_id == self.me.id);
+        let waiting = match own {
+            true => not_acknowledged(post, self.users.values()),
+            false => Vec::new(),
+        };
+        Some(Acknowledgements {
+            by: acknowledged(post).map(|ack| ack.user_id.clone()).collect(),
+            mine: mine.is_some(),
+            can_acknowledge: open && !own && mine.is_none(),
+            undo_until: mine
+                .filter(|_| open)
+                .map_or(0, |ack| ack.acknowledged_at + UNDO_WINDOW_MS),
+            waiting: waiting.iter().map(|user| self.names.of(user)).collect(),
+        })
     }
 
     /// A message's files. Until the server has the message it has only their
@@ -3388,7 +3669,8 @@ impl State {
             return Some(quote);
         }
         let removed = post.props.get("remove_link_preview");
-        if !self.link_previews || removed.and_then(|value| value.as_str()) == Some("true") {
+        let wanted = self.me.display.link_previews == Some(true);
+        if !wanted || removed.and_then(|value| value.as_str()) == Some("true") {
             return None;
         }
         embeds.iter().find_map(|embed| match embed.kind {
@@ -3437,10 +3719,8 @@ impl State {
                 "" => self.link_to(text("post_id")),
                 url => url.to_owned(),
             },
-            author: self
-                .users
-                .get(&post.user_id)
-                .map_or_else(String::new, |user| self.names.of(user)),
+            author: self.author(&post),
+            bot: self.is_bot(&post),
             channel: match text("channel_type") {
                 "D" | "G" => String::new(),
                 _ => text("channel_display_name").to_owned(),
@@ -3747,6 +4027,15 @@ fn notify_level(level: Level) -> NotifyLevel {
         Level::Mention => NotifyLevel::Mentions,
         Level::None => NotifyLevel::Nothing,
     }
+}
+
+/// How far back a channel goes that hides some of its messages.
+struct Reach {
+    /// The oldest message, and the oldest of those shown.
+    first: String,
+    top: Option<String>,
+    /// Pages asked for since the app last asked for one.
+    pages: u8,
 }
 
 /// How people's names read, by the account's settings or else the server's.

@@ -10,7 +10,7 @@ import 'dates.dart';
 import 'form.dart';
 import 'lists.dart';
 import 'parts.dart';
-import 'send_priority.dart';
+import 'priority.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
 
@@ -116,8 +116,8 @@ class const ScheduledList({super.key}) extends StatelessWidget {
           text: row.text,
           files: row.files,
           marks: switch (row.priority) {
-            final priority? => priorityWords(priority),
-            null => '',
+            SendPriority(:final level, :final ack) => PriorityTag(level, ack: ack),
+            null => null,
           },
           onTap: () => _showActions(context, row),
           note: Row(

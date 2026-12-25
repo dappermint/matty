@@ -10,7 +10,7 @@ use matty_notify::MentionKeys;
 
 use crate::api::rows::{
     ActivityKind, ActivityRow, ChannelKind, ChannelRow, ClearAfter, CoreEvent, LinkPlace, LinkStep,
-    Me, PostRow, Presence, Profile, RichBlock, SendLevel, SendPriority, Span, Transfer,
+    Me, PostRow, Presence, Priority, Profile, RichBlock, SendPriority, Span, Transfer,
     WrittenPicture,
 };
 use crate::api::{actions, you};
@@ -555,7 +555,7 @@ fn a_message_that_cannot_be_scheduled_says_so() {
 #[test]
 fn a_message_is_marked_as_the_server_allows() {
     let urgent = SendPriority {
-        level: SendLevel::Urgent,
+        level: Some(Priority::Urgent),
         ack: true,
     };
     let sent = allowed_priority(urgent, true, true).unwrap();

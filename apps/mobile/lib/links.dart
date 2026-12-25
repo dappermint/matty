@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -144,6 +145,53 @@ Future<void> _go(BuildContext context, LinkPlace? place) async {
   }
 }
 
+/// A [LinkPreview] that waits for a tap to open.
+class const ClosedPreview(final Preview preview, {super.key}) extends StatefulWidget {
+  @override
+  State<ClosedPreview> createState() => _ClosedPreviewState();
+}
+
+class _ClosedPreviewState extends State<ClosedPreview> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = ColorScheme.of(context).primary;
+    return Column(
+      crossAxisAlignment: .start,
+      children: [
+        Semantics(
+          container: true,
+          button: true,
+          expanded: _open,
+          child: InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                mainAxisSize: .min,
+                spacing: 4,
+                children: [
+                  Text(
+                    _open ? 'Hide preview' : 'Show preview',
+                    style: TextTheme.of(context).labelLarge!.copyWith(color: color),
+                  ),
+                  Icon(
+                    _open ? LucideIcons.chevronDown : LucideIcons.chevronRight,
+                    size: 16,
+                    color: color,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_open) LinkPreview(widget.preview),
+      ],
+    );
+  }
+}
+
 /// What a message's first link leads to, under its text.
 class const LinkPreview(final Preview preview, {super.key}) extends StatelessWidget {
   @override
@@ -245,11 +293,19 @@ class const LinkPreview(final Preview preview, {super.key}) extends StatelessWid
           crossAxisAlignment: .start,
           spacing: 2,
           children: [
-            Text(
-              quote.author.isEmpty ? 'Someone' : quote.author,
-              maxLines: 1,
-              overflow: .ellipsis,
-              style: text.labelLarge,
+            Row(
+              spacing: 8,
+              children: [
+                Flexible(
+                  child: Text(
+                    quote.author.isEmpty ? 'Someone' : quote.author,
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: text.labelLarge,
+                  ),
+                ),
+                if (quote.bot) const BotTag(),
+              ],
             ),
             if (quote.spans.isNotEmpty)
               DefaultTextStyle.merge(

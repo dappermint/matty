@@ -16,7 +16,7 @@ import 'later.dart';
 import 'links.dart';
 import 'message.dart';
 import 'parts.dart';
-import 'send_priority.dart';
+import 'priority.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/commands.dart' show isCommand;
 import 'src/rust/api/rows.dart';
@@ -42,10 +42,14 @@ Future<void> openConversation(
 }) async {
   if (_opening) return;
   _opening = true;
+  // Reading a channel can move the row that was tapped to another section, so
+  // what goes on is up to the screen, not the row.
+  final from = ModalRoute.of(context);
+  if (from != null) context = Navigator.of(context).context;
   final core = Core.read(context);
   final workspace = core.workspace;
   // Another account can open meanwhile, and this channel is not there.
-  bool goesOn() => context.mounted && core.workspace == workspace;
+  bool goesOn() => context.mounted && (from?.isActive ?? true) && core.workspace == workspace;
   final isThread = rootId.isNotEmpty;
   final id = isThread ? rootId : channel.id;
   List<PostRow>? posts() => isThread ? core.threads[id] : core.channels[id];
@@ -101,8 +105,13 @@ Future<void> openConversation(
         },
       ],
     ];
+    final icons = [
+      for (final post in first)
+        if (post.webhook case final webhook? when webhook.icon != null) webhook,
+    ];
     bool loaded() =>
-        first.every((post) => core.avatars.containsKey(post.userId)) &&
+        first.every((post) => post.webhook != null || core.avatars.containsKey(post.userId)) &&
+        icons.map(core.icon).every((bytes) => bytes != null) &&
         files.map(core.image).every((bytes) => bytes != null);
     await core.until(loaded, const Duration(milliseconds: 100));
     if (context.mounted) {
@@ -110,6 +119,8 @@ Future<void> openConversation(
         for (final picture in [
           for (final bytes in {for (final post in first) core.avatars[post.userId]})
             if (bytes != null) MemoryImage(bytes),
+          for (final webhook in icons)
+            if (core.icon(webhook) case final bytes?) inMessage(bytes),
           for (final file in files)
             if (core.image(file) case final bytes?) inMessage(bytes),
         ])
@@ -487,7 +498,7 @@ class _ConversationState extends State<Conversation> {
               ),
               icon: const Icon(LucideIcons.info, size: 22),
             )
-          else if (posts.length > 1)
+          else if (posts.length > 1 && (core.me?.display.threads ?? true))
             TextButton(
               onPressed: () =>
                   rust.followThread(rootId: widget.rootId, follow: !posts.first.following),
@@ -585,7 +596,7 @@ class _ConversationState extends State<Conversation> {
                 onTyping: () => rust.typing(channelId: channel.id, rootId: widget.rootId),
                 hint: _isThread ? 'Reply' : 'Message ${widget.channel.name}',
                 tag: switch (core.priorities[channel.id]) {
-                  final priority? when !_isThread => PriorityTag(channel.id, priority),
+                  final priority? when !_isThread => ChosenPriority(channel.id, priority),
                   _ => null,
                 },
                 files: core.attached(channel.id, widget.rootId),
@@ -679,7 +690,11 @@ class _ConversationState extends State<Conversation> {
       showsAuthor: !post.continues || newDay || (_isThread && at == 1),
       onOpenThread: _isThread
           ? null
-          : () => openConversation(context, widget.channel, rootId: post.id),
+          : () => openConversation(
+              context,
+              widget.channel,
+              rootId: post.rootId.isEmpty ? post.id : post.rootId,
+            ),
       onEdit: () => setState(() {
         _stopEditing();
         _editing = post;

@@ -131,13 +131,14 @@ class _ChannelsTabState extends State<ChannelsTab> {
           if (_filter.isEmpty && core.teams.isNotEmpty)
             SliverList.list(
               children: [
-                HomeRow(
-                  icon: LucideIcons.messageSquareText,
-                  label: 'Threads',
-                  note: core.unreadThreads > 0 ? '${core.unreadThreads} new' : null,
-                  strong: core.unreadThreads > 0,
-                  onTap: () => _push(context, const ThreadsScreen()),
-                ),
+                if (core.me?.display.threads ?? true)
+                  HomeRow(
+                    icon: LucideIcons.messageSquareText,
+                    label: 'Threads',
+                    note: core.unreadThreads > 0 ? '${core.unreadThreads} new' : null,
+                    strong: core.unreadThreads > 0,
+                    onTap: () => _push(context, const ThreadsScreen()),
+                  ),
                 HomeRow(
                   icon: LucideIcons.pencilLine,
                   label: 'Drafts',
@@ -524,8 +525,13 @@ class const MessageTile(final ChannelRow row, {super.key}) extends StatelessWidg
                         spacing: 8,
                         children: [
                           Expanded(
-                            child: Text(
-                              row.preview,
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  if (row.previewBot) BotTag.span,
+                                  TextSpan(text: row.preview),
+                                ],
+                              ),
                               maxLines: 1,
                               overflow: .ellipsis,
                               style: text.bodyMedium!.copyWith(
