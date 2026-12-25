@@ -579,6 +579,26 @@ void main() {
     await tester.tap(find.byTooltip('Clear'));
     await tester.pumpAndSettle();
     await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+
+    // A pinned one stays when the others are cleared, and the next time.
+    await search('icons');
+    await search('');
+    await tester.tap(find.byTooltip('Pin “lunch”'));
+    await tester.pumpAndSettle();
+    expect(shows('Pinned searches'), isTrue);
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(shows('icons'), isFalse);
+    core.dispose();
+    await start(tester);
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await search('lunch');
+    await search('');
+    expect(shows('Recent searches'), isFalse);
+    await tester.tap(find.byTooltip('Unpin “lunch”'));
+    await tester.pumpAndSettle();
+    expect(shows('Pinned searches'), isFalse);
+    expect(shows('Recent searches'), isTrue);
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
     expect(shows('lunch'), isFalse);

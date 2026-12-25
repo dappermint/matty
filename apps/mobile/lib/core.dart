@@ -321,15 +321,33 @@ class MattyCore extends ChangeNotifier {
     unawaited(accounts.save());
   }
 
-  /// Keeps what the user searched for, to offer it again.
+  /// Keeps what the user searched for, to offer it again. A pinned search has
+  /// its place already.
   void rememberSearch(String terms) {
     final account = accounts.current;
-    if (account == null) return;
+    if (account == null || account.pinned.any((other) => _same(other, terms))) return;
     account.searches = [
       terms,
-      ...account.searches.where((other) => other.toLowerCase() != terms.toLowerCase()),
+      ...account.searches.where((other) => !_same(other, terms)),
     ].take(10).toList();
     unawaited(accounts.save());
+  }
+
+  static bool _same(String search, String other) => search.toLowerCase() == other.toLowerCase();
+
+  /// How many searches can be pinned.
+  static const mostPinned = 20;
+
+  /// Keeps a search above the recent ones, or puts it back among them.
+  void pinSearch(String terms, {required bool pin}) {
+    final account = accounts.current;
+    if (account == null || pin && account.pinned.length >= mostPinned) return;
+    account
+      ..pinned = [...account.pinned.where((other) => !_same(other, terms)), if (pin) terms]
+      ..searches = [...account.searches.where((other) => !_same(other, terms))];
+    if (!pin) rememberSearch(terms);
+    unawaited(accounts.save());
+    notifyListeners();
   }
 
   /// Forgets everything the user searched for.

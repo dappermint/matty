@@ -262,27 +262,52 @@ class _SearchScreenState extends State<SearchScreen> {
 /// it in the box.
 class const _SearchHelp(final void Function(String text, {bool whole}) onWrite)
     extends StatelessWidget {
+  /// Runs a search again. The pin at its end keeps it or lets it go.
+  Widget _again(MattyCore core, String terms, {required bool pinned, bool canPin = true}) =>
+      ListTile(
+        minTileHeight: 52,
+        contentPadding: const .only(left: 16, right: 4),
+        leading: Icon(pinned ? LucideIcons.pin : LucideIcons.history, size: 20),
+        title: Text(terms, maxLines: 2, overflow: .ellipsis),
+        trailing: canPin
+            ? IconButton(
+                tooltip: pinned ? 'Unpin “$terms”' : 'Pin “$terms”',
+                onPressed: () => core.pinSearch(terms, pin: !pinned),
+                icon: Icon(pinned ? LucideIcons.pinOff : LucideIcons.pin, size: 18),
+              )
+            : null,
+        onTap: () => onWrite(terms, whole: true),
+      );
+
   @override
   Widget build(BuildContext context) {
     final core = Core.of(context);
     final text = TextTheme.of(context);
-    final searches = core.accounts.current?.searches ?? const [];
+    final account = core.accounts.current;
+    final searches = account?.searches ?? const [];
+    final pinned = account?.pinned ?? const [];
     final today = DateTime.now().toIso8601String().substring(0, 10);
     return ListView(
       keyboardDismissBehavior: .onDrag,
       padding: const .only(bottom: 16),
       children: [
+        if (pinned.isNotEmpty) ...[
+          const ListHeading('Pinned searches'),
+          for (final terms in pinned) _again(core, terms, pinned: true),
+          const Divider(),
+        ],
         if (searches.isNotEmpty) ...[
           ListHeading(
             'Recent searches',
             end: TextButton(onPressed: core.clearSearches, child: const Text('Clear')),
           ),
           for (final terms in searches)
-            ListTile(
-              minTileHeight: 52,
-              leading: const Icon(LucideIcons.history, size: 20),
-              title: Text(terms, maxLines: 2, overflow: .ellipsis),
-              onTap: () => onWrite(terms, whole: true),
+            _again(
+              core,
+              terms,
+              pinned: false,
+              // A full list takes no more.
+              canPin: pinned.length < MattyCore.mostPinned,
             ),
           const Divider(),
         ],

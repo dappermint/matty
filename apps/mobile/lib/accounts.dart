@@ -28,6 +28,9 @@ class SavedAccount(
   /// What the user searched for, last first.
   var List<String> searches = const [],
 
+  /// The searches kept to run again, in the order they were pinned.
+  var List<String> pinned = const [],
+
   /// The server ended the session, so the user has to sign in again.
   var bool expired = false,
 }) {
@@ -83,6 +86,7 @@ class Accounts {
                 info,
                 team: team,
                 searches: [...?(kept['searches'] as List<Object?>?)?.whereType()],
+                pinned: [...?(kept['pinned'] as List<Object?>?)?.whereType()],
                 expired: expired,
               ),
       ];
@@ -111,8 +115,14 @@ class Accounts {
   /// Whether the phone kept it.
   Future<bool> save() async {
     final accounts = [
-      for (final SavedAccount(:account, :team, :searches, :expired) in all)
-        {'account': account, 'team': team, 'searches': searches, 'expired': expired},
+      for (final SavedAccount(:account, :team, :searches, :pinned, :expired) in all)
+        {
+          'account': account,
+          'team': team,
+          'searches': searches,
+          'pinned': pinned,
+          'expired': expired,
+        },
     ];
     final ending = _ending.map((account, since) => MapEntry(account, since.millisecondsSinceEpoch));
     try {
