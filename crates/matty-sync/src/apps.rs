@@ -511,6 +511,7 @@ pub fn form_dialog(
         form.title.clone()
     };
     OpenDialogRequest {
+        trigger_id: String::new(),
         url: format!("{DIALOG_URL}{}", context.app_id),
         dialog: Dialog {
             callback_id: call_id.to_owned(),

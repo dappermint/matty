@@ -142,7 +142,7 @@ async fn a_post_action_reaches_the_server_and_answers() {
         cookie: "sealed".into(),
     });
     wait_for!(
-        changes, ChangeSet::PostActionDone { post_id, action_id }
+        changes, ChangeSet::PostActionDone { post_id, action_id, .. }
             if post_id == "p1" && action_id == "approve"
     );
     sync.send(Request::RunPostAction {

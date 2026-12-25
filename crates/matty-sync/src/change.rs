@@ -141,6 +141,9 @@ pub enum ChangeSet {
         post_id: String,
         /// The button or menu.
         action_id: String,
+        /// That of the [`ChangeSet::OpenDialog`] the integration may answer
+        /// with, before or after this.
+        trigger_id: String,
     },
     /// What the server suggests for a slash command being typed: the answer
     /// to [`Request::SuggestCommands`](crate::Request::SuggestCommands),

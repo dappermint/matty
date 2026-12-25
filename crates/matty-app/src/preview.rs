@@ -820,6 +820,7 @@ pub fn dialog() -> Option<std::sync::Arc<matty_api::models::OpenDialogRequest>> 
         _ => return None,
     };
     Some(std::sync::Arc::new(matty_api::models::OpenDialogRequest {
+        trigger_id: String::new(),
         url: "https://ci.example.com/dialog".into(),
         dialog,
     }))

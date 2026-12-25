@@ -249,6 +249,7 @@ mod tests {
 
     fn request() -> Arc<OpenDialogRequest> {
         Arc::new(OpenDialogRequest {
+            trigger_id: String::new(),
             url: format!("{}hello", matty_sync::APP_DIALOG_URL),
             dialog: matty_api::models::Dialog {
                 callback_id: "9".into(),

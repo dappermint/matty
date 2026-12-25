@@ -1474,12 +1474,13 @@ impl Request {
                 selected_option,
                 cookie,
             } => {
-                client
+                let trigger_id = client
                     .do_post_action(&post_id, &action_id, selected_option.as_deref(), &cookie)
                     .await?;
                 Some(Loaded::change(ChangeSet::PostActionDone {
                     post_id,
                     action_id,
+                    trigger_id,
                 }))
             }
             Self::SuggestCommands {
