@@ -93,12 +93,7 @@ pub fn open_account(
     let account: Account = serde_json::from_str(account).map_err(|error| error.to_string())?;
     let client = Client::new(&account.server).map_err(|error| error.to_string())?;
     let key = matty_sync::account_key(client.base_url(), &account.user_id);
-    let files = Files {
-        database: Path::new(files)
-            .join("accounts")
-            .join(format!("{key}.sqlite")),
-        media: Path::new(cache).join("media").join(key),
-    };
+    let files = Files::new(&key, files, cache);
     let sync = matty_sync::spawn_at(files.database.clone(), Some(files.media.clone()))
         .map_err(|error| error.to_string())?;
     let me = Me {
@@ -128,9 +123,34 @@ pub fn current() -> Option<Arc<Session>> {
 }
 
 /// Where an account is kept on the phone.
-struct Files {
+pub struct Files {
     database: PathBuf,
     media: PathBuf,
+}
+
+impl Files {
+    /// Those of the account called `key`, in the app's folders for its data
+    /// and for what it can load again.
+    pub fn new(key: &str, files: &str, cache: &str) -> Self {
+        Self {
+            database: Path::new(files)
+                .join("accounts")
+                .join(format!("{key}.sqlite")),
+            media: Path::new(cache).join("media").join(key),
+        }
+    }
+
+    /// Deletes them. Whether all are gone: a database can take a moment to
+    /// close.
+    pub fn forget(&self) -> bool {
+        for _ in 0..20 {
+            if matty_sync::forget_account(&self.database, Some(&self.media)).is_ok() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
 }
 
 fn open(
@@ -218,41 +238,25 @@ fn open(
         .spawn({
             let session = session.clone();
             move || {
-                while let Ok(change) = changes.recv_blocking() {
-                    // Changes come in bursts; draw once for each burst.
-                    let mut burst = vec![change];
-                    while let Ok(more) = changes.try_recv() {
-                        burst.push(more);
-                    }
-                    let ended = burst.iter().find_map(|change| match change {
-                        ChangeSet::Connection(Connection::SignedOut) => Some(false),
-                        ChangeSet::Connection(Connection::Expired) => Some(true),
-                        _ => None,
-                    });
-                    if let Some(expired) = ended {
-                        let expired = expired && !session.leaving.load(Ordering::Relaxed);
-                        end(&session);
-                        // What an expired session leaves is there again after
-                        // signing in, with the messages that were not sent.
-                        // The app deletes what this could not the next time it
-                        // starts.
-                        if let Some(files) = files.as_ref().filter(|_| !expired) {
-                            // Not before the engine has closed: Windows keeps
-                            // a file that is open, and a picture that still
-                            // comes in would bring its folder back.
-                            drop(session);
-                            closed(&changes);
-                            forget(files);
-                        }
-                        emit(CoreEvent::SignedOut { expired });
-                        return;
-                    }
-                    let events = lock(&session.state).apply(burst);
-                    for event in events {
-                        if !emit(event) {
-                            return;
-                        }
-                    }
+                let ended = draw(&session, &changes, &mut emit);
+                let leaving = session.leaving.load(Ordering::Relaxed);
+                let expired = ended == Some(true) && !leaving;
+                if ended.is_some() {
+                    end(&session);
+                }
+                // What an expired session leaves is there again after signing
+                // in, with the messages that were not sent. The app deletes
+                // what this could not the next time it starts.
+                if let Some(files) = files.filter(|_| leaving || ended == Some(false)) {
+                    // Not before the engine has closed: Windows keeps a file
+                    // that is open, and a picture that still comes in would
+                    // bring its folder back.
+                    drop(session);
+                    closed(&changes);
+                    files.forget();
+                }
+                if ended.is_some() {
+                    emit(CoreEvent::SignedOut { expired });
                 }
             }
         })
@@ -264,6 +268,37 @@ fn open(
         old.changes.close();
     }
     Ok(())
+}
+
+/// Sends the app what changes until the session ends. Whether the server ended
+/// it, or nothing when another workspace took its place.
+fn draw(
+    session: &Session,
+    changes: &async_channel::Receiver<ChangeSet>,
+    emit: &mut impl FnMut(CoreEvent) -> bool,
+) -> Option<bool> {
+    while let Ok(change) = changes.recv_blocking() {
+        // Changes come in bursts; draw once for each burst.
+        let mut burst = vec![change];
+        while let Ok(more) = changes.try_recv() {
+            burst.push(more);
+        }
+        let ended = burst.iter().find_map(|change| match change {
+            ChangeSet::Connection(Connection::SignedOut) => Some(false),
+            ChangeSet::Connection(Connection::Expired) => Some(true),
+            _ => None,
+        });
+        if ended.is_some() {
+            return ended;
+        }
+        let events = lock(&session.state).apply(burst);
+        for event in events {
+            if !emit(event) {
+                return None;
+            }
+        }
+    }
+    None
 }
 
 /// Waits until the engine behind `changes` is gone, but not for long: a request
@@ -278,17 +313,6 @@ fn closed(changes: &async_channel::Receiver<ChangeSet>) {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-    }
-}
-
-/// Deletes what the phone has of an account. The database can take a moment
-/// more to close.
-fn forget(files: &Files) {
-    for _ in 0..20 {
-        if matty_sync::forget_account(&files.database, Some(&files.media)).is_ok() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
