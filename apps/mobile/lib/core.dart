@@ -78,6 +78,9 @@ class MattyCore extends ChangeNotifier {
   /// The user's personal access tokens, or null until they are known.
   List<AccessToken>? tokens;
 
+  /// The apps that act for the user, or null until they are known.
+  List<AuthorizedApp>? apps;
+
   /// Tells the secret of a token just made.
   final tokenCreated = StreamController<String>.broadcast();
 
@@ -427,6 +430,7 @@ class MattyCore extends ChangeNotifier {
     needsMfa = false;
     mfaKey = null;
     tokens = null;
+    apps = null;
     acting.clear();
     picked.clear();
     form = null;
@@ -573,6 +577,8 @@ class MattyCore extends ChangeNotifier {
       case CoreEvent_Tokens():
         tokens = event.rows;
         if (event.created case final created?) tokenCreated.add(created);
+      case CoreEvent_Apps():
+        apps = event.rows;
       case CoreEvent_ActionDone():
         acting.remove((event.postId, event.actionId));
       case CoreEvent_Form():

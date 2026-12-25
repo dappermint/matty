@@ -33,12 +33,12 @@ use matty_sync::{
 use crate::account::{self, Account};
 use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
-    AccessToken, ActivityKind, ActivityRow, Card, CardField, ChannelAbout, ChannelKind,
-    ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device, DraftFile, DraftRow,
-    EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
-    MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
-    PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
-    RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    AccessToken, ActivityKind, ActivityRow, AuthorizedApp, Card, CardField, ChannelAbout,
+    ChannelKind, ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device,
+    DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep,
+    Me, Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel,
+    PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks,
+    ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -1385,6 +1385,7 @@ impl State {
                     self.names.locked = server.teammate_name_display_locked;
                     names |= self.names.settle();
                     self.me.has_statuses = server.custom_statuses;
+                    self.me.has_apps = server.oauth_apps;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
                     self.synced_profile = server.synced_profile;
@@ -1604,6 +1605,17 @@ impl State {
                     key: made.secret.clone(),
                 }),
                 ChangeSet::Mfa(on) => events.push(CoreEvent::MfaChanged { on }),
+                ChangeSet::AuthorizedApps(apps) => events.push(CoreEvent::Apps {
+                    rows: apps
+                        .iter()
+                        .map(|app| AuthorizedApp {
+                            id: app.id.clone(),
+                            name: app.name.clone(),
+                            description: app.description.clone(),
+                            homepage: is_web_page(&app.homepage).then(|| app.homepage.clone()),
+                        })
+                        .collect(),
+                }),
                 ChangeSet::AccessTokens { created, tokens } => events.push(CoreEvent::Tokens {
                     rows: tokens
                         .iter()
@@ -2406,6 +2418,7 @@ impl State {
             presence: None,
             status: user.custom_status().as_ref().and_then(status_line),
             has_statuses: self.me.has_statuses,
+            has_apps: self.me.has_apps,
             longest_message: self.me.longest_message,
             server: self.me.server.clone(),
         };

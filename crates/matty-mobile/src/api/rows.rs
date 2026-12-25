@@ -55,6 +55,11 @@ pub enum CoreEvent {
         /// The secret of the one just made, which is never sent again.
         created: Option<String>,
     },
+    /// The apps that act for the user, after `load_apps`.
+    Apps {
+        /// The apps.
+        rows: Vec<AuthorizedApp>,
+    },
     /// The signed-in user, their teams, and the channels of the open team.
     Home {
         /// The signed-in user.
@@ -336,6 +341,8 @@ pub struct Me {
     pub mfa: Mfa,
     /// They may make personal access tokens.
     pub has_tokens: bool,
+    /// The server lets apps act for the people who allow it.
+    pub has_apps: bool,
     /// What notifies them.
     pub notify: MyNotify,
     /// They chose a picture, so it can be removed.
@@ -375,6 +382,19 @@ pub struct AccessToken {
     pub description: String,
     /// It works.
     pub active: bool,
+}
+
+/// An app the user let act for them.
+#[derive(Clone, Debug)]
+pub struct AuthorizedApp {
+    /// Which one.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// What it does. It may be empty.
+    pub description: String,
+    /// Its page on the web, if it has one.
+    pub homepage: Option<String>,
 }
 
 /// What users can change about themselves.

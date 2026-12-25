@@ -54,6 +54,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ActivityRow dco_decode_activity_row(dynamic raw);
 
   @protected
+  AuthorizedApp dco_decode_authorized_app(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -253,6 +256,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ActivityRow> dco_decode_list_activity_row(dynamic raw);
+
+  @protected
+  List<AuthorizedApp> dco_decode_list_authorized_app(dynamic raw);
 
   @protected
   List<BrowserChoice> dco_decode_list_browser_choice(dynamic raw);
@@ -520,6 +526,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ActivityRow sse_decode_activity_row(SseDeserializer deserializer);
 
   @protected
+  AuthorizedApp sse_decode_authorized_app(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -729,6 +738,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ActivityRow> sse_decode_list_activity_row(SseDeserializer deserializer);
+
+  @protected
+  List<AuthorizedApp> sse_decode_list_authorized_app(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<BrowserChoice> sse_decode_list_browser_choice(
@@ -1025,6 +1039,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_activity_row(ActivityRow self, SseSerializer serializer);
 
   @protected
+  void sse_encode_authorized_app(AuthorizedApp self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -1279,6 +1296,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_activity_row(
     List<ActivityRow> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_authorized_app(
+    List<AuthorizedApp> self,
     SseSerializer serializer,
   );
 

@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -165,6 +165,42 @@ class ActivityRow {
           hasFiles == other.hasFiles &&
           hasLinks == other.hasLinks &&
           spans == other.spans;
+}
+
+/// An app the user let act for them.
+class AuthorizedApp {
+  /// Which one.
+  final String id;
+
+  /// What it is called.
+  final String name;
+
+  /// What it does. It may be empty.
+  final String description;
+
+  /// Its page on the web, if it has one.
+  final String? homepage;
+
+  const AuthorizedApp({
+    required this.id,
+    required this.name,
+    required this.description,
+    this.homepage,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ description.hashCode ^ homepage.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AuthorizedApp &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          description == other.description &&
+          homepage == other.homepage;
 }
 
 /// A box an integration puts under a message.
@@ -665,6 +701,12 @@ sealed class CoreEvent with _$CoreEvent {
     /// The secret of the one just made, which is never sent again.
     String? created,
   }) = CoreEvent_Tokens;
+
+  /// The apps that act for the user, after `load_apps`.
+  const factory CoreEvent.apps({
+    /// The apps.
+    required List<AuthorizedApp> rows,
+  }) = CoreEvent_Apps;
 
   /// The signed-in user, their teams, and the channels of the open team.
   const factory CoreEvent.home({
@@ -1375,6 +1417,9 @@ class Me {
   /// They may make personal access tokens.
   final bool hasTokens;
 
+  /// The server lets apps act for the people who allow it.
+  final bool hasApps;
+
   /// What notifies them.
   final MyNotify notify;
 
@@ -1405,6 +1450,7 @@ class Me {
     required this.signIn,
     required this.mfa,
     required this.hasTokens,
+    required this.hasApps,
     required this.notify,
     required this.hasPicture,
     this.presence,
@@ -1426,6 +1472,7 @@ class Me {
       signIn.hashCode ^
       mfa.hashCode ^
       hasTokens.hashCode ^
+      hasApps.hashCode ^
       notify.hashCode ^
       hasPicture.hashCode ^
       presence.hashCode ^
@@ -1447,6 +1494,7 @@ class Me {
           signIn == other.signIn &&
           mfa == other.mfa &&
           hasTokens == other.hasTokens &&
+          hasApps == other.hasApps &&
           notify == other.notify &&
           hasPicture == other.hasPicture &&
           presence == other.presence &&

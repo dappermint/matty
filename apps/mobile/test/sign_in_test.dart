@@ -1828,6 +1828,31 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('an app no longer acts for the user', (tester) async {
+    await begin(tester);
+    server.apps = {'planner': ('Planner', 'Adds messages to your plan.'), 'polls': ('Polls', '')};
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && (core.me?.hasApps ?? false));
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Security'));
+    await waitFor(tester, () => shows('Authorized apps'));
+    await tester.tap(find.text('Authorized apps'));
+    await waitFor(tester, () => shows('Planner') && shows('Polls'));
+    await tester.tap(find.text('Planner'));
+    await tester.pumpAndSettle();
+    expect(shows('Adds messages to your plan.'), isTrue);
+    expect(shows('Open its website'), isTrue);
+    await tester.tap(find.text('Remove access'));
+    await tester.pumpAndSettle();
+    expect(shows('Remove access for Planner?'), isTrue);
+    await tester.tap(find.text('Remove access'));
+    await waitFor(tester, () => !shows('Planner'));
+    expect(server.apps!.keys, ['polls']);
+    core.dispose();
+  });
+
   testWidgets('a guest neither browses nor creates channels', (tester) async {
     await begin(tester);
     server.denied.addAll([

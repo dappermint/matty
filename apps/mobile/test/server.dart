@@ -160,6 +160,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   bool hasTokens = false;
   final tokens = <String, (String, bool)>{};
 
+  /// The apps Ada let act for her: what each is called and does. Null when the
+  /// server has no such apps.
+  Map<String, (String, String)>? apps;
+
   /// The last sign-in was to go to the directory only.
   bool? ldapOnly;
 
@@ -798,6 +802,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       phone = body! as Map<String, Object?>;
       return (200, done);
     }
+    if (path == '/oauth/deauthorize') {
+      apps!.remove((body! as Map<String, Object?>)['client_id']);
+      return (200, done);
+    }
     final parts = path.replaceFirst('users/ada/', 'users/me/').split('/');
     return switch ((request.method, parts)) {
       ('GET', ['system', 'ping']) => (200, done),
@@ -811,6 +819,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'EnableMultifactorAuthentication': '$mfa',
           'EnforceMultifactorAuthentication': '$mfaRequired',
           'EnableUserAccessTokens': '$hasTokens',
+          'EnableOAuthServiceProvider': '${apps != null}',
           'EnableSignUpWithGitLab': 'true',
           'CollapsedThreads': 'default_on',
           'TeammateNameDisplay': namesHere,
@@ -849,6 +858,18 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         mfaOn = on;
         return (200, done);
       }(),
+      ('GET', ['users', 'me' || 'ada', 'oauth', 'apps', 'authorized']) => (
+        200,
+        [
+          for (final MapEntry(key: id, value: (name, description)) in apps!.entries)
+            {
+              'id': id,
+              'name': name,
+              'description': description,
+              'homepage': 'https://example.com/$id',
+            },
+        ],
+      ),
       ('GET', ['users', 'me' || 'ada', 'tokens']) => (
         200,
         [
