@@ -21,6 +21,7 @@ Fixed, Removed.
 
 - On Linux with Wayland, Matty's window no longer freezes when the graphics driver resets.
 - A message's action bar no longer stays shown after you scroll with the pointer resting on it.
+- The web app comes back by itself when the browser's graphics crash. The page stayed blank until you reloaded it.
 - Copy in a text field takes that field's selection.
 - A message with code made to be slow to color can no longer freeze Matty for seconds. The part that takes too long stays plain.
 - Clicking a slider or radio button with the mouse no longer draws the keyboard focus ring.
