@@ -43,6 +43,8 @@ Future<void> attachFiles(BuildContext context, String channelId, String rootId) 
         ],
       ),
     };
+    // Another account may have opened meanwhile.
+    if (!context.mounted) return;
     for (final file in picked) {
       // An iPhone does not say what a photo is called.
       final name = file.name.startsWith('image_picker')
@@ -132,13 +134,17 @@ class const AttachedFiles(
   required final ValueChanged<Attachment> onDetach,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    scrollDirection: .horizontal,
-    padding: const .fromLTRB(10, 0, 10, 8),
-    child: Row(
-      crossAxisAlignment: .start,
-      spacing: 8,
-      children: [for (final file in files) _file(context, file)],
+  Widget build(BuildContext context) => Align(
+    alignment: .centerStart,
+    heightFactor: 1,
+    child: SingleChildScrollView(
+      scrollDirection: .horizontal,
+      padding: const .fromLTRB(10, 0, 10, 8),
+      child: Row(
+        crossAxisAlignment: .start,
+        spacing: 8,
+        children: [for (final file in files) _file(context, file)],
+      ),
     ),
   );
 
@@ -166,13 +172,24 @@ class const AttachedFiles(
                   child: file.isPicture
                       ? ClipRSuperellipse(
                           borderRadius: const .all(.circular(6)),
-                          child: Image.file(
-                            File(file.path),
-                            fit: .cover,
-                            cacheWidth: 160,
-                            excludeFromSemantics: true,
-                            errorBuilder: (_, _, _) => const Icon(LucideIcons.fileImage),
-                          ),
+                          child: switch (file.image) {
+                            null => Image.file(
+                              File(file.path),
+                              fit: .cover,
+                              cacheWidth: 160,
+                              excludeFromSemantics: true,
+                              errorBuilder: (_, _, _) => const Icon(LucideIcons.fileImage),
+                            ),
+                            final image => switch (Core.of(context).image(image)) {
+                              null => const Icon(LucideIcons.fileImage),
+                              final bytes => Image.memory(
+                                bytes,
+                                fit: .cover,
+                                cacheWidth: 160,
+                                excludeFromSemantics: true,
+                              ),
+                            },
+                          },
                         )
                       : Icon(_icon(file.name), color: colors.onSurfaceVariant),
                 ),

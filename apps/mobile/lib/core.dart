@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageDescriptor, ImmutableBuffer;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -199,6 +200,7 @@ class MattyCore extends ChangeNotifier {
 
   /// Opens the made-up demo workspace.
   void openDemo() {
+    leaving.add(null);
     accounts.open = Accounts.demo;
     unawaited(accounts.save());
     _listen(rust.openDemo());
@@ -229,6 +231,7 @@ class MattyCore extends ChangeNotifier {
 
   Future<void> _open(SavedAccount account) async {
     final (files, cache) = await appFolders();
+    leaving.add(null);
     accounts.open = account.key;
     _unwatch(account);
     _listen(
@@ -362,8 +365,17 @@ class MattyCore extends ChangeNotifier {
     await endSessions();
   }
 
+  /// Told right before another workspace opens, while the one that is open can
+  /// still keep what is being written.
+  final leaving = StreamController<void>.broadcast(sync: true);
+
+  /// Counts the workspaces opened so far. A screen of one that is closed must
+  /// not send anything to the next.
+  int workspace = 0;
+
   /// Drops everything about the workspace that was open.
   void _forget() {
+    workspace++;
     expired = false;
     online = true;
     loaded = false;
@@ -519,7 +531,7 @@ class MattyCore extends ChangeNotifier {
         olderThreads = event.older;
         olderThreadsFailed = event.olderFailed;
       case CoreEvent_Drafts():
-        drafts = event.rows;
+        _takeDrafts(event.rows);
       case CoreEvent_People():
         people = event.rows;
       case CoreEvent_Directory():
@@ -552,6 +564,7 @@ class MattyCore extends ChangeNotifier {
         for (final file in _attached.values.expand((files) => files)) {
           if (file.id == event.id) file.state = event.state;
         }
+        if (event.state is Transfer_Done) _keepUploaded(event.id);
       case CoreEvent_Download():
         downloads[event.fileId] = event.state;
     }
@@ -663,8 +676,66 @@ class MattyCore extends ChangeNotifier {
 
   /// What is attached to the message being written in a channel, or to the
   /// thread [rootId] starts there.
-  List<Attachment> attached(String channelId, String rootId) =>
-      _attached[(channelId, rootId)] ?? const [];
+  List<Attachment> attached(String channelId, String rootId) {
+    final here = (channelId, rootId);
+    if (_attached[here] case final files?) return files;
+    final kept = draft(channelId, rootId)?.files ?? const [];
+    if (kept.isEmpty) return const [];
+    return _attached[here] = [
+      for (final DraftFile(:id, :name, :image) in kept)
+        Attachment(id: 'draft-$id', path: '', name: name, image: image)..state = .done(result: id),
+    ];
+  }
+
+  /// What was written in a channel or a thread and not sent.
+  DraftRow? draft(String channelId, String rootId) =>
+      drafts.where((row) => row.channel.id == channelId && row.rootId == rootId).firstOrNull;
+
+  /// Keeps what is written in a channel or a thread, with what is attached.
+  void saveDraft(String channelId, String rootId, String text) {
+    final files = [
+      for (final file in _attached[(channelId, rootId)] ?? const <Attachment>[])
+        if (file.state case Transfer_Done(:final result)) result,
+    ];
+    final kept = draft(channelId, rootId);
+    if (text == (kept?.text ?? '') &&
+        listEquals(files, [for (final file in kept?.files ?? const <DraftFile>[]) file.id])) {
+      return;
+    }
+    rust.saveDraft(channelId: channelId, rootId: rootId, text: text, fileIds: files);
+  }
+
+  /// Takes the drafts as they are now. One changed on another device brings its
+  /// files, unless it is on screen.
+  void _takeDrafts(List<DraftRow> rows) {
+    drafts = rows;
+    _attached.removeWhere(
+      (place, files) =>
+          !places.value.contains((channel: place.$1, root: place.$2)) &&
+          files.every((file) => file.state is Transfer_Done),
+    );
+    final names = {
+      for (final row in rows)
+        for (final file in row.files) file.id: file,
+    };
+    for (final file in _attached.values.expand((files) => files)) {
+      if (names[file.id.replaceFirst('draft-', '')] case final known?) {
+        file
+          ..name = known.name
+          ..image = known.image;
+      }
+    }
+  }
+
+  /// Keeps a file that got to the server after its conversation was left.
+  void _keepUploaded(String id) {
+    for (final MapEntry(key: (channelId, rootId), value: files) in [..._attached.entries]) {
+      if (!files.any((file) => file.id == id)) continue;
+      if (places.value.contains((channel: channelId, root: rootId))) continue;
+      saveDraft(channelId, rootId, draft(channelId, rootId)?.text ?? '');
+    }
+  }
+
   final _attached = <(String, String), List<Attachment>>{};
   int _uploads = 0;
 
@@ -683,6 +754,8 @@ class MattyCore extends ChangeNotifier {
     final (width, height) = file.isPicture && !file.name.toLowerCase().endsWith('.heic')
         ? await _shape(file.path)
         : (0, 0);
+    // Taken off meanwhile, or another account is open.
+    if (!_attached.values.any((files) => files.contains(file))) return;
     final read = await rust.upload(
       id: file.id,
       channelId: channelId,
@@ -751,6 +824,7 @@ class MattyCore extends ChangeNotifier {
     _events?.cancel();
     accounts.all.forEach(_unwatch);
     _stopTimers();
+    leaving.close();
     opened.close();
     failures.close();
     passwordChanged.close();
@@ -774,11 +848,16 @@ bool sizeInHeader(Uint8List bytes) => switch (bytes) {
   _ => false,
 };
 
-/// A file on the phone that goes with the message being written.
+/// A file that goes with the message being written.
 class Attachment({
   required final String id,
+
+  /// Where it is on the phone. Empty for one that came with a draft.
   required final String path,
-  required final String name,
+  required var String name,
+
+  /// What to show of one that came with a draft, when it is a picture.
+  var ImageTile? image,
 }) {
   /// How far its upload is.
   Transfer state = const .moving(progress: 0);
