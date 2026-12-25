@@ -166,7 +166,7 @@ class const Message(
                         children: [
                           Expanded(
                             child: Text(
-                              'Added to the channel, they can read all of its messages.',
+                              'People you add can read all of the channel’s messages.',
                               style: quiet,
                             ),
                           ),
