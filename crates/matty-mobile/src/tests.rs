@@ -268,6 +268,7 @@ fn a_search_is_finished_and_narrowed() {
         SearchDays, search_between, search_days, search_in_channel, search_on_days,
         search_suggestions,
     };
+    use crate::api::suggestions::SuggestionMark;
     let app = App::open();
     let channels = app.channels();
     actions::load_people();
@@ -275,11 +276,11 @@ fn a_search_is_finished_and_narrowed() {
     let suggest = |terms: &str| search_suggestions(terms.to_owned(), "2026-12-24".to_owned());
 
     let people = suggest("deploy -from:@aik");
-    assert_eq!(people[0].terms, "deploy -from:aiko ");
-    assert_eq!(people[0].about, "@aiko");
-    assert!(people[0].user_id.is_some());
-    assert_eq!(suggest("in:launch")[0].title, "Launch v2");
-    assert_eq!(suggest("on:yes")[0].terms, "on:2026-12-23 ");
+    assert_eq!(people[0].value, "deploy -from:aiko ");
+    assert_eq!(people[0].detail.split(" · ").next(), Some("@aiko"));
+    assert!(matches!(people[0].mark, SuggestionMark::Person { .. }));
+    assert_eq!(suggest("in:launch")[0].label, "Launch v2");
+    assert_eq!(suggest("on:yes")[0].value, "on:2026-12-23 ");
     assert_eq!(suggest("on:").len(), 6);
     assert!(suggest("deploy").is_empty() && suggest("from:aiko ").is_empty());
 
@@ -847,3 +848,4 @@ fn the_user_changes_their_status_and_name() {
 
 mod commands;
 mod signing_in;
+mod suggestions;

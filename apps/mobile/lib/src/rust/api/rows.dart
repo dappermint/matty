@@ -9,9 +9,11 @@ import 'integrations.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+
+import 'suggestions.dart';
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -767,6 +769,21 @@ enum ClearAfter {
 
   /// At the end of Sunday.
   week,
+
+  /// At a moment of its own, such as when the status it changes ended.
+  moment,
+}
+
+/// How times read.
+enum Clock {
+  /// As the phone is set, when the user never chose.
+  phone,
+
+  /// 4:10 PM.
+  hours12,
+
+  /// 16:10.
+  hours24,
 }
 
 @freezed
@@ -992,6 +1009,22 @@ sealed class CoreEvent with _$CoreEvent {
     /// The commands.
     required List<CommandRow> rows,
   }) = CoreEvent_Commands;
+
+  /// The suggestions for the word being typed, now that the server has added
+  /// its own.
+  const factory CoreEvent.suggestions({
+    /// The channel.
+    required String channelId,
+
+    /// The thread, or empty.
+    required String rootId,
+
+    /// What was in the box up to the cursor.
+    required String before,
+
+    /// The suggestions.
+    required List<Suggestion> rows,
+  }) = CoreEvent_Suggestions;
 
   /// The server ran a command, or did not.
   const factory CoreEvent.commandRan({
@@ -1242,6 +1275,112 @@ class Disguise {
           runtimeType == other.runtimeType &&
           shown == other.shown &&
           real == other.real;
+}
+
+/// How the user wants things shown, in all of Mattermost's apps.
+class Display {
+  /// What people are called. `None` when the server decides.
+  final NameStyle? names;
+
+  /// How times read.
+  final Clock clock;
+
+  /// `:)` shows as an emoji.
+  final bool emoticons;
+
+  /// Messages show what their first link leads to. `None` when the server
+  /// has no previews.
+  final bool? linkPreviews;
+
+  /// Those previews start closed.
+  final bool collapsePreviews;
+
+  /// Messages say when others join and leave.
+  final bool joins;
+
+  /// Replies stay in their threads, instead of the channel.
+  final bool threads;
+
+  /// The user decides that, not the server.
+  final bool mayChooseThreads;
+
+  /// Unread channels have a section of their own.
+  final bool groupUnreads;
+
+  const Display({
+    this.names,
+    required this.clock,
+    required this.emoticons,
+    this.linkPreviews,
+    required this.collapsePreviews,
+    required this.joins,
+    required this.threads,
+    required this.mayChooseThreads,
+    required this.groupUnreads,
+  });
+
+  /// Mattermost's own, until the account's are known.
+  static Future<Display> default_() =>
+      RustLib.instance.api.crateApiRowsDisplayDefault();
+
+  @override
+  int get hashCode =>
+      names.hashCode ^
+      clock.hashCode ^
+      emoticons.hashCode ^
+      linkPreviews.hashCode ^
+      collapsePreviews.hashCode ^
+      joins.hashCode ^
+      threads.hashCode ^
+      mayChooseThreads.hashCode ^
+      groupUnreads.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Display &&
+          runtimeType == other.runtimeType &&
+          names == other.names &&
+          clock == other.clock &&
+          emoticons == other.emoticons &&
+          linkPreviews == other.linkPreviews &&
+          collapsePreviews == other.collapsePreviews &&
+          joins == other.joins &&
+          threads == other.threads &&
+          mayChooseThreads == other.mayChooseThreads &&
+          groupUnreads == other.groupUnreads;
+}
+
+@freezed
+sealed class DisplayChange with _$DisplayChange {
+  const DisplayChange._();
+
+  /// Its `names`.
+  const factory DisplayChange.names(NameStyle field0) = DisplayChange_Names;
+
+  /// Its `clock`.
+  const factory DisplayChange.clock(Clock field0) = DisplayChange_Clock;
+
+  /// Its `emoticons`.
+  const factory DisplayChange.emoticons(bool field0) = DisplayChange_Emoticons;
+
+  /// Its `link_previews`.
+  const factory DisplayChange.linkPreviews(bool field0) =
+      DisplayChange_LinkPreviews;
+
+  /// Its `collapse_previews`.
+  const factory DisplayChange.collapsePreviews(bool field0) =
+      DisplayChange_CollapsePreviews;
+
+  /// Its `joins`.
+  const factory DisplayChange.joins(bool field0) = DisplayChange_Joins;
+
+  /// Its `threads`.
+  const factory DisplayChange.threads(bool field0) = DisplayChange_Threads;
+
+  /// Its `group_unreads`.
+  const factory DisplayChange.groupUnreads(bool field0) =
+      DisplayChange_GroupUnreads;
 }
 
 /// A file that goes with a draft.
@@ -1649,6 +1788,13 @@ class Me {
   /// What notifies them.
   final MyNotify notify;
 
+  /// How they want things shown.
+  final Display display;
+
+  /// What their server runs, such as "Mattermost 10.5.0, Team Edition".
+  /// Empty until it says.
+  final String serverVersion;
+
   /// They chose a picture, so it can be removed.
   final bool hasPicture;
 
@@ -1678,6 +1824,8 @@ class Me {
     required this.hasTokens,
     required this.hasApps,
     required this.notify,
+    required this.display,
+    required this.serverVersion,
     required this.hasPicture,
     this.presence,
     this.status,
@@ -1700,6 +1848,8 @@ class Me {
       hasTokens.hashCode ^
       hasApps.hashCode ^
       notify.hashCode ^
+      display.hashCode ^
+      serverVersion.hashCode ^
       hasPicture.hashCode ^
       presence.hashCode ^
       status.hashCode ^
@@ -1722,6 +1872,8 @@ class Me {
           hasTokens == other.hasTokens &&
           hasApps == other.hasApps &&
           notify == other.notify &&
+          display == other.display &&
+          serverVersion == other.serverVersion &&
           hasPicture == other.hasPicture &&
           presence == other.presence &&
           status == other.status &&
@@ -1835,6 +1987,19 @@ sealed class MyNotifyChange with _$MyNotifyChange {
   /// Takes one of `keywords` out.
   const factory MyNotifyChange.removeKeyword(String field0) =
       MyNotifyChange_RemoveKeyword;
+}
+
+/// What people are called. One without that name has the next: a nickname, a
+/// full name, a username.
+enum NameStyle {
+  /// By nickname.
+  nickname,
+
+  /// By first and last name.
+  fullName,
+
+  /// By username.
+  username,
 }
 
 @freezed
@@ -2018,6 +2183,12 @@ class PostRow {
   /// Message id.
   final String id;
 
+  /// The first message of the thread it replies in, or empty.
+  final String rootId;
+
+  /// That message, when this one shows in the channel away from it.
+  final ReplyTo? replyTo;
+
   /// Who wrote it, for their picture.
   final String userId;
 
@@ -2071,6 +2242,10 @@ class PostRow {
   /// Only the user can see it, until they dismiss it.
   final bool private;
 
+  /// The people it mentions who are not in the channel, when the user may add
+  /// them.
+  final List<String> toAdd;
+
   /// The user saved it.
   final bool saved;
 
@@ -2109,6 +2284,8 @@ class PostRow {
 
   const PostRow({
     required this.id,
+    required this.rootId,
+    this.replyTo,
     required this.userId,
     required this.author,
     required this.mine,
@@ -2126,6 +2303,7 @@ class PostRow {
     required this.canFlag,
     required this.system,
     required this.private,
+    required this.toAdd,
     required this.saved,
     required this.pinned,
     required this.following,
@@ -2143,6 +2321,8 @@ class PostRow {
   @override
   int get hashCode =>
       id.hashCode ^
+      rootId.hashCode ^
+      replyTo.hashCode ^
       userId.hashCode ^
       author.hashCode ^
       mine.hashCode ^
@@ -2160,6 +2340,7 @@ class PostRow {
       canFlag.hashCode ^
       system.hashCode ^
       private.hashCode ^
+      toAdd.hashCode ^
       saved.hashCode ^
       pinned.hashCode ^
       following.hashCode ^
@@ -2179,6 +2360,8 @@ class PostRow {
       other is PostRow &&
           runtimeType == other.runtimeType &&
           id == other.id &&
+          rootId == other.rootId &&
+          replyTo == other.replyTo &&
           userId == other.userId &&
           author == other.author &&
           mine == other.mine &&
@@ -2196,6 +2379,7 @@ class PostRow {
           canFlag == other.canFlag &&
           system == other.system &&
           private == other.private &&
+          toAdd == other.toAdd &&
           saved == other.saved &&
           pinned == other.pinned &&
           following == other.following &&
@@ -2403,6 +2587,28 @@ class ReactionChip {
           custom == other.custom &&
           count == other.count &&
           mine == other.mine;
+}
+
+/// What a reply that shows in the channel answers.
+class ReplyTo {
+  /// Who wrote it.
+  final String author;
+
+  /// Its text on one line. Empty when it is only files or cards.
+  final String text;
+
+  const ReplyTo({required this.author, required this.text});
+
+  @override
+  int get hashCode => author.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReplyTo &&
+          runtimeType == other.runtimeType &&
+          author == other.author &&
+          text == other.text;
 }
 
 @freezed

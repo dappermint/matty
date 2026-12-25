@@ -5,6 +5,12 @@
 //! while a search is written: people, channels and days.
 
 use jiff::{Span, civil::Date};
+use matty_api::models::Post;
+use matty_notify::mention::{has_word, without_code};
+use matty_store::{StoreError, posts};
+use rusqlite::Connection;
+
+use crate::mentions;
 
 /// The terms that name a day, as the server reads them (#207).
 pub const DAY_TERMS: [&str; 3] = ["on:", "before:", "after:"];
@@ -117,23 +123,22 @@ pub fn typed(query: &str) -> Option<Typed<'_>> {
 }
 
 impl Typed<'_> {
-    /// Whether someone or a channel with `handle`, shown as `shown`, is worth
-    /// offering: either begins with what was typed, and more is to come.
-    pub fn suggests(&self, handle: &str, shown: &str) -> bool {
+    /// How well someone or a channel with `handle`, shown as `shown`, fits
+    /// what was typed, the best being 0: as the box a message is written in
+    /// matches them. Nothing when they do not, or when nothing is left to
+    /// complete.
+    pub fn suggests(&self, handle: &str, shown: &str) -> Option<u8> {
         let typed = self.name.to_lowercase();
-        handle != typed
-            && (handle.to_lowercase().starts_with(&typed)
-                || shown
-                    .to_lowercase()
-                    .split_whitespace()
-                    .any(|part| part.starts_with(&typed)))
+        if handle == typed {
+            return None;
+        }
+        match self.naming {
+            Naming::Person => mentions::person_match(&typed, handle, [shown], ""),
+            Naming::Channel => mentions::channel_matches(&typed, shown, Some(handle)).then_some(0),
+            Naming::Day => None,
+        }
     }
 }
-
-use matty_api::models::Post;
-use matty_notify::mention::{has_word, without_code};
-use matty_store::{StoreError, posts};
-use rusqlite::Connection;
 
 /// Cached posts in `team_id`'s channels and in direct and group messages
 /// that hold any of `terms`, read as the notifications read them, newest
@@ -253,9 +258,10 @@ mod tests {
         assert_eq!(read("from:ada "), None);
         assert_eq!(read("deploy"), None);
         let person = typed("from:lo").unwrap();
-        assert!(person.suggests("ada", "Ada Lovelace"));
-        assert!(!person.suggests("lo", "Lo"));
-        assert!(!person.suggests("bea", "Bea Ortiz"));
+        assert_eq!(person.suggests("ada", "Ada Lovelace"), Some(1));
+        assert_eq!(person.suggests("lola", "Lola"), Some(0));
+        assert_eq!(person.suggests("lo", "Lo"), None, "nothing to complete");
+        assert_eq!(person.suggests("bea", "Bea Ortiz"), None);
     }
 
     fn person(username: &str, first: &str, nickname: &str) -> matty_api::models::User {

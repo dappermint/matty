@@ -7,12 +7,16 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+import 'rows.dart';
+import 'suggestions.dart';
+
 // These functions are ignored because they are not marked as `pub`: `preset`, `term`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
 /// What `terms` could name with its last word, such as `from:ad`. `today` is
-/// the phone's, such as `2026-12-24`.
-List<SearchSuggestion> searchSuggestions({
+/// the phone's, such as `2026-12-24`. The value of each is the whole search with
+/// it, ready for more words.
+List<Suggestion> searchSuggestions({
   required String terms,
   required String today,
 }) => RustLib.instance.api.crateApiSearchSearchSuggestions(
@@ -76,40 +80,4 @@ enum SearchDays {
 
   /// Others, as its terms say.
   other,
-}
-
-/// Someone, a channel or a day to finish a search with.
-class SearchSuggestion {
-  /// The whole search with it, ready for more words.
-  final String terms;
-
-  /// What it is called.
-  final String title;
-
-  /// The username, the channel's address or the date.
-  final String about;
-
-  /// Whose picture goes with it, for someone.
-  final String? userId;
-
-  const SearchSuggestion({
-    required this.terms,
-    required this.title,
-    required this.about,
-    this.userId,
-  });
-
-  @override
-  int get hashCode =>
-      terms.hashCode ^ title.hashCode ^ about.hashCode ^ userId.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SearchSuggestion &&
-          runtimeType == other.runtimeType &&
-          terms == other.terms &&
-          title == other.title &&
-          about == other.about &&
-          userId == other.userId;
 }

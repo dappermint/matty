@@ -621,6 +621,8 @@ Future<bool> confirm(
     await showAdaptiveDialog<bool>(
       context: context,
       builder: (context) => AlertDialog.adaptive(
+        // A long name in large text can be higher than the screen.
+        scrollable: true,
         title: Text(title),
         content: Text(text),
         actions: [

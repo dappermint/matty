@@ -78,14 +78,17 @@ class _ActivityTabState extends State<ActivityTab> {
   Widget build(BuildContext context) {
     final text = TextTheme.of(context);
     final core = Core.of(context);
+    // There is nothing to narrow without threads.
+    final threads = core.me?.display.threads ?? true;
+    final filter = threads ? _filter : _Filter.mentions;
     // Until both are loaded further back, a row from before that would have
     // others come above it.
-    final from = _filter == .all ? core.allFrom ?? 0 : 0;
+    final from = filter == .all ? core.allFrom ?? 0 : 0;
     final rows = [
       for (final row in core.activity)
-        if (_filter.shows(row) && row.at >= from) row,
+        if (filter.shows(row) && row.at >= from) row,
     ];
-    final more = switch (_filter) {
+    final more = switch (filter) {
       .all => _olderOfAll(core),
       .mentions => _olderMentions(core),
       .threads => olderThreads(core),
@@ -94,22 +97,23 @@ class _ActivityTabState extends State<ActivityTab> {
       appBar: AppBar(title: Text('Activity', style: text.headlineMedium)),
       body: Column(
         children: [
-          Padding(
-            padding: const .fromLTRB(16, 0, 16, 6),
-            child: ChoiceBar(
-              _filter,
-              choices: {for (final filter in _Filter.values) filter: filter.label},
-              onChanged: (filter) => setState(() => _filter = filter),
+          if (threads)
+            Padding(
+              padding: const .fromLTRB(16, 0, 16, 6),
+              child: ChoiceBar(
+                _filter,
+                choices: {for (final filter in _Filter.values) filter: filter.label},
+                onChanged: (filter) => setState(() => _filter = filter),
+              ),
             ),
-          ),
           const Divider(),
           Expanded(
             child: rows.isEmpty && more == null
-                ? EmptyNote(_filter.none)
+                ? EmptyNote(filter.none)
                 : ActivityList(
                     rows,
                     // Each filter starts at its own top.
-                    key: ValueKey(_filter),
+                    key: ValueKey(filter),
                     more: more,
                   ),
           ),

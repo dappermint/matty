@@ -556,7 +556,7 @@ fn suggestions(query: &str, hints: &SearchHints) -> Vec<Suggestion> {
     };
     options
         .into_iter()
-        .filter(|(handle, shown, _)| typed.suggests(handle, shown))
+        .filter(|(handle, shown, _)| typed.suggests(handle, shown).is_some())
         .take(SUGGESTIONS)
         .map(|(handle, shown, user_id)| Suggestion {
             insert: format!("{}{handle}", typed.term).into(),

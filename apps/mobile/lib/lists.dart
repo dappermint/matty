@@ -13,6 +13,8 @@ import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/search.dart';
+import 'src/rust/api/suggestions.dart' show Suggestion;
+import 'suggestions.dart';
 
 /// The threads the user follows.
 class const ThreadsScreen({super.key}) extends StatelessWidget {
@@ -403,9 +405,17 @@ class _SearchScreenState extends State<SearchScreen> {
               valueListenable: _box,
               builder: (context, written, results) {
                 final suggested = written.text == _terms
-                    ? const <SearchSuggestion>[]
+                    ? const <Suggestion>[]
                     : searchSuggestions(terms: written.text, today: _today);
-                if (suggested.isNotEmpty) return _Suggestions(suggested, onPick: _write);
+                if (suggested.isNotEmpty) {
+                  return ListView.builder(
+                    padding: .zero,
+                    itemExtent: choiceHeight(context),
+                    itemCount: suggested.length,
+                    itemBuilder: (_, index) =>
+                        SuggestionRow(suggested[index], onPick: (row) => _write(row.value)),
+                  );
+                }
                 return results!;
               },
               child: _terms.isEmpty
@@ -476,26 +486,6 @@ enum const _Only(final String label, [final String about = '']) {
     loud => !row.channel.muted,
     threads || oldest => true,
   };
-}
-
-/// People, channels or days to finish a search with.
-class const _Suggestions(
-  final List<SearchSuggestion> suggested, {
-  required final ValueChanged<String> onPick,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => ListView(
-    children: [
-      for (final SearchSuggestion(:terms, :title, :about, :userId) in suggested)
-        ListTile(
-          minTileHeight: 60,
-          leading: userId == null ? null : Avatar(userId: userId, name: title),
-          title: Text(title, overflow: .ellipsis),
-          subtitle: Text(about, overflow: .ellipsis),
-          onTap: () => onPick(terms),
-        ),
-    ],
-  );
 }
 
 /// What the user searched for before, which [onSearch] runs again, and what a

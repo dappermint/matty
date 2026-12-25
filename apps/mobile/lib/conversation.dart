@@ -17,6 +17,8 @@ import 'message.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
+import 'src/rust/api/suggestions.dart' show Question, askBeforeSending;
+import 'suggestions.dart';
 import 'transitions.dart';
 
 bool _opening = false;
@@ -37,10 +39,14 @@ Future<void> openConversation(
 }) async {
   if (_opening) return;
   _opening = true;
+  // Reading a channel can move the row that was tapped to another section, so
+  // what goes on is up to the screen, not the row.
+  final from = ModalRoute.of(context);
+  if (from != null) context = Navigator.of(context).context;
   final core = Core.read(context);
   final workspace = core.workspace;
   // Another account can open meanwhile, and this channel is not there.
-  bool goesOn() => context.mounted && core.workspace == workspace;
+  bool goesOn() => context.mounted && (from?.isActive ?? true) && core.workspace == workspace;
   final isThread = rootId.isNotEmpty;
   final id = isThread ? rootId : channel.id;
   List<PostRow>? posts() => isThread ? core.threads[id] : core.channels[id];
@@ -194,6 +200,7 @@ class _ConversationState extends State<Conversation> {
   late final StreamSubscription<String> _failures;
   final _composer = GlobalKey<_ComposerState>();
   late final Commands _commands;
+  late final Suggestions _suggestions;
 
   List<PostRow>? _posts;
 
@@ -221,6 +228,8 @@ class _ConversationState extends State<Conversation> {
     if (_center != null) WidgetsBinding.instance.addPostFrameCallback((_) => _settle());
     _commands = Commands(_core, widget.channel, widget.rootId, onTaken: _taken)
       ..addListener(() => setState(() {}));
+    _suggestions = Suggestions(_core, widget.channel, widget.rootId)
+      ..addListener(() => setState(() {}));
     // Something asked of the server failed. The new text stays, to try again.
     _failures = _core.failures.stream.listen((_) {
       if (_saving) setState(() => _saving = false);
@@ -244,7 +253,9 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
+  /// Another box takes the place of the one there is.
   void _stopEditing() {
+    _suggestions.close();
     _editing = null;
     _saving = false;
   }
@@ -274,7 +285,26 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
-  void _post(String message) {
+  /// Sends a message, unless there is something to ask first.
+  bool _post(String message) {
+    final question = askBeforeSending(channelId: widget.channel.id, text: message);
+    if (question != null) {
+      unawaited(_ask(question, message));
+      return false;
+    }
+    _send(message);
+    return true;
+  }
+
+  Future<void> _ask(Question question, String message) async {
+    final Question(:title, :text) = question;
+    final sure = await confirm(context, title: title, text: text, action: 'Send', danger: false);
+    if (!sure || !mounted || !_isOpen) return;
+    _composer.currentState?._text.clear();
+    _send(message);
+  }
+
+  void _send(String message) {
     rust.sendMessage(
       channelId: widget.channel.id,
       rootId: widget.rootId,
@@ -306,6 +336,7 @@ class _ConversationState extends State<Conversation> {
   void dispose() {
     _failures.cancel();
     _commands.dispose();
+    _suggestions.dispose();
     _core.places.value = [..._core.places.value]..remove(_place);
     _close(_core, widget.channel, widget.rootId);
     super.dispose();
@@ -378,6 +409,7 @@ class _ConversationState extends State<Conversation> {
               });
     final posts = _posts ?? const <PostRow>[];
     final deleted = _isThread && _shown && posts.isEmpty;
+    final writes = !archived && (about?.canPost ?? true) && !deleted;
     final center = _center == null ? -1 : posts.indexWhere((post) => post.id == _center);
     return Scaffold(
       appBar: AppBar(
@@ -407,7 +439,7 @@ class _ConversationState extends State<Conversation> {
               ),
               icon: const Icon(LucideIcons.info, size: 22),
             )
-          else if (posts.length > 1)
+          else if (posts.length > 1 && (core.me?.display.threads ?? true))
             TextButton(
               onPressed: () =>
                   rust.followThread(rootId: widget.rootId, follow: !posts.first.following),
@@ -449,13 +481,16 @@ class _ConversationState extends State<Conversation> {
                           },
                         ),
                       ),
-                Align(
-                  alignment: .bottomCenter,
-                  child: CommandList(
-                    _commands.rows,
-                    onPick: (line) => _composer.currentState?.write('$line '),
+                if (writes)
+                  Align(
+                    alignment: .bottomCenter,
+                    child: _suggestions.rows.isNotEmpty
+                        ? SuggestionList(_suggestions.rows, onPick: _suggestions.pick)
+                        : CommandList(
+                            _commands.rows,
+                            onPick: (line) => _composer.currentState?.write('$line '),
+                          ),
                   ),
-                ),
               ],
             ),
           ),
@@ -464,7 +499,7 @@ class _ConversationState extends State<Conversation> {
             ArchivedNote(channel)
           else if (!(about?.canPost ?? true))
             const ReadOnlyNote()
-          else if (!deleted)
+          else if (writes)
             if (_editing case final editing?)
               Composer(
                 key: ValueKey(editing.id),
@@ -472,6 +507,7 @@ class _ConversationState extends State<Conversation> {
                 hint: 'Message',
                 longest: core.longestMessage,
                 onLeave: (_) {},
+                onChanged: _suggestions.typed,
                 onSend: _saveEdit,
                 onCancelEdit: () => setState(_stopEditing),
                 busy: _saving,
@@ -490,7 +526,10 @@ class _ConversationState extends State<Conversation> {
                 onAttach: () => attachFiles(context, channel.id, widget.rootId),
                 onRetry: (file) => core.upload(channel.id, file),
                 onDetach: (file) => core.detach(channel.id, widget.rootId, file),
-                onChanged: _commands.typed,
+                onChanged: (box) {
+                  _commands.typed(box?.text);
+                  _suggestions.typed(box);
+                },
                 busy: _commands.running,
                 problem: _commands.problem,
                 onSend: (text) => _isOpen && _commands.send(context, text, _post),
@@ -573,7 +612,11 @@ class _ConversationState extends State<Conversation> {
       showsAuthor: !post.continues || newDay || (_isThread && at == 1),
       onOpenThread: _isThread
           ? null
-          : () => openConversation(context, widget.channel, rootId: post.id),
+          : () => openConversation(
+              context,
+              widget.channel,
+              rootId: post.rootId.isEmpty ? post.id : post.rootId,
+            ),
       onEdit: () => setState(() {
         _stopEditing();
         _editing = post;
@@ -666,15 +709,16 @@ class const Composer({
   /// What was written here before and not sent.
   required final String? draft,
 
-  /// Told what is written when the screen closes or the app is left.
-  required final ValueChanged<String> onLeave,
+  /// Told what is written when the screen closes or the app is left, or null
+  /// when the user has not changed [draft].
+  required final ValueChanged<String?> onLeave,
 
   /// Told with every change the user makes.
   final VoidCallback? onTyping,
 
-  /// Told what is in the box with every change, and null when the user leaves
-  /// the box.
-  final ValueChanged<String?>? onChanged,
+  /// Told with every change of the text or the cursor, and null when the user
+  /// leaves the box.
+  final ValueChanged<TextEditingController?>? onChanged,
 
   /// Whether the box empties, as what was in it is on its way.
   required final bool Function(String text) onSend,
@@ -728,7 +772,17 @@ class const _Counter({required final int length, required final int longest})
 
 class _ComposerState extends State<Composer> {
   late final TextEditingController _text = TextEditingController(text: widget.draft)
-    ..addListener(() => widget.onChanged?.call(_text.text));
+    ..addListener(() {
+      if (_inside) widget.onChanged?.call(_text);
+    });
+
+  /// The user is in the box.
+  bool _inside = false;
+
+  /// The draft that was put in the box, and what was last to become the draft
+  /// while that has not happened yet.
+  late String _loaded;
+  String? _left;
 
   /// The phone may close an app that is not on screen.
   late final AppLifecycleListener _app;
@@ -737,15 +791,43 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
-    _app = AppLifecycleListener(onHide: () => widget.onLeave(_text.text));
-    _leaving = Core.read(context).leaving.stream.listen((_) => widget.onLeave(_text.text));
+    _loaded = widget.draft ?? '';
+    _app = AppLifecycleListener(onHide: _leave);
+    _leaving = Core.read(context).leaving.stream.listen((_) => _leave());
+  }
+
+  bool get _untouched => _left == null && _text.text == _loaded;
+
+  void _leave() {
+    if (_untouched) return widget.onLeave(null);
+    if (_text.text != (widget.draft ?? '')) _left = _text.text;
+    widget.onLeave(_text.text);
+  }
+
+  /// Takes in a draft that was changed on another device, while the user has
+  /// not written anything here.
+  @override
+  void didUpdateWidget(Composer old) {
+    super.didUpdateWidget(old);
+    final draft = widget.draft ?? '';
+    if (draft == (old.draft ?? '')) return;
+    if (draft == _left || draft == _text.text) {
+      _left = null;
+      _loaded = draft;
+    } else if (_untouched) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_untouched) return;
+        _loaded = draft;
+        write(draft);
+      });
+    }
   }
 
   @override
   void dispose() {
     _app.dispose();
     _leaving.cancel();
-    widget.onLeave(_text.text);
+    _leave();
     _text.dispose();
     super.dispose();
   }
@@ -833,7 +915,10 @@ class _ComposerState extends State<Composer> {
                   child: Focus(
                     canRequestFocus: false,
                     skipTraversal: true,
-                    onFocusChange: (inside) => widget.onChanged?.call(inside ? _text.text : null),
+                    onFocusChange: (inside) {
+                      _inside = inside;
+                      widget.onChanged?.call(inside ? _text : null);
+                    },
                     child: TextField(
                       controller: _text,
                       onChanged: (text) {

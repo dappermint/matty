@@ -4,12 +4,12 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use jiff::{Span, civil::Date};
-use matty_api::models::{FileInfo, Post};
+use matty_api::models::{FileInfo, Post, User};
 use matty_sync::Command;
 use matty_sync::search_terms::{Naming, Typed, typed};
 
 use super::{Session, State, lock};
-use crate::api::search::SearchSuggestion;
+use crate::api::suggestions::{Suggestion, SuggestionMark};
 
 /// What the user searches for and what came of it.
 #[derive(Default)]
@@ -103,27 +103,22 @@ impl Session {
         });
     }
 
-    pub fn search_suggestions(&self, terms: &str, today: Option<Date>) -> Vec<SearchSuggestion> {
+    pub fn search_suggestions(&self, terms: &str, today: Option<Date>) -> Vec<Suggestion> {
         let Some(typed) = typed(terms) else {
             return Vec::new();
         };
-        let found = match (typed.naming, today) {
-            (Naming::Person, _) => lock(&self.state).people_called(&typed),
-            (Naming::Channel, _) => lock(&self.state).channels_called(&typed),
-            (Naming::Day, Some(today)) => days_called(&typed, today),
-            (Naming::Day, None) => Vec::new(),
-        };
         let before = &terms[..terms.len() - last_word(terms).len()];
-        found
-            .into_iter()
-            .take(SUGGESTIONS)
-            .map(|(name, title, about, user_id)| SearchSuggestion {
-                terms: format!("{before}{}{name} ", typed.term),
-                title,
-                about,
-                user_id,
-            })
-            .collect()
+        let whole = |name: &str| format!("{before}{}{name} ", typed.term);
+        let mut state = lock(&self.state);
+        match typed.naming {
+            Naming::Person => {
+                let rows = state.people_called(&typed, whole);
+                state.ask_pictures(&rows);
+                rows
+            }
+            Naming::Channel => state.channels_called(&typed, whole),
+            Naming::Day => today.map_or_else(Vec::new, |today| days_called(&typed, today, whole)),
+        }
     }
 
     pub fn search_in(&self, channel_id: &str) -> String {
@@ -142,64 +137,73 @@ impl Session {
     }
 }
 
-/// What goes in the search, what it is called, more about it, and whose
-/// picture goes with it.
-type Named = (String, String, String, Option<String>);
-
 impl State {
-    fn people_called(&self, typed: &Typed<'_>) -> Vec<Named> {
-        let mut people: Vec<Named> = self
-            .users
-            .values()
+    /// The best matches first, each part by name.
+    fn people_called(&self, typed: &Typed<'_>, whole: impl Fn(&str) -> String) -> Vec<Suggestion> {
+        let mut people: Vec<(u8, String, &User)> = (self.users.values())
             .filter(|user| user.delete_at == 0)
-            .map(|user| (user, self.names.of(user)))
-            .filter(|(user, name)| typed.suggests(&user.username, name))
-            .map(|(user, name)| {
-                let about = format!("@{}", user.username);
-                (user.username.clone(), name, about, Some(user.id.clone()))
+            .filter_map(|user| {
+                let name = self.names.of(user);
+                Some((typed.suggests(&user.username, &name)?, name, user))
             })
             .collect();
-        people.sort();
+        people.sort_by(|a, b| (a.0, &a.1, &a.2.username).cmp(&(b.0, &b.1, &b.2.username)));
         people
+            .into_iter()
+            .take(SUGGESTIONS)
+            .map(|(_, _, user)| self.person_suggestion(user, whole(&user.username), ""))
+            .collect()
     }
 
-    fn channels_called(&self, typed: &Typed<'_>) -> Vec<Named> {
-        self.sidebars
-            .get(&self.team)
-            .into_iter()
+    fn channels_called(
+        &self,
+        typed: &Typed<'_>,
+        whole: impl Fn(&str) -> String,
+    ) -> Vec<Suggestion> {
+        (self.sidebars.get(&self.team).into_iter())
             .flat_map(|sections| sections.iter())
             .flat_map(|section| &section.channels)
             .filter(|channel| matches!(channel.kind.as_str(), "O" | "P"))
-            .filter(|channel| typed.suggests(&channel.name, &channel.display_name))
-            .map(|channel| {
-                let about = format!("~{}", channel.name);
-                (
-                    channel.name.clone(),
-                    channel.display_name.clone(),
-                    about,
-                    None,
-                )
+            .filter(|channel| {
+                typed
+                    .suggests(&channel.name, &channel.display_name)
+                    .is_some()
+            })
+            .take(SUGGESTIONS)
+            .map(|channel| Suggestion {
+                value: whole(&channel.name),
+                label: channel.display_name.clone(),
+                detail: format!("~{}", channel.name),
+                mark: SuggestionMark::Channel {
+                    private: channel.kind == "P",
+                },
             })
             .collect()
     }
 }
 
-/// Today and the six days before it, by name or by date.
-fn days_called(typed: &Typed<'_>, today: Date) -> Vec<Named> {
+/// Today and the days before it, by name or by date.
+fn days_called(typed: &Typed<'_>, today: Date, whole: impl Fn(&str) -> String) -> Vec<Suggestion> {
     let name = typed.name.to_lowercase();
     (0..7)
         .filter_map(|back| {
             let day = today.checked_sub(Span::new().days(back)).ok()?;
-            let title = match back {
+            let label = match back {
                 0 => "Today".to_owned(),
                 1 => "Yesterday".to_owned(),
                 _ => day.strftime("%A").to_string(),
             };
             let date = day.to_string();
             let offered = date != name
-                && (date.starts_with(&name) || title.to_lowercase().starts_with(&name));
-            offered.then(|| (date.clone(), title, date, None))
+                && (date.starts_with(&name) || label.to_lowercase().starts_with(&name));
+            offered.then(|| Suggestion {
+                value: whole(&date),
+                label,
+                detail: date,
+                mark: SuggestionMark::Day,
+            })
         })
+        .take(SUGGESTIONS)
         .collect()
 }
 

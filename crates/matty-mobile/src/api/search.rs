@@ -1,5 +1,6 @@
 //! Help with writing and narrowing a search. `actions::search` runs it.
 
+use crate::api::suggestions::Suggestion;
 use crate::session::session;
 use flutter_rust_bridge::frb;
 use jiff::civil::Date;
@@ -31,23 +32,11 @@ impl SearchDays {
     }
 }
 
-/// Someone, a channel or a day to finish a search with.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SearchSuggestion {
-    /// The whole search with it, ready for more words.
-    pub terms: String,
-    /// What it is called.
-    pub title: String,
-    /// The username, the channel's address or the date.
-    pub about: String,
-    /// Whose picture goes with it, for someone.
-    pub user_id: Option<String>,
-}
-
 /// What `terms` could name with its last word, such as `from:ad`. `today` is
-/// the phone's, such as `2026-12-24`.
+/// the phone's, such as `2026-12-24`. The value of each is the whole search with
+/// it, ready for more words.
 #[frb(sync)]
-pub fn search_suggestions(terms: String, today: String) -> Vec<SearchSuggestion> {
+pub fn search_suggestions(terms: String, today: String) -> Vec<Suggestion> {
     session().search_suggestions(&terms, today.parse().ok())
 }
 

@@ -74,7 +74,7 @@ pub fn close_channel(channel_id: String) {
 
 /// Loads messages from before the oldest one of an open channel.
 pub fn load_older(channel_id: String) {
-    session::send(Command::LoadOlder { channel_id });
+    session().load_older(channel_id);
 }
 
 /// Loads replies from before the oldest one of an open thread.
@@ -297,6 +297,12 @@ pub fn load_older_threads() {
 /// Loads who can be added to a channel, which arrives as `CoreEvent::Addable`.
 pub fn find_addable(channel_id: String) {
     session().find_addable(channel_id);
+}
+
+/// Adds the people to the channel that `PostRow::to_add` of a message names.
+#[frb(sync)]
+pub fn add_mentioned(post_id: String) {
+    session().add_mentioned(&post_id);
 }
 
 /// Adds people to a channel. Its members are sent again after that.

@@ -193,17 +193,17 @@ Rules:
 | Works | Not there yet |
 | --- | --- |
 | Signing in with a password (the server's own or AD/LDAP), a code, the server's own page or a token; staying signed in; more than one server, with what is unread on each; signing out | On Android, a certificate authority the user added to the phone |
-| The user's status, availability, picture, name and job title; light or dark; changing the password; the devices they are signed in on, and signing them out; multi-factor authentication and personal access tokens; the apps they let act for them; what notifies them, and their keywords | |
+| The user's status, availability, picture, name and job title; light or dark; changing the password; the devices they are signed in on, and signing them out; multi-factor authentication and personal access tokens; the apps they let act for them; what notifies them, and their keywords; how names, times, messages and unread channels show, on all their devices; the app's and the server's version, licenses and reporting a problem | |
 | Teams, sections, channels, direct messages, with unread and mention counts; opening on the team used last; favorites, muting and what a channel notifies the phone about; words marked in one channel's messages | Notifying for those words: only the server sends notifications to phones |
 | Browsing, joining, creating, renaming, archiving and leaving channels, reading archived ones and bringing them back, making one private or public, their purpose, header, pinned messages and bookmarks; who is in one, adding and removing people, choosing its admins; only what the user's roles allow | |
 | Direct messages' last message and who is online, starting a new one | Last messages the phone has never loaded |
 | Messages as formatted blocks, the "New messages" line, older messages; who is typing | |
 | Searching channels, people, messages and files, in one channel or every team, narrowed by day, person, channel and kind, and opening a message where it is; recent and pinned searches, and help with terms such as `from:`; saved messages; a channel's files, by kind and sender | |
-| Threads and following them, sending, slash commands with what the server suggests for them, drafts with their files, any emoji as a reaction, saving, pinning, marking unread, reminders, editing, what a message said before and bringing it back, deleting, trying again what was not sent, forwarding to a channel or a person, reporting to the reviewers; only what the user's roles and the server's length limit allow | Sending later, priorities |
+| Threads and following them, sending, slash commands with what the server suggests for them; people, groups, channels and emoji suggested while typing, a question before a message notifies many people, and adding those a mention missed; drafts with their files, any emoji as a reaction, saving, pinning, marking unread, reminders, editing, what a message said before and bringing it back, deleting, trying again what was not sent, forwarding to a channel or a person, reporting to the reviewers; only what the user's roles and the server's length limit allow | Sending later, priorities |
 | Activity: mentions of the user, by name, group or their own keywords, and followed threads with their newest reply | |
 | Profile pictures, custom emoji; attaching photos and files, opening, sharing and saving them; cards from integrations with their buttons, menus and forms, and what they answer only the user | |
 | Previews of links and quoted messages; links to people, channels, hashtags and messages open in the app, also on another server the user has, and from other apps; pictures written into a message | Taking a preview off |
-| Notifications on an iPhone, once the server has [Matty's plugin](notifications.md) | Android; settings, translations |
+| Notifications on an iPhone, once the server has [Matty's plugin](notifications.md) | Android; translations |
 
 ## Checks
 
