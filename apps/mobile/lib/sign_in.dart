@@ -15,8 +15,8 @@ import 'src/rust/api/account.dart' as rust;
 void _push(BuildContext context, Widget screen) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
-/// Asks for the server's address, the first thing anyone sees. [again] is the
-/// account whose session ended. When [adding], another account stays open.
+/// Asks for the server's address. [again] is the account whose session ended.
+/// When [adding], another account stays open.
 class const ServerScreen({super.key, final SavedAccount? again, final bool adding = false})
     extends StatefulWidget {
   @override
@@ -47,16 +47,21 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
   Widget build(BuildContext context) {
     final core = Core.of(context);
     return _Form(
-      title: widget.adding && widget.again == null ? 'Add a server' : 'Connect to Mattermost',
-      note: widget.again == null
-          ? 'Enter the address your team uses in a browser.'
-          : 'Your session ended. Sign in again to go on.',
+      title: switch (widget.again) {
+        _? => 'Sign in again',
+        null when widget.adding => 'Add a server',
+        null => 'Connect to your server',
+      },
       children: [
+        if (widget.again != null)
+          Text('Your session ended.', style: TextTheme.of(context).bodyLarge),
         LabeledField(
           label: 'Server address',
           hint: 'chat.example.com',
           controller: _address,
           problem: problem,
+          note: widget.again == null ? 'The address your team opens in a browser.' : null,
+          autofocus: widget.again == null,
           keyboard: .url,
           autofill: const [AutofillHints.url],
           action: .go,
@@ -64,15 +69,12 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
         ),
         MainButton('Continue', busy: busy, onPressed: _continue),
         if (!widget.adding)
-          if (core.accounts.all.isEmpty)
-            TextButton(onPressed: busy ? null : core.openDemo, child: const Text('Try the demo'))
-          else
-            for (final account in core.accounts.all)
-              if (!account.expired)
-                TextButton(
-                  onPressed: busy ? null : () => core.show(account),
-                  child: Text('Go to ${account.info.host}'),
-                ),
+          for (final account in core.accounts.all)
+            if (!account.expired)
+              TextButton(
+                onPressed: busy ? null : () => core.show(account),
+                child: Text('Go to ${account.info.host}'),
+              ),
       ],
     );
   }
@@ -158,8 +160,8 @@ class _SignInScreenState extends State<SignInScreen> with _Asks {
   @override
   Widget build(BuildContext context) => _Form(
     title: 'Sign in',
-    note: _server.host,
     children: [
+      _ServerLine(_server.host),
       if (_server.password || _server.ldap) ...[
         if (_server.password && _server.ldap)
           ChoiceBar(
@@ -195,6 +197,8 @@ class _SignInScreenState extends State<SignInScreen> with _Asks {
         MainButton('Sign in', busy: busy, onPressed: _withPassword),
       ] else if (problem case final problem?)
         Problem(problem),
+      if ((_server.password || _server.ldap) && _server.browser.isNotEmpty)
+        const LabeledLine('or', inset: 0),
       for (final choice in _server.browser)
         OutlinedButton(
           onPressed: busy ? null : () => _inBrowser(choice.id),
@@ -263,12 +267,13 @@ class _CodeScreenState extends State<CodeScreen> with _Asks {
   @override
   Widget build(BuildContext context) => _Form(
     title: 'Enter your code',
-    note: 'Open your authenticator app and enter the code it shows for ${widget.server.host}.',
     children: [
+      _ServerLine(widget.server.host),
       LabeledField(
         label: 'Authentication code',
         controller: _code,
         problem: problem,
+        note: 'The one in your authenticator app.',
         keyboard: .number,
         autofill: const [AutofillHints.oneTimeCode],
         digits: 6,
@@ -317,12 +322,13 @@ class _TokenScreenState extends State<TokenScreen> with _Asks {
   @override
   Widget build(BuildContext context) => _Form(
     title: 'Use an access token',
-    note: 'In Mattermost, it is under Profile, Security, Personal Access Tokens.',
     children: [
+      _ServerLine(widget.server.host),
       LabeledField(
         label: 'Personal access token',
         controller: _token,
         problem: problem,
+        note: 'In Mattermost, it is under Profile, Security, Personal Access Tokens.',
         hidden: true,
         autofocus: true,
         action: .go,
@@ -400,55 +406,42 @@ mixin _Asks<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// A screen with a few fields and one main button.
-class const _Form({
-  required final String title,
-  required final String note,
-  required final List<Widget> children,
-}) extends StatelessWidget {
+/// The server that is asked.
+class const _ServerLine(final String host) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) {
-    final text = TextTheme.of(context);
-    return Screen(
-      appBar: AppBar(),
-      body: Align(
-        alignment: .topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: AutofillGroup(
-            child: ListView(
-              keyboardDismissBehavior: .onDrag,
-              padding: const .fromLTRB(16, 16, 16, 32),
-              children: [
-                Column(
-                  crossAxisAlignment: .stretch,
-                  spacing: 16,
-                  children: [
-                    Semantics(
-                      container: true,
-                      header: true,
-                      child: Column(
-                        crossAxisAlignment: .start,
-                        spacing: 4,
-                        children: [
-                          Text(title, style: text.headlineMedium),
-                          Text(
-                            note,
-                            style: text.bodyLarge!.copyWith(
-                              color: ColorScheme.of(context).onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ...children,
-                  ],
-                ),
-              ],
-            ),
+  Widget build(BuildContext context) => Row(
+    spacing: 12,
+    children: [
+      Icon(LucideIcons.server, size: 20, color: ColorScheme.of(context).onSurfaceVariant),
+      Expanded(
+        child: Text(host, style: TextTheme.of(context).bodyLarge!.copyWith(fontWeight: .w600)),
+      ),
+    ],
+  );
+}
+
+/// A screen with a few fields and one main button.
+class const _Form({required final String title, required final List<Widget> children})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Screen(
+    appBar: AppBar(
+      titleSpacing: Navigator.canPop(context) ? 0 : null,
+      title: Text(title),
+      bottom: const BarLine(),
+    ),
+    body: Align(
+      alignment: .topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: AutofillGroup(
+          child: ListView(
+            keyboardDismissBehavior: .onDrag,
+            padding: const .all(16),
+            children: [Column(crossAxisAlignment: .stretch, spacing: 16, children: children)],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

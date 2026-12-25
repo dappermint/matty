@@ -16,6 +16,7 @@ import 'src/rust/api/account.dart' as rust;
 import 'src/rust/frb_generated.dart';
 import 'theme.dart';
 import 'transitions.dart';
+import 'welcome.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -167,6 +168,7 @@ class const _Home() extends StatelessWidget {
     final core = Core.of(context);
     return switch (core.stage) {
       .starting => const Scaffold(),
+      .signedOut when core.accounts.all.isEmpty => const WelcomeScreen(),
       .signedOut => ServerScreen(again: core.accounts.current),
       // Another account starts over on Home.
       .open => Shell(key: ValueKey(core.accounts.open)),
