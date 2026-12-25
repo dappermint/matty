@@ -133,6 +133,41 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   String? nameFormat;
   String namesHere = '';
 
+  /// Whether the server decides how names read, whether it has collapsed reply
+  /// threads, and whether it has previews of links.
+  bool namesLocked = false;
+  String threadsHere = 'default_on';
+  bool previewsHere = true;
+
+  /// Ada's other preferences: each category and name with its value.
+  final preferences = <(String, String), String>{};
+
+  /// Ada changes a preference on another device.
+  void prefer(String category, String name, String value) {
+    preferences[(category, name)] = value;
+    _tell('preferences_changed', {
+      'preferences': jsonEncode([
+        {'user_id': 'ada', 'category': category, 'name': name, 'value': value},
+      ]),
+    }, '');
+  }
+
+  /// Someone joins a channel, which a message there says.
+  void join(String user, String channel, {DateTime? at}) {
+    final text = '$user joined the channel.';
+    final post = _post('join${_posts.length}', user, channel, text, at ?? DateTime.now())
+      ..['type'] = 'system_join_channel'
+      ..['props'] = {'username': user};
+    _posts.add(post);
+    _tell('posted', {
+      'post': jsonEncode(post),
+      'channel_type': _channels[channel]!.$1,
+      'channel_display_name': _channels[channel]!.$2,
+      'sender_name': '@$user',
+      'team_id': 'team',
+    }, channel);
+  }
+
   /// Ada signs in with the company's directory, which has everything of her
   /// profile but the nickname.
   bool directory = false;
@@ -791,9 +826,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'EnforceMultifactorAuthentication': '$mfaRequired',
           'EnableUserAccessTokens': '$hasTokens',
           'EnableSignUpWithGitLab': 'true',
-          'CollapsedThreads': 'default_on',
+          'CollapsedThreads': threadsHere,
           'TeammateNameDisplay': namesHere,
-          'EnableLinkPreviews': 'true',
+          'LockTeammateNameDisplay': '$namesLocked',
+          'EnableLinkPreviews': '$previewsHere',
           'SiteName': 'Example',
           'PasswordMinimumLength': '10',
           'SendPushNotifications': 'true',
@@ -895,6 +931,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
               'name': 'name_format',
               'value': format,
             },
+          for (final MapEntry(key: (category, name), :value) in preferences.entries)
+            {'user_id': 'ada', 'category': category, 'name': name, 'value': value},
         ],
       ),
       ('GET', ['users', 'me', 'teams']) => (
@@ -1050,6 +1088,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             case 'favorite_channel':
               preference['value'] == 'true' ? _favorites.add(name) : _favorites.remove(name);
               _tell('sidebar_category_updated', {'updatedCategories': jsonEncode(_categories)}, '');
+            case final String category when category.endsWith('_settings'):
+              preferences[(category, name)] = preference['value']! as String;
           }
         }
         return (200, done);
@@ -1057,6 +1097,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('POST', ['users', 'me', 'preferences', 'delete']) => () {
         for (final preference in (body! as List).cast<Map<String, Object?>>()) {
           _saved.remove(preference['name']);
+          preferences.remove((preference['category'], preference['name']));
         }
         return (200, done);
       }(),

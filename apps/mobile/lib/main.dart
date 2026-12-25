@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
+import 'display.dart';
 import 'home.dart';
 import 'integrations.dart';
 import 'notifications.dart';
@@ -104,6 +105,7 @@ class _MattyAppState extends State<MattyApp> {
       theme: mattyTheme(lightColors),
       darkTheme: mattyTheme(darkColors),
       themeMode: appearance,
+      builder: (context, child) => ClockChoice(child: child!),
       home: const _Home(),
     ),
   );

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
 import 'dates.dart';
+import 'display.dart';
 import 'emoji.dart';
 import 'files.dart';
 import 'form.dart';
@@ -78,6 +79,11 @@ class const YouTab({super.key}) extends StatelessWidget {
                 LucideIcons.bell,
                 'Notifications',
                 onTap: () => open(const MyNotifyScreen()),
+              ),
+              SettingRow(
+                LucideIcons.slidersHorizontal,
+                'Display',
+                onTap: () => open(const DisplayScreen()),
               ),
               SettingRow(
                 LucideIcons.shieldCheck,

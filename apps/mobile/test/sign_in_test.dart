@@ -110,6 +110,7 @@ void main() {
     await tester.tap(find.text('You'));
     await tester.pumpAndSettle();
     expect(find.text('Ada Lovelace'), findsOneWidget);
+    await _reveal(tester, 'Sign out');
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out').last);
@@ -757,6 +758,7 @@ void main() {
     await waitFor(tester, () => core.me?.server == secondHost && core.loaded);
     await tester.tap(find.text('You'));
     await tester.pumpAndSettle();
+    await _reveal(tester, 'Sign out');
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     final leaving = core.accounts.current!.key;
@@ -1640,6 +1642,259 @@ void main() {
         'desktop': 'all',
       }),
     );
+    core.dispose();
+  });
+
+  Future<void> openDisplay(WidgetTester tester) async {
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Display'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('how things show is changed, here and on another device', (tester) async {
+    const display = 'display_settings';
+    await begin(tester);
+    server
+      ..nicknames['bea'] = 'Bumble'
+      ..say('bea', 'design', 'That works :)', at: DateTime(2026, 12, 2, 16, 10));
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await openDisplay(tester);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+    await tester.tap(find.text('Show names as'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Username'));
+    await waitFor(tester, () => server.preferences[(display, 'name_format')] == 'username');
+    await tester.tap(find.text('Clock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('24-hour'));
+    await waitFor(tester, () => server.preferences[(display, 'use_military_time')] == 'true');
+    await _reveal(tester, 'Emoticons as emoji');
+    await tester.tap(find.text('Emoticons as emoji'));
+    await waitFor(
+      tester,
+      () => server.preferences[(display, 'render_emoticons_as_emoji')] == 'false',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('16:10'));
+    expect(find.text('bea'), findsWidgets);
+    expect(find.textContaining('That works :)', findRichText: true), findsOneWidget);
+
+    // What another device changes shows at once.
+    server
+      ..prefer(display, 'use_military_time', 'false')
+      ..prefer(display, 'name_format', 'nickname_full_name')
+      ..prefer(display, 'render_emoticons_as_emoji', 'true');
+    await waitFor(tester, () => shows('4:10 PM') && shows('Bumble'));
+    expect(find.textContaining('That works 🙂', findRichText: true), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // As the phone is means that the account says nothing.
+    await openDisplay(tester);
+    expect(find.text('12-hour'), findsOneWidget);
+    await tester.tap(find.text('Clock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Same as phone'));
+    await waitFor(tester, () => !server.preferences.containsKey((display, 'use_military_time')));
+    expect(find.text('Same as phone'), findsOneWidget);
+    core.dispose();
+  });
+
+  testWidgets('the display settings fit large text on a small phone', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'Display');
+    await tester.tap(find.text('Display'));
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Show names as',
+      'Clock',
+      'Collapsed reply threads',
+      'Website link previews',
+      'Collapse link previews',
+      'Emoticons as emoji',
+      'Join and leave messages',
+      'Group unread channels',
+    ]) {
+      await _reveal(tester, label);
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      expect(tester.takeException(), isNull);
+    }
+    core.dispose();
+  });
+
+  testWidgets('what the server decides about how things show is not offered', (tester) async {
+    await begin(tester);
+    server
+      ..namesHere = 'full_name'
+      ..namesLocked = true
+      ..threadsHere = 'always_on'
+      ..previewsHere = false;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await openDisplay(tester);
+    expect(find.text('Clock'), findsOneWidget);
+    for (final locked in ['Show names as', 'Collapsed reply threads', 'Website link previews']) {
+      expect(find.text(locked), findsNothing);
+    }
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    core.dispose();
+  });
+
+  testWidgets('previews are closed or gone, as the user wants them', (tester) async {
+    await begin(tester);
+    server
+      ..preferences[('display_settings', 'collapse_previews')] = 'true'
+      ..say(
+        'bea',
+        'design',
+        'https://example.com/plan',
+        embeds: [
+          {
+            'type': 'opengraph',
+            'url': 'https://example.com/plan',
+            'data': {'title': 'The plan', 'url': 'https://example.com/plan'},
+          },
+        ],
+      );
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Show preview'));
+    expect(find.text('The plan'), findsNothing);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Show preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('The plan'), findsOneWidget);
+    await tester.tap(find.text('Hide preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('The plan'), findsNothing);
+    server.prefer('display_settings', 'collapse_previews', 'false');
+    await waitFor(tester, () => shows('The plan') && !shows('Show preview'));
+    server.prefer('display_settings', 'link_previews', 'false');
+    await waitFor(tester, () => !shows('The plan'));
+    core.dispose();
+  });
+
+  testWidgets('others joining is hidden, and older messages still come', (tester) async {
+    await begin(tester);
+    server.preferences[('advanced_settings', 'join_leave')] = 'false';
+    // More than a page of them, above which there are messages.
+    for (var minute = 0; minute < 90; minute++) {
+      server.join('cyd', 'design', at: DateTime(2026, 12, 3, 9, minute));
+    }
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('The new icons are ready for a look.'));
+    expect(find.textContaining('joined the channel', findRichText: true), findsNothing);
+    server.prefer('advanced_settings', 'join_leave', 'true');
+    await waitFor(
+      tester,
+      () => find.textContaining('joined the channel', findRichText: true).evaluate().isNotEmpty,
+    );
+    core.dispose();
+  });
+
+  testWidgets('replies show in the channel without collapsed threads', (tester) async {
+    await begin(tester);
+    server.say('bea', 'design', 'Which day suits you?', at: DateTime(2026, 12, 2, 9));
+    final root = server.last;
+    server
+      ..say('cyd', 'design', 'Something else.', at: DateTime(2026, 12, 2, 10))
+      ..say('cyd', 'design', 'Monday, please.', root: root, at: DateTime(2026, 12, 2, 11));
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Something else.'));
+    expect(find.text('Monday, please.'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await openDisplay(tester);
+    await tester.tap(find.text('Collapsed reply threads'));
+    await waitFor(
+      tester,
+      () => server.preferences[('display_settings', 'collapsed_reply_threads')] == 'off',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // Activity has only mentions now.
+    await tester.tap(find.text('Activity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Threads'), findsNothing);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Threads'), findsNothing);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Monday, please.'));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Replied to Bea Ortiz: Which day suits you?'));
+    await waitFor(tester, () => shows('Thread') && shows('1 reply'));
+    expect(core.places.value.last.root, root);
+    core.dispose();
+  });
+
+  testWidgets('unread channels are grouped at the top of Home', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    expect(find.text('Unreads'), findsNothing);
+    server.say('bea', 'design', 'Have a look?');
+    await waitFor(
+      tester,
+      () => core.sections.any((s) => s.channels.any((c) => c.id == 'design' && c.unread)),
+    );
+    await openDisplay(tester);
+    await _reveal(tester, 'Group unread channels');
+    await tester.tap(find.text('Group unread channels'));
+    await waitFor(
+      tester,
+      () => server.preferences[('sidebar_settings', 'show_unread_section')] == 'true',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home'));
+    await waitFor(tester, () => shows('Unreads'));
+    await tester.pumpAndSettle();
+    expect(core.sections.first.channels.map((c) => c.id), contains('design'));
+    expect(find.text('Design'), findsOneWidget);
+    // Read, it is back in its own section.
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Have a look?'));
+    await tester.pageBack();
+    await waitFor(
+      tester,
+      () => core.sections.every(
+        (s) => s.id != 'matty-unreads' || s.channels.every((c) => c.id != 'design'),
+      ),
+    );
+    expect(find.text('Design'), findsOneWidget);
     core.dispose();
   });
 
