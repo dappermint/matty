@@ -283,6 +283,8 @@ impl PostEvent {
 /// was (PLAN §4.3 edit).
 pub(crate) struct Editing {
     pub(crate) post: SharedString,
+    /// The post's text as the edit began.
+    body: SharedString,
     pub(crate) composer: Entity<ComposerState>,
     pub(crate) heading: Entity<MenuState>,
     /// Files taken off the post, which go when the edit is saved.
@@ -291,6 +293,15 @@ pub(crate) struct Editing {
     pub(crate) added: UploadTray,
     _subscription: Subscription,
 }
+
+/// Edits left for another message or place before they were saved, by post
+/// id: the post's text as the edit began, and what was typed. Editing the
+/// post again goes on from there; held in memory, so a restart lets them
+/// go.
+#[derive(Default)]
+struct LeftEdits(HashMap<SharedString, (SharedString, SharedString)>);
+
+impl gpui_kit::Global for LeftEdits {}
 
 /// What is behind an image in the lightbox, for its actions.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -779,6 +790,20 @@ impl Surface {
 
     pub fn set_my_name(&mut self, name: SharedString) {
         self.me = name;
+    }
+
+    /// Before the open edit goes without a save or a Cancel: what was typed
+    /// waits in [`LeftEdits`].
+    pub(crate) fn keep_edit(&self, cx: &mut App) {
+        let Some(editing) = self.editing.as_ref() else {
+            return;
+        };
+        let typed = editing.composer.read(cx).value(cx);
+        if typed != editing.body {
+            cx.default_global::<LeftEdits>()
+                .0
+                .insert(editing.post.clone(), (editing.body.clone(), typed));
+        }
     }
 
     /// Remembers the people the server named for a typed `@`.
@@ -1842,12 +1867,20 @@ pub(crate) trait PostHost:
             return;
         };
         let body = post.body.clone();
-        // An edit still open goes, and its uploads with it.
+        // An edit still open goes, and its uploads with it; its text waits.
+        self.keep_edit(cx);
         self.cancel_edit(window, cx);
+        // Not over a text that changed since, on another device.
+        let typed = cx
+            .default_global::<LeftEdits>()
+            .0
+            .remove(&id)
+            .filter(|(began, _)| *began == body)
+            .map_or_else(|| body.clone(), |(_, typed)| typed);
         let view = cx.weak_entity();
         let people = view.clone();
         let composer = edit_composer(
-            body,
+            typed,
             move |window, cx| {
                 view.update(cx, |this, cx| this.cancel_edit(window, cx))
                     .ok();
@@ -1874,6 +1907,7 @@ pub(crate) trait PostHost:
         );
         self.editing = Some(Editing {
             post: id.clone(),
+            body,
             heading: format_bar::heading_menu(&composer, cx),
             composer,
             removed: Vec::new(),
