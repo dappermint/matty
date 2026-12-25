@@ -127,6 +127,8 @@ class const PriorityTag(final String channelId, final SendPriority priority, {su
                     Expanded(
                       child: Text(
                         priorityWords(priority),
+                        maxLines: 2,
+                        overflow: .ellipsis,
                         style: TextTheme.of(context).bodySmall!
                             .copyWith(color: color, fontWeight: .w600),
                       ),

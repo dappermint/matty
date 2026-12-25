@@ -20,6 +20,8 @@ import 'send_priority.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/commands.dart' show isCommand;
 import 'src/rust/api/rows.dart';
+import 'src/rust/api/suggestions.dart' show Question, askBeforeSending;
+import 'suggestions.dart';
 import 'transitions.dart';
 
 bool _opening = false;
@@ -180,6 +182,9 @@ class _ConversationState extends State<Conversation> {
   /// The new text is on its way to the server.
   bool _saving = false;
 
+  /// A message is on its way there, to be sent later.
+  bool _scheduling = false;
+
   /// There were messages once. A thread that has none after that was deleted.
   bool _shown = false;
 
@@ -197,6 +202,7 @@ class _ConversationState extends State<Conversation> {
   late final StreamSubscription<String> _failures;
   final _composer = GlobalKey<_ComposerState>();
   late final Commands _commands;
+  late final Suggestions _suggestions;
 
   List<PostRow>? _posts;
 
@@ -241,6 +247,8 @@ class _ConversationState extends State<Conversation> {
     if (_center != null) WidgetsBinding.instance.addPostFrameCallback((_) => _settle());
     _commands = Commands(_core, widget.channel, widget.rootId, onTaken: _taken)
       ..addListener(() => setState(() {}));
+    _suggestions = Suggestions(_core, widget.channel, widget.rootId)
+      ..addListener(() => setState(() {}));
     // Something asked of the server failed. The new text stays, to try again.
     _failures = _core.failures.stream.listen((_) {
       if (_saving) setState(() => _saving = false);
@@ -265,7 +273,9 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
+  /// Another box takes the place of the one there is.
   void _stopEditing() {
+    _suggestions.close();
     _editing = null;
     _saving = false;
   }
@@ -295,7 +305,28 @@ class _ConversationState extends State<Conversation> {
     }
   }
 
-  void _post(String message) {
+  /// Sends a message, unless there is something to ask first.
+  bool _post(String message) {
+    final question = askBeforeSending(channelId: widget.channel.id, text: message);
+    if (question != null) {
+      unawaited(_ask(question, message));
+      return false;
+    }
+    _send(message);
+    return true;
+  }
+
+  Future<bool> _confirm(Question question) =>
+      confirm(context, title: question.title, text: question.text, action: 'Send', danger: false);
+
+  Future<void> _ask(Question question, String message) async {
+    final sure = await _confirm(question);
+    if (!sure || !mounted || !_isOpen) return;
+    _composer.currentState?._text.clear();
+    _send(message);
+  }
+
+  void _send(String message) {
     rust.sendMessage(
       channelId: widget.channel.id,
       rootId: widget.rootId,
@@ -308,10 +339,21 @@ class _ConversationState extends State<Conversation> {
     if (_center != null) unawaited(_toNewest());
   }
 
-  Future<bool> _schedule(String text, DateTime at) async {
+  Future<void> _sendLater(String text) async {
+    final at = await pickSendTime(context);
+    if (at == null || !mounted || !_isOpen) return;
+    final question = askBeforeSending(channelId: widget.channel.id, text: text);
+    if (question != null && !await _confirm(question) || !mounted || !_isOpen) return;
+    // What was wrong the last time.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    setState(() => _scheduling = true);
     final taken = await _core.schedule(widget.channel.id, widget.rootId, text, at);
-    if (taken && mounted) setState(() => _showsScheduled = true);
-    return taken;
+    if (!mounted) return;
+    if (taken) _composer.currentState?.clear(text.trim());
+    setState(() {
+      _scheduling = false;
+      if (taken) _showsScheduled = true;
+    });
   }
 
   void _typed(String? text) {
@@ -342,6 +384,7 @@ class _ConversationState extends State<Conversation> {
   void dispose() {
     _failures.cancel();
     _commands.dispose();
+    _suggestions.dispose();
     _core.places.value = [..._core.places.value]..remove(_place);
     _close(_core, widget.channel, widget.rootId);
     super.dispose();
@@ -414,6 +457,7 @@ class _ConversationState extends State<Conversation> {
               });
     final posts = _posts ?? const <PostRow>[];
     final deleted = _isThread && _shown && posts.isEmpty;
+    final writes = !archived && (about?.canPost ?? true) && !deleted;
     final center = _center == null ? -1 : posts.indexWhere((post) => post.id == _center);
     return Scaffold(
       appBar: AppBar(
@@ -454,55 +498,70 @@ class _ConversationState extends State<Conversation> {
       ),
       body: Column(
         children: [
-          if (_hasBookmarks!) BookmarksBar(channel.id),
           Expanded(
             child: Stack(
               fit: .expand,
               children: [
-                deleted
-                    ? const EmptyNote('This thread was deleted.')
-                    : _posts == null
-                    ? core.notLoaded.contains(channel.id)
-                          ? const EmptyNote('This could not be loaded. Go back and try again.')
-                          : const Center(child: CircularProgressIndicator.adaptive())
-                    : posts.isEmpty
-                    ? const EmptyNote('No messages yet.')
-                    : center >= 0
-                    ? _around(posts, center)
-                    : Align(
-                        alignment: _isThread ? .topCenter : .bottomCenter,
-                        // Reversed, so it opens at the newest message and stays there.
-                        child: ListView.builder(
-                          reverse: true,
-                          shrinkWrap: true,
-                          keyboardDismissBehavior: .onDrag,
-                          padding: const .symmetric(vertical: 8),
-                          itemCount: posts.length,
-                          itemBuilder: (context, index) {
-                            final at = posts.length - 1 - index;
-                            if (at == 0) _loadOlder(posts.first);
-                            return _row(posts, at);
-                          },
-                        ),
+                Column(
+                  children: [
+                    if (_hasBookmarks!) BookmarksBar(channel.id),
+                    Expanded(
+                      child: deleted
+                          ? const EmptyNote('This thread was deleted.')
+                          : _posts == null
+                          ? core.notLoaded.contains(channel.id)
+                                ? const EmptyNote(
+                                    'This could not be loaded. Go back and try again.',
+                                  )
+                                : const Center(child: CircularProgressIndicator.adaptive())
+                          : posts.isEmpty
+                          ? const EmptyNote('No messages yet.')
+                          : center >= 0
+                          ? _around(posts, center)
+                          : Align(
+                              alignment: _isThread ? .topCenter : .bottomCenter,
+                              // Reversed, so it opens at the newest message and stays there.
+                              child: ListView.builder(
+                                reverse: true,
+                                shrinkWrap: true,
+                                keyboardDismissBehavior: .onDrag,
+                                padding: const .symmetric(vertical: 8),
+                                itemCount: posts.length,
+                                itemBuilder: (context, index) {
+                                  final at = posts.length - 1 - index;
+                                  if (at == 0) _loadOlder(posts.first);
+                                  return _row(posts, at);
+                                },
+                              ),
+                            ),
+                    ),
+                    const OfflineNote(),
+                    if (_showsScheduled ?? false)
+                      ScheduledLine(
+                        core.scheduledIn(channel.id, widget.rootId),
+                        isThread: _isThread,
                       ),
-                Align(
-                  alignment: .bottomCenter,
-                  child: CommandList(
-                    _commands.rows,
-                    onPick: (line) => _composer.currentState?.write('$line '),
-                  ),
+                  ],
                 ),
+                // Over all of it, as a small screen has little room for it.
+                if (writes)
+                  Align(
+                    alignment: .bottomCenter,
+                    child: _suggestions.rows.isNotEmpty
+                        ? SuggestionList(_suggestions.rows, onPick: _suggestions.pick)
+                        : CommandList(
+                            _commands.rows,
+                            onPick: (line) => _composer.currentState?.write('$line '),
+                          ),
+                  ),
               ],
             ),
           ),
-          const OfflineNote(),
-          if (_showsScheduled ?? false)
-            ScheduledLine(core.scheduledIn(channel.id, widget.rootId), isThread: _isThread),
           if (archived)
             ArchivedNote(channel)
           else if (!(about?.canPost ?? true))
             const ReadOnlyNote()
-          else if (!deleted)
+          else if (writes)
             if (_editing case final editing?)
               Composer(
                 key: ValueKey(editing.id),
@@ -510,6 +569,7 @@ class _ConversationState extends State<Conversation> {
                 hint: 'Message',
                 longest: core.longestMessage,
                 onLeave: (_) {},
+                onChanged: _suggestions.typed,
                 onSend: _saveEdit,
                 onCancelEdit: () => setState(_stopEditing),
                 busy: _saving,
@@ -532,10 +592,13 @@ class _ConversationState extends State<Conversation> {
                 onAttach: () => attachFiles(context, channel.id, widget.rootId),
                 onRetry: (file) => core.upload(channel.id, file),
                 onDetach: (file) => core.detach(channel.id, widget.rootId, file),
-                onChanged: _typed,
-                busy: _commands.running,
+                onChanged: (box) {
+                  _typed(box?.text);
+                  _suggestions.typed(box);
+                },
+                busy: _commands.running || _scheduling,
                 problem: _commands.problem,
-                onSendLater: core.me?.canSchedule ?? false ? _schedule : null,
+                onSendLater: core.me?.canSchedule ?? false ? _sendLater : null,
                 onSend: (text) => _isOpen && _commands.send(context, text, _post),
               ),
         ],
@@ -709,15 +772,16 @@ class const Composer({
   /// What was written here before and not sent.
   required final String? draft,
 
-  /// Told what is written when the screen closes or the app is left.
-  required final ValueChanged<String> onLeave,
+  /// Told what is written when the screen closes or the app is left, or null
+  /// when the user has not changed [draft].
+  required final ValueChanged<String?> onLeave,
 
   /// Told with every change the user makes.
   final VoidCallback? onTyping,
 
-  /// Told what is in the box with every change, and null when the user leaves
-  /// the box.
-  final ValueChanged<String?>? onChanged,
+  /// Told with every change of the text or the cursor, and null when the user
+  /// leaves the box.
+  final ValueChanged<TextEditingController?>? onChanged,
 
   /// Whether the box empties, as what was in it is on its way.
   required final bool Function(String text) onSend,
@@ -725,9 +789,9 @@ class const Composer({
   /// Why the server refused what is written.
   final String? problem,
 
-  /// Has the server send it at a time, and says whether it will. Null where
-  /// it cannot.
-  final Future<bool> Function(String text, DateTime at)? onSendLater,
+  /// Has the server send it later. It stays in the box until the server has
+  /// it. Null where it cannot.
+  final ValueChanged<String>? onSendLater,
 
   /// How it is marked, above it.
   final Widget? tag,
@@ -810,12 +874,18 @@ class const LengthCounter({super.key, required final int length, required final 
 int messageLength(String text) => text.trim().runes.length;
 
 class _ComposerState extends State<Composer> {
-  /// It is on its way to the server, to be sent later.
-  bool _scheduling = false;
-  bool get _busy => widget.busy || _scheduling;
-
   late final TextEditingController _text = TextEditingController(text: widget.draft)
-    ..addListener(() => widget.onChanged?.call(_text.text));
+    ..addListener(() {
+      if (_inside) widget.onChanged?.call(_text);
+    });
+
+  /// The user is in the box.
+  bool _inside = false;
+
+  /// The draft that was put in the box, and what was last to become the draft
+  /// while that has not happened yet.
+  late String _loaded;
+  String? _left;
 
   /// The phone may close an app that is not on screen.
   late final AppLifecycleListener _app;
@@ -824,15 +894,43 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
-    _app = AppLifecycleListener(onHide: () => widget.onLeave(_text.text));
-    _leaving = Core.read(context).leaving.stream.listen((_) => widget.onLeave(_text.text));
+    _loaded = widget.draft ?? '';
+    _app = AppLifecycleListener(onHide: _leave);
+    _leaving = Core.read(context).leaving.stream.listen((_) => _leave());
+  }
+
+  bool get _untouched => _left == null && _text.text == _loaded;
+
+  void _leave() {
+    if (_untouched) return widget.onLeave(null);
+    if (_text.text != (widget.draft ?? '')) _left = _text.text;
+    widget.onLeave(_text.text);
+  }
+
+  /// Takes in a draft that was changed on another device, while the user has
+  /// not written anything here.
+  @override
+  void didUpdateWidget(Composer old) {
+    super.didUpdateWidget(old);
+    final draft = widget.draft ?? '';
+    if (draft == (old.draft ?? '')) return;
+    if (draft == _left || draft == _text.text) {
+      _left = null;
+      _loaded = draft;
+    } else if (_untouched) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_untouched) return;
+        _loaded = draft;
+        write(draft);
+      });
+    }
   }
 
   @override
   void dispose() {
     _app.dispose();
     _leaving.cancel();
-    widget.onLeave(_text.text);
+    _leave();
     _text.dispose();
     super.dispose();
   }
@@ -851,20 +949,6 @@ class _ComposerState extends State<Composer> {
     if (_text.text.trim() != line) return false;
     _text.clear();
     return true;
-  }
-
-  Future<void> _sendLater() async {
-    final schedule = widget.onSendLater!;
-    final at = await pickSendTime(context);
-    if (at == null || !mounted) return;
-    // What was wrong the last time.
-    ScaffoldMessenger.of(context).removeCurrentSnackBar();
-    setState(() => _scheduling = true);
-    final text = _text.text;
-    final taken = await schedule(text, at);
-    if (!mounted) return;
-    if (taken) clear(text.trim());
-    setState(() => _scheduling = false);
   }
 
   /// Something is written or attached, the server takes that much, and all that
@@ -932,7 +1016,10 @@ class _ComposerState extends State<Composer> {
                   child: Focus(
                     canRequestFocus: false,
                     skipTraversal: true,
-                    onFocusChange: (inside) => widget.onChanged?.call(inside ? _text.text : null),
+                    onFocusChange: (inside) {
+                      _inside = inside;
+                      widget.onChanged?.call(inside ? _text : null);
+                    },
                     child: TextField(
                       controller: _text,
                       onChanged: (text) {
@@ -945,20 +1032,20 @@ class _ComposerState extends State<Composer> {
                       readOnly: widget.busy && widget.onCancelEdit != null,
                       textCapitalization: .sentences,
                       enableInlinePrediction: true,
-                      decoration: InputDecoration(hintText: widget.hint),
+                      decoration: InputDecoration(hintText: widget.hint, hintMaxLines: 1),
                     ),
                   ),
                 ),
                 ValueListenableBuilder(
                   valueListenable: _text,
                   builder: (context, value, _) {
-                    final ready = !_busy && _ready(value.text);
+                    final ready = !widget.busy && _ready(value.text);
                     return _SendButton(
                       saves: widget.onCancelEdit != null,
-                      busy: _busy,
+                      busy: widget.busy,
                       onSend: ready ? _send : null,
                       onLater: ready && widget.onSendLater != null && !isCommand(text: value.text)
-                          ? _sendLater
+                          ? () => widget.onSendLater!(value.text)
                           : null,
                     );
                   },

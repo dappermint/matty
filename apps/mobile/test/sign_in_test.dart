@@ -23,9 +23,11 @@ import 'package:matty/later.dart';
 import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
+import 'package:matty/send_priority.dart';
 import 'package:matty/sign_in.dart';
 import 'package:matty/src/rust/api/actions.dart' as rust;
 import 'package:matty/src/rust/api/rows.dart';
+import 'package:matty/suggestions.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
@@ -345,6 +347,77 @@ void main() {
     unawaited(core.download(file.id, file.name).then((there) => path = there));
     await waitFor(tester, () => path != null);
     expect(File(path!).readAsStringSync(), 'Bring the plans.');
+    core.dispose();
+  });
+
+  testWidgets('a draft from another device stays as it is there', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    Future<void> open() async {
+      await tester.tap(find.text('Town Square'));
+      await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    final box = find.descendant(of: find.byType(Composer), matching: find.byType(TextField));
+    String written() => tester.widget<TextField>(box).controller!.text;
+    String? kept() => core.draft('town', '')?.text;
+
+    // It comes into a box nobody typed in, changes there, and goes.
+    await open();
+    server.draft('town', 'From the desk');
+    await waitFor(tester, () => written() == 'From the desk');
+    server.draft('town', 'From the desk again');
+    await waitFor(tester, () => written() == 'From the desk again');
+    server.draft('town', '');
+    await waitFor(tester, () => written().isEmpty);
+
+    // Leaving changes nothing, though the box has not shown the newest.
+    server.draft('town', 'One');
+    await waitFor(tester, () => kept() == 'One');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(kept(), 'One');
+    await open();
+    server.draft('town', '', files: const []);
+    await waitFor(tester, () => kept() == null);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(kept(), isNull);
+
+    // What was typed here stays, and is kept.
+    await open();
+    await tester.enterText(box, 'Typed here');
+    server.draft('town', 'Meanwhile');
+    await waitFor(tester, () => kept() == 'Meanwhile');
+    expect(written(), 'Typed here');
+    await tester.pageBack();
+    await waitFor(tester, () => kept() == 'Typed here');
+    await tester.pumpAndSettle();
+
+    // Also when it was emptied.
+    await open();
+    await tester.enterText(box, '');
+    await tester.pageBack();
+    await waitFor(tester, () => kept() == null);
+    core.dispose();
+  });
+
+  testWidgets('files of a draft go with the message, once', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    server.draft('town', 'With a file', files: const ['plans']);
+    await waitFor(tester, () => core.draft('town', '')?.files.length == 1);
+    expect(core.attached('town', ''), hasLength(1));
+
+    // The draft has it until the phone hears that it is gone.
+    expect(core.takeAttached('town', ''), ['plans']);
+    expect(core.draft('town', '')?.files, hasLength(1));
+    expect(core.attached('town', ''), isEmpty);
     core.dispose();
   });
 
@@ -1673,6 +1746,294 @@ void main() {
     await tester.tap(find.byTooltip('Send').last);
     await waitFor(tester, () => find.textContaining('not found.').evaluate().isNotEmpty);
     expect(tester.takeException(), isNull);
+    core.dispose();
+  });
+
+  testWidgets('people, channels and emoji are suggested while typing', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await begin(tester);
+    server.without('design', 'cyd');
+    server.groups = ['crew'];
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    final box = find.descendant(of: find.byType(Composer), matching: find.byType(TextField));
+    TextEditingValue value() => tester.widget<TextField>(box).controller!.value;
+    final list = find.byType(SuggestionList);
+    List<String> values() => [
+      if (list.evaluate().isNotEmpty)
+        for (final row in tester.widget<SuggestionList>(list).rows) row.value,
+    ];
+    Finder row(String text) => find.descendant(of: list, matching: find.text(text));
+    void type(String before, [String after = '']) => tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: '$before$after',
+        selection: .collapsed(offset: before.length),
+      ),
+    );
+
+    // Those in the channel first, then those who are not, then everyone.
+    await tester.tap(box);
+    await tester.pump();
+    final field = tester.getRect(box);
+    type('Hi @', 'and all');
+    await waitFor(tester, () => values().contains('@cyd'));
+    type('Hi ', 'and all');
+    type('Hi @', 'and all');
+    await tester.pump();
+    expect(values(), ['@bea', '@cyd', '@crew', '@here', '@channel', '@all']);
+    expect(row('Bea Ortiz'), findsOneWidget);
+    expect(row('@bea'), findsOneWidget);
+    expect(row('Not in this channel · @cyd'), findsOneWidget);
+    expect(tester.getRect(list).height, lessThan(5 * 52 + 2));
+    expect(tester.getRect(box), field);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+    // It takes the place of the word at the cursor, and the keyboard stays.
+    await tester.tap(row('Bea Ortiz'));
+    await tester.pump();
+    expect(value().text, 'Hi @bea and all');
+    expect(value().selection.baseOffset, 'Hi @bea '.length);
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(list, findsNothing);
+
+    // What the server adds late moves nothing.
+    final looked = Completer<void>();
+    server.looking = looked.future;
+    type('@b');
+    await waitFor(tester, () => row('Bea Ortiz').evaluate().isNotEmpty);
+    type('@c');
+    await waitFor(tester, () => values().contains('@crew'));
+    final crew = tester.getRect(row('@crew'));
+    looked.complete();
+    server.looking = null;
+    await waitFor(tester, () => values().contains('@cyd'));
+    expect(tester.getRect(row('@crew')), crew);
+
+    // Channels, and those of the team the user is not in.
+    type('See ~');
+    await waitFor(tester, () => values().contains('~lunch'));
+    expect(row('Not joined · ~lunch'), findsOneWidget);
+    type('See ~des');
+    await tester.pump();
+    expect(values(), ['~design']);
+    await tester.tap(row('Design'));
+    await tester.pump();
+    expect(value().text, 'See ~design ');
+
+    // Emoji go in as what they are.
+    type(':t');
+    await tester.pump();
+    expect(list, findsNothing);
+    type(':tad');
+    await tester.pump();
+    expect(values().first, '🎉');
+    await tester.tap(row(':tada:'));
+    await tester.pump();
+    expect(value().text, '🎉 ');
+
+    // Not in code, in an address, or once the user leaves the box.
+    for (final text in ['`x @b', 'mail ada@b', '@b ']) {
+      type(text);
+      await tester.pump();
+      expect(list, findsNothing, reason: text);
+    }
+    type('@b');
+    await waitFor(tester, () => list.evaluate().isNotEmpty);
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    await tester.pump();
+    expect(list, findsNothing);
+    semantics.dispose();
+    core.dispose();
+  });
+
+  testWidgets('suggestions come in replies and edits, and large text fits', (tester) async {
+    await begin(tester);
+    server
+      ..denied.add('use_channel_mentions')
+      ..say('ada', 'town', 'My words', root: 'post0');
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => shows('1 reply'));
+    await tester.tap(find.text('1 reply'));
+    await waitFor(tester, () => shows('Thread'));
+    await tester.pumpAndSettle();
+    final box = find.byType(TextField).last;
+    final list = find.byType(SuggestionList);
+    Finder row(String text) => find.descendant(of: list, matching: find.text(text));
+    await tester.enterText(box, 'ok @be');
+    await waitFor(tester, () => row('Bea Ortiz').evaluate().isNotEmpty);
+    await tester.tap(row('Bea Ortiz'));
+    await tester.pump();
+    expect(tester.widget<TextField>(box).controller!.text, 'ok @bea ');
+
+    // The list goes with the box it is for.
+    await tester.enterText(box, 'ok @be');
+    await waitFor(tester, () => list.evaluate().isNotEmpty);
+    await tester.longPress(find.textContaining('My words', findRichText: true).last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit message'));
+    await tester.tap(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    expect(list, findsNothing);
+    await tester.enterText(find.byType(TextField).last, 'My @cy');
+    await waitFor(tester, () => row('Cyd Moreau').evaluate().isNotEmpty);
+    await tester.tap(row('Cyd Moreau'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
+    await waitFor(tester, () => find.byTooltip('Save').evaluate().isEmpty);
+    await waitFor(
+      tester,
+      () => find.textContaining('My @cyd', findRichText: true).evaluate().isNotEmpty,
+    );
+
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '@');
+    await waitFor(tester, () => list.evaluate().isNotEmpty);
+    // It would notify no one here.
+    final rows = tester.widget<SuggestionList>(list).rows;
+    expect(rows.map((row) => row.value), isNot(contains('@here')));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    expect(tester.takeException(), isNull);
+    core.dispose();
+  });
+
+  testWidgets('a message to many asks first, and whom it missed can be added', (tester) async {
+    await begin(tester);
+    server
+      ..asksFirst = true
+      ..crowd = 40
+      ..without('design', 'cyd');
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('42 members'));
+    final box = find.descendant(of: find.byType(Composer), matching: find.byType(TextField));
+    String written() => tester.widget<TextField>(box).controller!.text;
+    await tester.enterText(box, 'Lunch, @channel!');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(find.text('Notify everyone in this channel?'), findsOneWidget);
+    expect(find.text('@all, @channel and @here notify all 42 members.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(written(), 'Lunch, @channel!');
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(written(), isEmpty);
+    await waitFor(
+      tester,
+      () => find.textContaining('Lunch, ', findRichText: true).evaluate().isNotEmpty,
+    );
+
+    // In code it mentions no one.
+    await tester.enterText(box, 'Say `@channel`');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    expect(written(), isEmpty);
+
+    server.missed('design', 'cyd');
+    await waitFor(tester, () => shows('Only visible to you'));
+    await tester.tap(find.text('Add'));
+    await waitFor(tester, () => shows('43 members'));
+    expect(shows('Only visible to you'), isFalse);
+    core.dispose();
+  });
+
+  testWidgets('a message to many asks before it is sent later, and all fits', (tester) async {
+    await begin(tester);
+    server
+      ..planAhead()
+      ..asksFirst = true
+      ..crowd = 40;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.scheduled.length == 3);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => shows('43 members'));
+    await tester.pumpAndSettle();
+    final box = find.descendant(of: find.byType(Composer), matching: find.byType(TextField));
+    String written() => tester.widget<TextField>(box).controller!.text;
+    Future<void> later() async {
+      await tester.longPress(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Tomorrow at'));
+      await tester.pumpAndSettle();
+      expect(find.text('Notify everyone in this channel?'), findsOneWidget);
+    }
+
+    const urgent = SendPriority(level: .urgent, ack: false);
+    core.prioritize('town', urgent);
+    await tester.enterText(box, 'Lunch, @channel!');
+    await tester.pump();
+    for (final ask in [
+      later,
+      () async {
+        await tester.tap(find.byTooltip('Send'));
+        await tester.pumpAndSettle();
+      },
+    ]) {
+      await ask();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(written(), 'Lunch, @channel!');
+      expect(shows('Urgent'), isTrue);
+      expect(core.priorities['town'], urgent);
+    }
+    expect(server.scheduled, hasLength(3));
+    await later();
+    await tester.tap(find.text('Send'));
+    await waitFor(tester, () => core.scheduledIn('town', '').length == 2 && written().isEmpty);
+    expect(core.priorities, isEmpty);
+    expect(server.scheduled.values.last['metadata'], {
+      'priority': containsPair('priority', 'urgent'),
+    });
+
+    // The suggestions, the line, the priority and the box, over the keyboard of
+    // a small phone with large text.
+    core.prioritize('town', const SendPriority(level: .urgent, ack: true));
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 253);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final list = find.byType(SuggestionList);
+    final line = tester.getRect(find.byType(ScheduledLine));
+    final tag = tester.getRect(find.byType(PriorityTag));
+    await tester.enterText(box, '@');
+    await waitFor(tester, () => list.evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    // The list covers the line, and moves nothing.
+    expect(tester.getRect(find.byType(ScheduledLine)), line);
+    expect(tester.getRect(find.byType(PriorityTag)), tag);
+    expect(tester.getRect(list).bottom, lessThanOrEqualTo(tag.top));
+    expect(tester.getRect(list).height, greaterThan(12 + 2 * 40));
+    expect(tester.getRect(box).bottom, lessThanOrEqualTo(568 - 253));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.descendant(of: list, matching: find.text('Bea Ortiz')));
+    await tester.pumpAndSettle();
+    expect(written(), '@bea ');
+    expect(list, findsNothing);
     core.dispose();
   });
 

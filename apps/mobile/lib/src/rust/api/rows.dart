@@ -9,6 +9,8 @@ import 'integrations.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+
+import 'suggestions.dart';
 part 'rows.freezed.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
@@ -926,6 +928,22 @@ sealed class CoreEvent with _$CoreEvent {
     /// The commands.
     required List<CommandRow> rows,
   }) = CoreEvent_Commands;
+
+  /// The suggestions for the word being typed, now that the server has added
+  /// its own.
+  const factory CoreEvent.suggestions({
+    /// The channel.
+    required String channelId,
+
+    /// The thread, or empty.
+    required String rootId,
+
+    /// What was in the box up to the cursor.
+    required String before,
+
+    /// The suggestions.
+    required List<Suggestion> rows,
+  }) = CoreEvent_Suggestions;
 
   /// The server ran a command, or did not.
   const factory CoreEvent.commandRan({
@@ -2012,6 +2030,10 @@ class PostRow {
   /// Only the user can see it, until they dismiss it.
   final bool private;
 
+  /// The people it mentions who are not in the channel, when the user may add
+  /// them.
+  final List<String> toAdd;
+
   /// The user saved it.
   final bool saved;
 
@@ -2067,6 +2089,7 @@ class PostRow {
     required this.canFlag,
     required this.system,
     required this.private,
+    required this.toAdd,
     required this.saved,
     required this.pinned,
     required this.following,
@@ -2101,6 +2124,7 @@ class PostRow {
       canFlag.hashCode ^
       system.hashCode ^
       private.hashCode ^
+      toAdd.hashCode ^
       saved.hashCode ^
       pinned.hashCode ^
       following.hashCode ^
@@ -2137,6 +2161,7 @@ class PostRow {
           canFlag == other.canFlag &&
           system == other.system &&
           private == other.private &&
+          toAdd == other.toAdd &&
           saved == other.saved &&
           pinned == other.pinned &&
           following == other.following &&

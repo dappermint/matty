@@ -282,6 +282,12 @@ pub fn find_addable(channel_id: String) {
     session().find_addable(channel_id);
 }
 
+/// Adds the people to the channel that `PostRow::to_add` of a message names.
+#[frb(sync)]
+pub fn add_mentioned(post_id: String) {
+    session().add_mentioned(&post_id);
+}
+
 /// Adds people to a channel. Its members are sent again after that.
 pub fn add_members(channel_id: String, user_ids: Vec<String>) {
     session().add_members(channel_id, user_ids);

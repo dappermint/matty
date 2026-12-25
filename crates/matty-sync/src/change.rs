@@ -673,10 +673,14 @@ pub enum ChangeSet {
     /// [`Request::SuggestPeople`](crate::Request::SuggestPeople), channel
     /// members first. Empty when no one does or the server could not say.
     Suggested {
+        /// The channel it was asked for.
+        channel_id: Option<String>,
         /// What was asked.
         term: String,
         /// The matches.
         users: Arc<[User]>,
+        /// How many of them, from the first, are in that channel.
+        members: usize,
     },
     /// What a link in a message points at: the answer to
     /// [`Command::ResolveLink`](crate::Command::ResolveLink). `None` when
