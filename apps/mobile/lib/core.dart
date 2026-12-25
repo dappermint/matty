@@ -129,6 +129,9 @@ class MattyCore extends ChangeNotifier {
   CoreEvent_Found? found;
   List<ActivityRow>? saved;
 
+  /// What the user's messages said before they were edited, by message id.
+  final versions = <String, List<Version>>{};
+
   /// More about the open channels, by channel id.
   final about = <String, ChannelAbout>{};
 
@@ -452,6 +455,7 @@ class MattyCore extends ChangeNotifier {
     _stopTimers();
     members.clear();
     about.clear();
+    versions.clear();
     notLoaded.clear();
     pinned.clear();
     files.clear();
@@ -558,6 +562,8 @@ class MattyCore extends ChangeNotifier {
         saved = event.rows;
       case CoreEvent_About():
         about[event.channelId] = event.about;
+      case CoreEvent_Versions():
+        versions[event.postId] = event.rows;
       case CoreEvent_Pinned():
         pinned[event.channelId] = event.rows;
       case CoreEvent_Devices():
@@ -927,6 +933,8 @@ class MattyCore extends ChangeNotifier {
   Future<bool> schedule(String channelId, String rootId, String text, DateTime at) async {
     final here = workspace;
     final before = {for (final row in scheduled) row.id};
+    // More can be written and attached meanwhile, and that stays.
+    final files = [...attached(channelId, rootId)];
     var refused = false;
     final refusals = _notScheduled.stream.listen((_) {
       refused = true;
@@ -938,7 +946,7 @@ class MattyCore extends ChangeNotifier {
         rootId: rootId,
         message: text,
         fileIds: [
-          for (final file in attached(channelId, rootId))
+          for (final file in files)
             if (file.state case Transfer_Done(:final result)) result,
         ],
         at: at.millisecondsSinceEpoch,
@@ -949,10 +957,21 @@ class MattyCore extends ChangeNotifier {
     await until(() => refused || workspace != here || taken(), const Duration(seconds: 40));
     unawaited(refusals.cancel());
     if (_disposed || workspace != here || !taken()) return false;
-    takeAttached(channelId, rootId);
+    _attached[(channelId, rootId)]?.removeWhere(files.contains);
     if (rootId.isEmpty) priorities.remove(channelId);
     // Also what was kept when the user left meanwhile.
-    unawaited(rust.saveDraft(channelId: channelId, rootId: rootId, text: '', fileIds: const []));
+    final kept = draft(channelId, rootId)?.text ?? '';
+    unawaited(
+      rust.saveDraft(
+        channelId: channelId,
+        rootId: rootId,
+        text: kept.trim() == text.trim() ? '' : kept,
+        fileIds: [
+          for (final file in _attached[(channelId, rootId)] ?? const <Attachment>[])
+            if (file.state case Transfer_Done(:final result)) result,
+        ],
+      ),
+    );
     notifyListeners();
     return true;
   }

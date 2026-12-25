@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart' show CustomSemanticsAction, RenderSliver
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bookmarks.dart';
 import 'channels.dart';
 import 'commands.dart';
 import 'core.dart';
@@ -182,6 +183,11 @@ class _ConversationState extends State<Conversation> {
   /// There were messages once. A thread that has none after that was deleted.
   bool _shown = false;
 
+  /// Whether the channel's bookmarks are above its messages. They can arrive
+  /// after the screen opened, and then come in only where nothing moves: over
+  /// messages that hang from the bottom.
+  bool? _hasBookmarks;
+
   late final MattyCore _core;
 
   /// The workspace this is in. Another can open while this screen closes.
@@ -246,6 +252,10 @@ class _ConversationState extends State<Conversation> {
     super.didChangeDependencies();
     Core.of(context);
     _look();
+    if (_hasBookmarks == null || _center == null) {
+      _hasBookmarks =
+          !_isThread && (_core.about[widget.channel.id]?.bookmarks.rows.isNotEmpty ?? false);
+    }
     final posts = _posts ?? const [];
     _shown |= posts.isNotEmpty;
     _placeScheduled(posts);
@@ -444,6 +454,7 @@ class _ConversationState extends State<Conversation> {
       ),
       body: Column(
         children: [
+          if (_hasBookmarks!) BookmarksBar(channel.id),
           Expanded(
             child: Stack(
               fit: .expand,
@@ -849,9 +860,10 @@ class _ComposerState extends State<Composer> {
     // What was wrong the last time.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     setState(() => _scheduling = true);
-    final taken = await schedule(_text.text, at);
+    final text = _text.text;
+    final taken = await schedule(text, at);
     if (!mounted) return;
-    if (taken) _text.clear();
+    if (taken) clear(text.trim());
     setState(() => _scheduling = false);
   }
 
@@ -898,11 +910,14 @@ class _ComposerState extends State<Composer> {
             ),
             if (widget.problem case final problem?)
               Container(
-                alignment: .centerLeft,
-                padding: const .fromLTRB(10, 0, 10, 8),
+                padding: const .fromLTRB(10, 2, 10, 8),
                 // The server can say a lot, and the box has to stay on screen.
                 constraints: const BoxConstraints(maxHeight: 96),
-                child: SingleChildScrollView(child: Problem(problem)),
+                child: Align(
+                  alignment: .centerLeft,
+                  heightFactor: 1,
+                  child: SingleChildScrollView(child: Problem(problem)),
+                ),
               ),
             Row(
               crossAxisAlignment: .end,
@@ -926,8 +941,8 @@ class _ComposerState extends State<Composer> {
                       minLines: 1,
                       maxLines: 6,
                       autofocus: widget.onCancelEdit != null,
-                      // Not while a command runs: this closes the keyboard.
-                      readOnly: _scheduling || widget.busy && widget.onCancelEdit != null,
+                      // Only while a changed message is saved: this closes the keyboard.
+                      readOnly: widget.busy && widget.onCancelEdit != null,
                       textCapitalization: .sentences,
                       enableInlinePrediction: true,
                       decoration: InputDecoration(hintText: widget.hint),
