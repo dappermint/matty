@@ -121,6 +121,13 @@ exception.
 before each build. It compiles `crates/matty-mobile` for the phone and puts the
 library in the app. There is no CocoaPods or Gradle setup for it.
 
+**Android checks certificates in Java,** which Rust calls through
+`rustls-platform-verifier`. Its Kotlin half comes from the maintainers' own
+Maven repository, in the version that `Cargo.lock` names
+(`android/app/build.gradle.kts`). `MainActivity.kt` hands Rust the app's
+context (`src/android.rs`) before anything connects; without that, the first
+HTTPS connection fails. R8 must keep the Kotlin half (`proguard-rules.pro`).
+
 ## Signing in
 
 `api/account.rs` finds the server, signs in, and answers with an account: a
@@ -176,7 +183,7 @@ Rules:
 
 | Works | Not there yet |
 | --- | --- |
-| Signing in with a password (the server's own or AD/LDAP), a code, the server's own page or a token; staying signed in; more than one server, with what is unread on each; signing out | HTTPS on Android: `rustls-platform-verifier` needs its Android setup first |
+| Signing in with a password (the server's own or AD/LDAP), a code, the server's own page or a token; staying signed in; more than one server, with what is unread on each; signing out | On Android, a certificate authority the user added to the phone |
 | The user's status, availability, picture, name and job title; light or dark; changing the password; the devices they are signed in on, and signing them out; multi-factor authentication and personal access tokens; what notifies them, and their keywords | Authorized apps |
 | Teams, sections, channels, direct messages, with unread and mention counts; opening on the team used last; favorites, muting and what a channel notifies the phone about | Words that notify in one channel |
 | Browsing, joining, creating, renaming, archiving and leaving channels, reading archived ones and bringing them back, making one private or public, their purpose, header and pinned messages; who is in one, adding and removing people, choosing its admins; only what the user's roles allow | |
