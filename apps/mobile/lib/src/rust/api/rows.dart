@@ -13,7 +13,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'suggestions.dart';
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -158,6 +158,9 @@ class ActivityRow {
   /// Its text links to a web page.
   final bool hasLinks;
 
+  /// How it is marked, when it is.
+  final SendPriority? priority;
+
   /// Its text on one line, without links. Empty when it is only files or
   /// an integration's cards.
   final List<Span> spans;
@@ -178,6 +181,7 @@ class ActivityRow {
     required this.inThread,
     required this.hasFiles,
     required this.hasLinks,
+    this.priority,
     required this.spans,
   });
 
@@ -198,6 +202,7 @@ class ActivityRow {
       inThread.hashCode ^
       hasFiles.hashCode ^
       hasLinks.hashCode ^
+      priority.hashCode ^
       spans.hashCode;
 
   @override
@@ -220,6 +225,7 @@ class ActivityRow {
           inThread == other.inThread &&
           hasFiles == other.hasFiles &&
           hasLinks == other.hasLinks &&
+          priority == other.priority &&
           spans == other.spans;
 }
 
@@ -1180,6 +1186,18 @@ sealed class CoreEvent with _$CoreEvent {
     required List<DraftRow> rows,
   }) = CoreEvent_Drafts;
 
+  /// What the server sends for the user later, soonest first.
+  const factory CoreEvent.scheduled({
+    /// The messages.
+    required List<ScheduledRow> rows,
+  }) = CoreEvent_Scheduled;
+
+  /// The server did not take what `schedule_message` gave it.
+  const factory CoreEvent.notScheduled({
+    /// Why, in a sentence.
+    required String message,
+  }) = CoreEvent_NotScheduled;
+
   /// The people `load_people` asked for, by name.
   const factory CoreEvent.people({
     /// Everyone but the signed-in user.
@@ -1442,7 +1460,7 @@ sealed class DisplayChange with _$DisplayChange {
       DisplayChange_GroupUnreads;
 }
 
-/// A file that goes with a draft.
+/// A file that goes with a draft or a scheduled message.
 class DraftFile {
   /// Its id on the server, for `send_message` and `save_draft`.
   final String id;
@@ -1872,6 +1890,15 @@ class Me {
   /// The server lets people set custom statuses.
   final bool hasStatuses;
 
+  /// The server sends messages later for them.
+  final bool canSchedule;
+
+  /// They may mark a message as important or urgent.
+  final bool canPrioritize;
+
+  /// They may ask those who read a message to say so.
+  final bool canAskAck;
+
   /// The most characters the server takes in a message.
   final int longestMessage;
 
@@ -1895,6 +1922,9 @@ class Me {
     this.presence,
     this.status,
     required this.hasStatuses,
+    required this.canSchedule,
+    required this.canPrioritize,
+    required this.canAskAck,
     required this.longestMessage,
     required this.server,
   });
@@ -1919,6 +1949,9 @@ class Me {
       presence.hashCode ^
       status.hashCode ^
       hasStatuses.hashCode ^
+      canSchedule.hashCode ^
+      canPrioritize.hashCode ^
+      canAskAck.hashCode ^
       longestMessage.hashCode ^
       server.hashCode;
 
@@ -1943,6 +1976,9 @@ class Me {
           presence == other.presence &&
           status == other.status &&
           hasStatuses == other.hasStatuses &&
+          canSchedule == other.canSchedule &&
+          canPrioritize == other.canPrioritize &&
+          canAskAck == other.canAskAck &&
           longestMessage == other.longestMessage &&
           server == other.server;
 }
@@ -2796,6 +2832,100 @@ sealed class RichBlock with _$RichBlock {
 
   /// A horizontal line.
   const factory RichBlock.rule() = RichBlock_Rule;
+}
+
+/// A message the server sends for the user later.
+class ScheduledRow {
+  /// Which one, for `change_scheduled` and the like.
+  final String id;
+
+  /// The channel it goes to.
+  final String channelId;
+
+  /// The same, unless the user can no longer open it.
+  final ChannelRow? channel;
+
+  /// The thread it replies to, or empty.
+  final String rootId;
+
+  /// What it says, as written.
+  final String text;
+
+  /// What goes with it.
+  final List<DraftFile> files;
+
+  /// How it is marked, when it is.
+  final SendPriority? priority;
+
+  /// When it is sent, in milliseconds since 1970.
+  final PlatformInt64 at;
+
+  /// Why it could not be sent then.
+  final String? problem;
+
+  const ScheduledRow({
+    required this.id,
+    required this.channelId,
+    this.channel,
+    required this.rootId,
+    required this.text,
+    required this.files,
+    this.priority,
+    required this.at,
+    this.problem,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      channelId.hashCode ^
+      channel.hashCode ^
+      rootId.hashCode ^
+      text.hashCode ^
+      files.hashCode ^
+      priority.hashCode ^
+      at.hashCode ^
+      problem.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScheduledRow &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          channelId == other.channelId &&
+          channel == other.channel &&
+          rootId == other.rootId &&
+          text == other.text &&
+          files == other.files &&
+          priority == other.priority &&
+          at == other.at &&
+          problem == other.problem;
+}
+
+/// How a message is marked by who writes it. Replies have none.
+class SendPriority {
+  /// The label it gets.
+  final Priority? level;
+
+  /// It asks those who read it to say so.
+  final bool ack;
+
+  const SendPriority({this.level, required this.ack});
+
+  static Future<SendPriority> default_() =>
+      RustLib.instance.api.crateApiRowsSendPriorityDefault();
+
+  @override
+  int get hashCode => level.hashCode ^ ack.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SendPriority &&
+          runtimeType == other.runtimeType &&
+          level == other.level &&
+          ack == other.ack;
 }
 
 /// A run of text in one style.

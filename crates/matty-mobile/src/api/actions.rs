@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 
 use flutter_rust_bridge::frb;
+use matty_api::models::{ScheduledMetadata, ScheduledPost};
 use matty_sync::{BookmarkCommand, Command, ImageSize, Listing, MAX_BOOKMARK_NAME, Request};
 
 use super::rows::{
     BookmarkProblem, ChannelRow, CoreEvent, EmojiChoice, FlagForm, ForwardHome, LinkStep,
-    NotifyChange, PersonRow,
+    NotifyChange, PersonRow, SendPriority,
 };
 use crate::frb_generated::StreamSink;
 use crate::session::{self, session};
@@ -339,7 +340,14 @@ pub fn close_thread(root_id: String) {
 
 /// Sends a message, written in Markdown. `root_id` is the thread it replies
 /// to, or empty. `file_ids` are what `upload` answered with.
-pub fn send_message(channel_id: String, root_id: String, message: String, file_ids: Vec<String>) {
+pub fn send_message(
+    channel_id: String,
+    root_id: String,
+    message: String,
+    file_ids: Vec<String>,
+    priority: Option<SendPriority>,
+) {
+    let priority = session::priority(priority, &root_id).map(Box::new);
     session::send(Command::SendPost {
         pending_post_id: String::new(),
         channel_id,
@@ -348,9 +356,47 @@ pub fn send_message(channel_id: String, root_id: String, message: String, file_i
         file_ids,
         local_files: Vec::new(),
         props: HashMap::new(),
-        priority: None,
+        priority,
         kind: String::new(),
     });
+}
+
+/// Has the server send a message at a time in milliseconds since 1970.
+/// `CoreEvent::Scheduled` lists it then, or `CoreEvent::NotScheduled` says why
+/// not.
+pub fn schedule_message(
+    channel_id: String,
+    root_id: String,
+    message: String,
+    file_ids: Vec<String>,
+    at: i64,
+    priority: Option<SendPriority>,
+) {
+    let priority = session::priority(priority, &root_id);
+    session::send(Command::Schedule(Box::new(ScheduledPost {
+        channel_id,
+        root_id,
+        message,
+        file_ids,
+        scheduled_at: at,
+        metadata: ScheduledMetadata { priority },
+        ..ScheduledPost::default()
+    })));
+}
+
+/// Changes a scheduled message's text and time.
+pub fn change_scheduled(id: String, message: String, at: i64) {
+    session().change_scheduled(&id, message, at);
+}
+
+/// Sends a scheduled message now instead.
+pub fn send_scheduled_now(id: String) {
+    session::send(Command::SendScheduledNow { id });
+}
+
+/// Deletes a scheduled message, so that it is never sent.
+pub fn delete_scheduled(id: String) {
+    session::send(Command::DeleteScheduled { id });
 }
 
 /// What reporting a message in the open team asks, or null when the server
@@ -382,7 +428,7 @@ pub fn forward_home(post_id: String) -> Option<ForwardHome> {
 pub fn forward_message(post_id: String, channel_id: String, comment: String) {
     let link = session().link_to(&post_id);
     let message = matty_sync::forward::message(&comment, &link);
-    send_message(channel_id, String::new(), message, Vec::new());
+    send_message(channel_id, String::new(), message, Vec::new(), None);
 }
 
 /// Changes a message's text. The row changes once the server has it.

@@ -302,12 +302,52 @@ Future<void> sendMessage({
   required String rootId,
   required String message,
   required List<String> fileIds,
+  SendPriority? priority,
 }) => RustLib.instance.api.crateApiActionsSendMessage(
   channelId: channelId,
   rootId: rootId,
   message: message,
   fileIds: fileIds,
+  priority: priority,
 );
+
+/// Has the server send a message at a time in milliseconds since 1970.
+/// `CoreEvent::Scheduled` lists it then, or `CoreEvent::NotScheduled` says why
+/// not.
+Future<void> scheduleMessage({
+  required String channelId,
+  required String rootId,
+  required String message,
+  required List<String> fileIds,
+  required PlatformInt64 at,
+  SendPriority? priority,
+}) => RustLib.instance.api.crateApiActionsScheduleMessage(
+  channelId: channelId,
+  rootId: rootId,
+  message: message,
+  fileIds: fileIds,
+  at: at,
+  priority: priority,
+);
+
+/// Changes a scheduled message's text and time.
+Future<void> changeScheduled({
+  required String id,
+  required String message,
+  required PlatformInt64 at,
+}) => RustLib.instance.api.crateApiActionsChangeScheduled(
+  id: id,
+  message: message,
+  at: at,
+);
+
+/// Sends a scheduled message now instead.
+Future<void> sendScheduledNow({required String id}) =>
+    RustLib.instance.api.crateApiActionsSendScheduledNow(id: id);
+
+/// Deletes a scheduled message, so that it is never sent.
+Future<void> deleteScheduled({required String id}) =>
+    RustLib.instance.api.crateApiActionsDeleteScheduled(id: id);
 
 /// What reporting a message in the open team asks, or null when the server
 /// takes no reports there.

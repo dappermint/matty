@@ -264,6 +264,16 @@ pub enum CoreEvent {
         /// The drafts.
         rows: Vec<DraftRow>,
     },
+    /// What the server sends for the user later, soonest first.
+    Scheduled {
+        /// The messages.
+        rows: Vec<ScheduledRow>,
+    },
+    /// The server did not take what `schedule_message` gave it.
+    NotScheduled {
+        /// Why, in a sentence.
+        message: String,
+    },
     /// The people `load_people` asked for, by name.
     People {
         /// Everyone but the signed-in user.
@@ -408,6 +418,12 @@ pub struct Me {
     pub status: Option<StatusLine>,
     /// The server lets people set custom statuses.
     pub has_statuses: bool,
+    /// The server sends messages later for them.
+    pub can_schedule: bool,
+    /// They may mark a message as important or urgent.
+    pub can_prioritize: bool,
+    /// They may ask those who read a message to say so.
+    pub can_ask_ack: bool,
     /// The most characters the server takes in a message.
     pub longest_message: i32,
     /// The server's address without `https://`.
@@ -613,7 +629,39 @@ pub struct DraftRow {
     pub at: i64,
 }
 
-/// A file that goes with a draft.
+/// How a message is marked by who writes it. Replies have none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SendPriority {
+    /// The label it gets.
+    pub level: Option<Priority>,
+    /// It asks those who read it to say so.
+    pub ack: bool,
+}
+
+/// A message the server sends for the user later.
+#[derive(Clone, Debug)]
+pub struct ScheduledRow {
+    /// Which one, for `change_scheduled` and the like.
+    pub id: String,
+    /// The channel it goes to.
+    pub channel_id: String,
+    /// The same, unless the user can no longer open it.
+    pub channel: Option<ChannelRow>,
+    /// The thread it replies to, or empty.
+    pub root_id: String,
+    /// What it says, as written.
+    pub text: String,
+    /// What goes with it.
+    pub files: Vec<DraftFile>,
+    /// How it is marked, when it is.
+    pub priority: Option<SendPriority>,
+    /// When it is sent, in milliseconds since 1970.
+    pub at: i64,
+    /// Why it could not be sent then.
+    pub problem: Option<String>,
+}
+
+/// A file that goes with a draft or a scheduled message.
 #[derive(Clone, Debug)]
 pub struct DraftFile {
     /// Its id on the server, for `send_message` and `save_draft`.
@@ -1010,6 +1058,8 @@ pub struct ActivityRow {
     pub has_files: bool,
     /// Its text links to a web page.
     pub has_links: bool,
+    /// How it is marked, when it is.
+    pub priority: Option<SendPriority>,
     /// Its text on one line, without links. Empty when it is only files or
     /// an integration's cards.
     pub spans: Vec<Span>,

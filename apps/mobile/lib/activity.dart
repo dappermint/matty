@@ -5,6 +5,7 @@ import 'core.dart';
 import 'dates.dart';
 import 'message.dart';
 import 'parts.dart';
+import 'priority.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
 
@@ -197,6 +198,8 @@ class const ActivityTile(final ActivityRow row, {super.key}) extends StatelessWi
                         ),
                       ],
                     ),
+                    if (row.priority case SendPriority(:final level, :final ack))
+                      PriorityTag(level, ack: ack),
                     if (row.spans.isEmpty)
                       Text('Attachment', style: text.bodyLarge)
                     else

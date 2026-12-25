@@ -16,7 +16,7 @@ use matty_api::capabilities::{SyncedProfile, service_name};
 use matty_api::models::{
     BookmarkKind, Channel, ChannelBookmark, ChannelMember, CommandResponse, CustomStatus, Draft,
     EmbedKind, FileInfo, FlagConfig, MessageAttachment, NameFormat, OpenDialogRequest, Post,
-    PostEmbed, PostPriority, Session as SignIn, User, display_name_as,
+    PostEmbed, PostPriority, ScheduledPost, Session as SignIn, User, display_name_as,
 };
 use matty_api::ws::ConnectionState;
 use matty_api::{Client, ProfilePatch};
@@ -45,7 +45,8 @@ use crate::api::rows::{
     FileKind, FileRow, FlagForm, ForwardHome, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa,
     MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
     PasswordRules, PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks,
-    ReactionChip, ReplyTo, RichBlock, StatusLine, TeamRights, TeamTab, Transfer, Version, Webhook,
+    ReactionChip, ReplyTo, RichBlock, ScheduledRow, SendPriority, StatusLine, TeamRights, TeamTab,
+    Transfer, Version, Webhook,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
@@ -168,6 +169,30 @@ pub fn send(command: impl Into<Command>) {
     }
 }
 
+/// How a new message is marked, as the server takes it: only what it allows,
+/// and not in a thread.
+pub fn priority(chosen: Option<SendPriority>, root_id: &str) -> Option<PostPriority> {
+    let chosen = chosen.filter(|_| root_id.is_empty())?;
+    let session = current()?;
+    let state = lock(&session.state);
+    allowed_priority(chosen, state.me.can_prioritize, state.me.can_ask_ack)
+}
+
+/// `None` for a message that is not marked at all.
+pub fn allowed_priority(chosen: SendPriority, labels: bool, acks: bool) -> Option<PostPriority> {
+    let priority = PostPriority {
+        priority: match chosen.level {
+            None => "",
+            Some(Priority::Important) => PostPriority::IMPORTANT,
+            Some(Priority::Urgent) => PostPriority::URGENT,
+        }
+        .to_owned(),
+        requested_ack: chosen.ack && acks,
+        persistent_notifications: false,
+    };
+    (labels && priority.is_set()).then_some(priority)
+}
+
 /// The open workspace, if there is one.
 pub fn current() -> Option<Arc<Session>> {
     lock(&SESSION).clone()
@@ -244,6 +269,8 @@ fn open(
             groups: HashSet::new(),
             me: Me {
                 has_statuses: true,
+                can_prioritize: files.is_none(),
+                can_ask_ack: files.is_none(),
                 server: account::host(&server).to_owned(),
                 display: display.last(),
                 ..me
@@ -303,8 +330,6 @@ fn open(
             failed: HashMap::new(),
             edit_limit: None,
             most_reactions: u64::MAX,
-            priorities: files.is_none(),
-            acknowledgements: files.is_none(),
             is_admin: false,
             avatars_asked: HashMap::new(),
             synced_profile: SyncedProfile::default(),
@@ -318,6 +343,7 @@ fn open(
             presence: HashMap::new(),
             previews: HashMap::new(),
             drafts: HashMap::new(),
+            scheduled: Arc::default(),
             members: HashMap::new(),
             channel_words: HashMap::new(),
             new_words: false,
@@ -712,6 +738,24 @@ impl Session {
         self.send(Request::RevokeSession { session_id: id });
     }
 
+    /// Changes the text and time of a scheduled message. One that could not be
+    /// sent is tried again then.
+    pub fn change_scheduled(&self, id: &str, message: String, at: i64) {
+        let post = {
+            let state = lock(&self.state);
+            state.scheduled.iter().find(|post| post.id == id).cloned()
+        };
+        if let Some(post) = post {
+            self.send(Command::Schedule(Box::new(ScheduledPost {
+                message,
+                scheduled_at: at,
+                processed_at: 0,
+                error_code: String::new(),
+                ..post
+            })));
+        }
+    }
+
     /// Asks the server to change something about the user, which it answers
     /// with what they are now. The demo has no server, so it runs `demo`.
     fn change_me(&self, request: Request, demo: impl FnOnce(&mut State)) {
@@ -933,8 +977,6 @@ impl Session {
         lock(&self.state).link_to(post_id)
     }
 
-    /// Only a message in a public channel can go elsewhere, as in the official
-    /// client.
     pub fn flag_form(&self) -> Option<FlagForm> {
         let state = lock(&self.state);
         let config = state.flagging.get(&state.team)?;
@@ -944,6 +986,8 @@ impl Session {
         })
     }
 
+    /// Only a message in a public channel can go elsewhere, as in the official
+    /// client.
     pub fn forward_home(&self, post_id: &str) -> Option<ForwardHome> {
         let mut state = lock(&self.state);
         let here = state.shown_post(post_id)?.channel_id.clone();
@@ -1347,6 +1391,8 @@ struct State {
     previews: HashMap<String, Post>,
     /// By channel and the thread they reply to.
     drafts: HashMap<(String, String), Arc<Draft>>,
+    /// What the server sends for the user later, soonest first.
+    scheduled: Arc<[ScheduledPost]>,
     /// How many people are in each channel that was opened.
     members: HashMap<String, i64>,
     /// Why messages were not sent, by channel and the message's id.
@@ -1356,10 +1402,6 @@ struct State {
     /// How many different emoji a message can have, none where the server
     /// offers no emoji.
     most_reactions: u64,
-    /// The server has labels such as "Urgent".
-    priorities: bool,
-    /// The server lets messages ask for acknowledgements.
-    acknowledgements: bool,
     /// The user may delete what others wrote.
     is_admin: bool,
     /// Words marked in one channel's messages, by channel id, and whether they
@@ -1540,6 +1582,7 @@ impl State {
         let mut saved = false;
         let mut rows = false;
         let mut drafts = false;
+        let mut scheduled = false;
         let mut found = false;
         let mut saved_list = false;
         let mut pinned_list = false;
@@ -1693,6 +1736,9 @@ impl State {
                     self.me.server_version = format!("Mattermost {}, {edition}", server.version);
                     self.me.has_statuses = server.custom_statuses;
                     self.me.has_apps = server.oauth_apps;
+                    self.me.can_schedule = server.scheduled_posts;
+                    self.me.can_prioritize = server.post_priority;
+                    self.me.can_ask_ack = server.post_acknowledgements;
                     self.asks_before_wide = server.confirm_notifications_to_channel;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
@@ -1710,8 +1756,6 @@ impl State {
                     self.edit_limit = server
                         .post_edit_time_limit
                         .and_then(|seconds| i64::try_from(seconds.saturating_mul(1000)).ok());
-                    self.priorities = server.post_priority;
-                    self.acknowledgements = server.post_acknowledgements;
                     self.most_reactions = match server.emoji_picker {
                         true => server.reaction_limit.unwrap_or(u64::MAX),
                         false => 0,
@@ -1748,6 +1792,14 @@ impl State {
                         None => self.drafts.remove(&(channel_id, root_id)),
                     };
                     drafts = true;
+                }
+                ChangeSet::Scheduled(posts) => {
+                    self.scheduled = posts;
+                    scheduled = true;
+                }
+                ChangeSet::Failed(error) if error.action() == Some("schedule message") => {
+                    let message = failure(&error);
+                    events.push(CoreEvent::NotScheduled { message });
                 }
                 ChangeSet::Stats(stats) => {
                     self.members
@@ -2371,6 +2423,10 @@ impl State {
         if home || drafts {
             events.push(self.drafts());
         }
+        // Names of channels and files change these rows too.
+        if scheduled || ((home || drafts) && !self.scheduled.is_empty()) {
+            events.push(self.scheduled());
+        }
         // Reading a channel or learning a name changes these rows too.
         if home || activity {
             events.push(self.activity());
@@ -2768,7 +2824,6 @@ impl State {
 
     fn drafts(&mut self) -> CoreEvent {
         let mut rows = Vec::new();
-        let mut unknown = Vec::new();
         for ((channel_id, root_id), draft) in self.drafts.clone() {
             let Some(channel) = self.channel(&channel_id).cloned() else {
                 continue;
@@ -2776,34 +2831,61 @@ impl State {
             if draft.message.trim().is_empty() && draft.file_ids.is_empty() {
                 continue;
             }
-            unknown.extend(
-                draft
-                    .file_ids
-                    .iter()
-                    .filter(|id| !self.uploaded.contains_key(*id))
-                    .filter(|id| self.files_asked.insert((*id).clone()))
-                    .cloned(),
-            );
-            let files = draft.file_ids.iter().map(|id| self.uploaded_file(id));
-            let files = files.map(|file| DraftFile {
-                image: is_picture(&file).then(|| image_tile(&file)),
-                id: file.id,
-                name: file.name,
-            });
-            let files = files.collect();
             rows.push(DraftRow {
                 channel: self.channel_row(&channel),
                 root_id,
                 text: draft.message.clone(),
-                files,
+                files: self.unsent_files(&draft.file_ids),
                 at: draft.update_at,
             });
         }
+        rows.sort_by_key(|row| std::cmp::Reverse(row.at));
+        CoreEvent::Drafts { rows }
+    }
+
+    fn scheduled(&mut self) -> CoreEvent {
+        let mut rows = Vec::new();
+        for post in self.scheduled.clone().iter() {
+            let channel = self.readable(&post.channel_id);
+            // Its channel can still be on its way.
+            if channel.is_none() && !self.loaded {
+                continue;
+            }
+            rows.push(ScheduledRow {
+                id: post.id.clone(),
+                channel_id: post.channel_id.clone(),
+                channel,
+                root_id: post.root_id.clone(),
+                text: post.message.clone(),
+                files: self.unsent_files(&post.file_ids),
+                priority: self.shown_marks(post.metadata.priority.as_ref()),
+                at: post.scheduled_at,
+                problem: not_posted(&post.error_code).map(str::to_owned),
+            });
+        }
+        CoreEvent::Scheduled { rows }
+    }
+
+    /// The files of a message that is not sent yet. The server is asked for
+    /// those the phone does not know.
+    fn unsent_files(&mut self, ids: &[String]) -> Vec<DraftFile> {
+        let unknown: Vec<String> = ids
+            .iter()
+            .filter(|id| !self.uploaded.contains_key(*id))
+            .filter(|id| self.files_asked.insert((*id).clone()))
+            .cloned()
+            .collect();
         if !unknown.is_empty() {
             self.sync.send(Request::FileInfos { file_ids: unknown });
         }
-        rows.sort_by_key(|row| std::cmp::Reverse(row.at));
-        CoreEvent::Drafts { rows }
+        let files = ids.iter().map(|id| self.uploaded_file(id));
+        files
+            .map(|file| DraftFile {
+                image: is_picture(&file).then(|| image_tile(&file)),
+                id: file.id,
+                name: file.name,
+            })
+            .collect()
     }
 
     fn know_archived(&mut self, channels: &[Channel]) {
@@ -2947,6 +3029,9 @@ impl State {
             status: user.custom_status().as_ref().and_then(status_line),
             has_statuses: self.me.has_statuses,
             has_apps: self.me.has_apps,
+            can_schedule: self.me.can_schedule,
+            can_prioritize: self.me.can_prioritize,
+            can_ask_ack: self.me.can_ask_ack,
             longest_message: self.me.longest_message,
             server: self.me.server.clone(),
         };
@@ -3209,6 +3294,7 @@ impl State {
             unread,
             has_files: !post.file_ids.is_empty(),
             has_links: !matty_markdown::web_links(&matty_markdown::parse(&post.message)).is_empty(),
+            priority: self.shown_marks(post.metadata.priority.as_ref()),
             in_thread: !post.root_id.is_empty(),
             spans: text::one_line(blocks),
         }
@@ -3441,7 +3527,7 @@ impl State {
                 .get(&post.channel_id)
                 .and_then(|failed| failed.get(&post.id))
                 .cloned();
-            let priority = self.priority(post);
+            let priority = self.marks(post.metadata.priority.as_ref()).level;
             // The marks of saved and pinned messages are next to the name.
             let continues = !first_unread
                 && !system
@@ -3557,21 +3643,30 @@ impl State {
         rows
     }
 
-    fn priority(&self, post: &Post) -> Option<Priority> {
-        let label = post.metadata.priority.as_ref()?.priority.as_str();
-        match label {
-            PostPriority::IMPORTANT => Some(Priority::Important),
-            PostPriority::URGENT => Some(Priority::Urgent),
-            _ => None,
+    /// How a message is marked, as far as the server has that.
+    fn marks(&self, priority: Option<&PostPriority>) -> SendPriority {
+        let Some(priority) = priority.filter(|_| self.me.can_prioritize) else {
+            return SendPriority::default();
+        };
+        SendPriority {
+            level: match priority.priority.as_str() {
+                PostPriority::IMPORTANT => Some(Priority::Important),
+                PostPriority::URGENT => Some(Priority::Urgent),
+                _ => None,
+            },
+            ack: priority.requested_ack && self.me.can_ask_ack,
         }
-        .filter(|_| self.priorities)
+    }
+
+    /// The same, for a list. Nothing without any mark.
+    fn shown_marks(&self, priority: Option<&PostPriority>) -> Option<SendPriority> {
+        Some(self.marks(priority)).filter(|marks| *marks != SendPriority::default())
     }
 
     /// Who acknowledged a message that asks for it. `open` is whether that can
     /// change.
     fn acks(&self, post: &Post, open: bool) -> Option<Acknowledgements> {
-        let asked = post.metadata.priority.as_ref()?.requested_ack;
-        if !asked || !self.acknowledgements {
+        if !self.marks(post.metadata.priority.as_ref()).ack {
             return None;
         }
         let own = post.user_id == self.me.id;
@@ -3807,6 +3902,22 @@ fn bookmark(bookmark: &ChannelBookmark) -> Bookmark {
 /// What to tell the user when something they asked for did not happen.
 fn action_done((post_id, action_id): (String, String)) -> CoreEvent {
     CoreEvent::ActionDone { post_id, action_id }
+}
+
+/// Why the server could not send a scheduled message, from its name for it,
+/// in the words of Mattermost's own apps.
+pub fn not_posted(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "" => return None,
+        "channel_archived" => "The channel is archived.",
+        "channel_not_found" => "The channel was deleted.",
+        "user_missing" | "user_deleted" => "That account was deleted.",
+        "no_channel_permission" => "You don't have permission to post there.",
+        "no_channel_member" => "You're no longer in the channel.",
+        "thread_deleted" => "The thread was deleted.",
+        "unable_to_send" | "invalid_post" => "The server couldn't post it.",
+        _ => "Couldn't send",
+    })
 }
 
 fn failure(error: &CommandError) -> String {

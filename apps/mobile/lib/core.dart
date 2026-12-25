@@ -123,6 +123,18 @@ class MattyCore extends ChangeNotifier {
   /// Messages begun and not sent, newest first.
   List<DraftRow> drafts = const [];
 
+  /// What the server sends for the user later, soonest first.
+  List<ScheduledRow> scheduled = const [];
+  final _notScheduled = StreamController<void>.broadcast();
+
+  /// How the message being written in a channel is marked, by channel id.
+  final priorities = <String, SendPriority>{};
+
+  void prioritize(String channelId, SendPriority? priority) {
+    priority == null ? priorities.remove(channelId) : priorities[channelId] = priority;
+    notifyListeners();
+  }
+
   /// What the last search found, and what the user saved. Null until it is
   /// known.
   CoreEvent_Found? found;
@@ -477,6 +489,8 @@ class MattyCore extends ChangeNotifier {
     olderMentionsFailed = false;
     allFrom = null;
     drafts = const [];
+    scheduled = const [];
+    priorities.clear();
     people = const [];
     found = null;
     saved = null;
@@ -648,6 +662,11 @@ class MattyCore extends ChangeNotifier {
         allFrom = event.allFrom;
       case CoreEvent_Drafts():
         _takeDrafts(event.rows);
+      case CoreEvent_Scheduled():
+        scheduled = event.rows;
+      case CoreEvent_NotScheduled():
+        failures.add(event.message);
+        _notScheduled.add(null);
       case CoreEvent_People():
         people = event.rows;
       case CoreEvent_Directory():
@@ -980,6 +999,69 @@ class MattyCore extends ChangeNotifier {
     ];
   }
 
+  /// What the server sends later in a channel, or in the thread [rootId]
+  /// starts there.
+  List<ScheduledRow> scheduledIn(String channelId, String rootId) => [
+    for (final row in scheduled)
+      if (row.channelId == channelId && row.rootId == rootId) row,
+  ];
+
+  /// Has the server send a message [at] a time, with what is attached. False
+  /// when it did not take it: then the draft and the files stay.
+  Future<bool> schedule(String channelId, String rootId, String text, DateTime at) async {
+    final here = workspace;
+    final before = {for (final row in scheduled) row.id};
+    // More can be written and attached meanwhile, and that stays.
+    final draftBefore = draft(channelId, rootId)?.text ?? '';
+    final files = [
+      for (final file in attached(channelId, rootId))
+        if (file.state case Transfer_Done(:final result)) result,
+    ];
+    var refused = false;
+    final refusals = _notScheduled.stream.listen((_) {
+      refused = true;
+      look();
+    });
+    unawaited(
+      rust.scheduleMessage(
+        channelId: channelId,
+        rootId: rootId,
+        message: text,
+        fileIds: files,
+        at: at.millisecondsSinceEpoch,
+        priority: rootId.isEmpty ? priorities[channelId] : null,
+      ),
+    );
+    bool taken() => scheduledIn(channelId, rootId).any((row) => !before.contains(row.id));
+    await until(() => refused || workspace != here || taken(), const Duration(seconds: 40));
+    unawaited(refusals.cancel());
+    if (_disposed || workspace != here || !taken()) return false;
+    final rest = _attached[(channelId, rootId)] = [
+      ...attached(channelId, rootId).where(
+        (file) => switch (file.state) {
+          Transfer_Done(:final result) => !files.contains(result),
+          _ => true,
+        },
+      ),
+    ];
+    if (rootId.isEmpty) priorities.remove(channelId);
+    // Also what was kept when the user left meanwhile.
+    final kept = draft(channelId, rootId)?.text ?? '';
+    unawaited(
+      rust.saveDraft(
+        channelId: channelId,
+        rootId: rootId,
+        text: kept == draftBefore || kept.trim() == text.trim() ? '' : kept,
+        fileIds: [
+          for (final file in rest)
+            if (file.state case Transfer_Done(:final result)) result,
+        ],
+      ),
+    );
+    notifyListeners();
+    return true;
+  }
+
   /// Where files the user opened are, by file id.
   final downloads = <String, Transfer>{};
 
@@ -1012,6 +1094,7 @@ class MattyCore extends ChangeNotifier {
     leaving.close();
     opened.close();
     failures.close();
+    _notScheduled.close();
     passwordChanged.close();
     mfaChanged.close();
     tokenCreated.close();

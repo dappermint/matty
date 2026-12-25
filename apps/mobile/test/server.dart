@@ -187,6 +187,49 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// The message Ada is to be reminded of, and when, in seconds.
   (String, int)? reminder;
 
+  /// Whether the server sends messages later, which takes a license.
+  bool schedules = false;
+
+  /// Whether messages can be marked as important or urgent. To ask for an
+  /// acknowledgement takes a license too.
+  bool prioritizes = true;
+
+  /// How the last message was marked.
+  Object? priority;
+
+  /// What it sends later, by id.
+  final scheduled = <String, Map<String, Object?>>{};
+
+  /// Ada wrote messages for later: one for tomorrow morning in Town Square, a
+  /// reply for the week after, and one that could not be sent.
+  void planAhead() {
+    schedules = true;
+    final now = DateTime.now();
+    DateTime day(int days) => DateTime(now.year, now.month, now.day + days, 9);
+    for (final (channel, root, text, at, problem) in [
+      ('town', '', 'Good morning! The **demo** is at ten.', day(1), ''),
+      ('design', 'post3', 'Any news about the icons?', day(8), ''),
+      ('hiring', '', 'Notes from the interview', day(-1), 'no_channel_permission'),
+    ]) {
+      _schedule({
+        'channel_id': channel,
+        'root_id': root,
+        'message': text,
+        'scheduled_at': at.millisecondsSinceEpoch,
+        'error_code': problem,
+        if (channel == 'town')
+          'metadata': {
+            'priority': {'priority': 'urgent', 'requested_ack': true},
+          },
+      });
+    }
+  }
+
+  Map<String, Object?> _schedule(Map<String, Object?> sent) {
+    final id = sent['id'] as String? ?? 'later${++_made}';
+    return scheduled[id] = {'user_id': 'ada', 'create_at': 1, 'update_at': 1, ...sent, 'id': id};
+  }
+
   /// What Ada's roles do not let her do.
   final denied = <String>{};
 
@@ -302,6 +345,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   /// A channel's messages wait for this when it opens.
   Future<void>? messages;
+
+  /// Held back until then: what is sent later.
+  Future<void>? planned;
 
   /// A channel whose messages the server cannot give.
   String broken = '';
@@ -490,6 +536,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   /// Messages in Design that matter, from Bea and from Ada.
   void prioritize() {
+    license = 'professional';
     Map<String, Object?> asking(String label) => {
       'priority': {'priority': label, 'requested_ack': true},
     };
@@ -559,9 +606,6 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     say('ada', 'design', 'I deleted them.', embeds: [quote(_hooked)]);
     hook('cyd', 'dm', 'Your report is ready.', name: 'Reports');
   }
-
-  /// Whether messages can be urgent and ask for acknowledgements.
-  bool takesPriorities = true;
 
   /// Whether the server offers emoji to choose from.
   bool offersEmoji = true;
@@ -953,6 +997,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         ? jsonDecode(sent)
         : int.tryParse(sent);
     if (path.endsWith('/posts/unread')) await messages;
+    if (path.startsWith('posts/scheduled/')) await planned;
     if (path.endsWith('commands/execute')) await running;
     if (path.endsWith('users/autocomplete')) await looking;
     final (status, answer) = _route(request, path, body);
@@ -1113,8 +1158,6 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'EnableSignUpWithGitLab': 'true',
           'CollapsedThreads': threadsHere,
           'TeammateNameDisplay': namesHere,
-          'PostPriority': '$takesPriorities',
-          'PostAcknowledgements': '$takesPriorities',
           'EnableEmojiPicker': '$offersEmoji',
           'UniqueEmojiReactionLimitPerPost': '$mostReactions',
           'LockTeammateNameDisplay': '$namesLocked',
@@ -1123,6 +1166,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'PasswordMinimumLength': '10',
           'SendPushNotifications': 'true',
           'MaxPostSize': '4000',
+          'ScheduledPosts': '$schedules',
+          'PostPriority': '$prioritizes',
           'EnableConfirmNotificationsToChannel': '$asksFirst',
           'PasswordRequireNumber': 'true',
           for (final field in ['FirstName', 'LastName', 'Position', 'Picture'])
@@ -1132,7 +1177,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('GET', ['license', 'client']) => (
         200,
         {
-          'IsLicensed': '${groups.isNotEmpty || license.isNotEmpty}',
+          'IsLicensed': '${groups.isNotEmpty || license.isNotEmpty || schedules}',
           if (license.isNotEmpty) 'SkuShortName': license,
         },
       ),
@@ -1623,6 +1668,20 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         200,
         _threads(request.uri.queryParameters),
       ),
+      ('GET', ['posts', 'scheduled', 'team', final team]) => (
+        200,
+        {
+          if (team == 'team') team: [...scheduled.values],
+        },
+      ),
+      ('POST' || 'PUT', ['posts', 'schedule', ...]) => () {
+        final message = body! as Map<String, Object?>;
+        if (message['message'] == 'Refused') {
+          return refused(400, 'none', 'The server does not take this.');
+        }
+        return (200, _schedule(message));
+      }(),
+      ('DELETE', ['posts', 'schedule', final id]) => (200, scheduled.remove(id)),
       // Refused once, to try again.
       ('POST', ['posts'])
           when (body! as Map<String, Object?>)['message'] == 'Refused' && !_refused =>
@@ -1785,6 +1844,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   Map<String, Object?> _write(Map<String, Object?> sent) {
     final id = 'made${++_made}';
+    priority = (sent['metadata'] as Map?)?['priority'];
     final post = {
       ..._post(
         id,
@@ -1797,6 +1857,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ),
       'pending_post_id': sent['pending_post_id'],
       'metadata': {
+        'priority': ?priority,
         'files': [
           for (final file in sent['file_ids'] as List? ?? const []) _info(file as String, id),
         ],
