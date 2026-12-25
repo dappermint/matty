@@ -10,6 +10,7 @@ mod evict;
 mod forget;
 mod media;
 mod posts;
+mod saved;
 mod schema;
 mod sidebar;
 mod upgrade;
