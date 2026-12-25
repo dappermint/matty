@@ -126,9 +126,7 @@ class const Message(
                     if (post.reactions.isNotEmpty)
                       Wrap(
                         spacing: 6,
-                        children: [
-                          for (final chip in post.reactions) Reaction(chip, postId: post.id),
-                        ],
+                        children: [for (final chip in post.reactions) Reaction(chip, post: post)],
                       ),
                     if (onOpenThread != null && post.replies > 0)
                       Semantics(
@@ -168,7 +166,7 @@ class const Message(
 }
 
 /// An emoji under a message. A tap adds the user's own, or takes it back.
-class const Reaction(final ReactionChip chip, {super.key, required final String postId})
+class const Reaction(final ReactionChip chip, {super.key, required final PostRow post})
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -177,15 +175,17 @@ class const Reaction(final ReactionChip chip, {super.key, required final String 
     final picture = chip.custom ? Core.of(context).customEmoji[chip.name] : null;
     return Semantics(
       container: true,
-      button: true,
+      button: post.canReact,
       selected: chip.mine,
       label: '${chip.name.replaceAll('_', ' ')}, ${chip.count}',
       excludeSemantics: true,
       child: InkWell(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          rust.toggleReaction(postId: postId, name: chip.name);
-        },
+        onTap: post.canReact
+            ? () {
+                HapticFeedback.selectionClick();
+                rust.toggleReaction(postId: post.id, name: chip.name);
+              }
+            : null,
         child: Padding(
           padding: const .symmetric(vertical: 7),
           child: Container(
@@ -447,6 +447,31 @@ class _SpanTextState extends State<SpanText> {
   }
 }
 
+/// Asks when the server should remind the user of a message.
+Future<void> remind(BuildContext context, String postId) async {
+  final now = DateTime.now();
+  final picked = await pickOne<DateTime?>(
+    context,
+    title: 'Remind me',
+    choices: [
+      (now.add(const Duration(minutes: 30)), 'In 30 minutes'),
+      (now.add(const Duration(hours: 1)), 'In 1 hour'),
+      (now.add(const Duration(hours: 2)), 'In 2 hours'),
+      (
+        DateTime(now.year, now.month, now.day + 1, 9),
+        'Tomorrow at ${const TimeOfDay(hour: 9, minute: 0).format(context)}',
+      ),
+      (_another, 'Another time'),
+    ],
+  );
+  if (picked == null || !context.mounted) return;
+  final at = picked == _another ? await pickTime(context, title: 'Remind me') : picked;
+  if (at == null) return;
+  rust.remindMe(postId: postId, at: at.millisecondsSinceEpoch ~/ 1000);
+}
+
+final _another = DateTime(0);
+
 const _quick = [
   ('👍', '+1'),
   ('✅', 'white_check_mark'),
@@ -486,7 +511,7 @@ Future<void> showMessageMenu(
           mainAxisSize: .min,
           children: [
             const SheetHandle(),
-            if (sent)
+            if (sent && post.canReact)
               Padding(
                 padding: const .fromLTRB(16, 6, 16, 12),
                 child: Row(
@@ -525,7 +550,7 @@ Future<void> showMessageMenu(
                   ],
                 ),
               ),
-            if (sent) const Divider(),
+            if (sent && post.canReact) const Divider(),
             for (final (icon, label, act) in [
               if (post.failed != null)
                 (LucideIcons.rotateCw, 'Try again', () => rust.retryMessage(postId: post.id)),
@@ -540,6 +565,9 @@ Future<void> showMessageMenu(
                 ),
               if (sent)
                 (LucideIcons.mail, 'Mark as unread', () => rust.markUnread(postId: post.id)),
+              // The server sends the reminder.
+              if (sent && Core.read(screen).accounts.current != null)
+                (LucideIcons.alarmClock, 'Remind me', () => remind(screen, post.id)),
               if (post.source.isNotEmpty)
                 (LucideIcons.copy, 'Copy text', () => copy(post.source, 'Text copied')),
               if (sent)
@@ -548,7 +576,7 @@ Future<void> showMessageMenu(
                   'Copy link',
                   () => copy(rust.linkTo(postId: post.id), 'Link copied'),
                 ),
-              if (sent)
+              if (sent && post.canPin)
                 (
                   post.pinned ? LucideIcons.pinOff : LucideIcons.pin,
                   post.pinned ? 'Unpin from channel' : 'Pin to channel',

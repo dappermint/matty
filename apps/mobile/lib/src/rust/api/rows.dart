@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Why something is in Activity.
 enum ActivityKind {
@@ -597,6 +597,9 @@ sealed class CoreEvent with _$CoreEvent {
 
     /// Every direct and group message, newest first.
     required List<ChannelRow> messages,
+
+    /// What the user may do in the open team.
+    required TeamRights rights,
   }) = CoreEvent_Home;
 
   /// Whether the server can be reached.
@@ -1155,6 +1158,9 @@ class Me {
   /// The server lets people set custom statuses.
   final bool hasStatuses;
 
+  /// The most characters the server takes in a message.
+  final int longestMessage;
+
   /// The server's address without `https://`.
   final String server;
 
@@ -1169,6 +1175,7 @@ class Me {
     this.presence,
     this.status,
     required this.hasStatuses,
+    required this.longestMessage,
     required this.server,
   });
 
@@ -1186,6 +1193,7 @@ class Me {
       presence.hashCode ^
       status.hashCode ^
       hasStatuses.hashCode ^
+      longestMessage.hashCode ^
       server.hashCode;
 
   @override
@@ -1203,6 +1211,7 @@ class Me {
           presence == other.presence &&
           status == other.status &&
           hasStatuses == other.hasStatuses &&
+          longestMessage == other.longestMessage &&
           server == other.server;
 }
 
@@ -1398,6 +1407,12 @@ class PostRow {
   /// The user may delete it.
   final bool canDelete;
 
+  /// The user may add and remove reactions.
+  final bool canReact;
+
+  /// It can be pinned: its channel is not archived.
+  final bool canPin;
+
   /// Mattermost wrote it, such as "Ada joined the channel".
   final bool system;
 
@@ -1450,6 +1465,8 @@ class PostRow {
     this.failed,
     required this.canEdit,
     required this.canDelete,
+    required this.canReact,
+    required this.canPin,
     required this.system,
     required this.saved,
     required this.pinned,
@@ -1479,6 +1496,8 @@ class PostRow {
       failed.hashCode ^
       canEdit.hashCode ^
       canDelete.hashCode ^
+      canReact.hashCode ^
+      canPin.hashCode ^
       system.hashCode ^
       saved.hashCode ^
       pinned.hashCode ^
@@ -1510,6 +1529,8 @@ class PostRow {
           failed == other.failed &&
           canEdit == other.canEdit &&
           canDelete == other.canDelete &&
+          canReact == other.canReact &&
+          canPin == other.canPin &&
           system == other.system &&
           saved == other.saved &&
           pinned == other.pinned &&
@@ -1897,6 +1918,37 @@ class StatusLine {
           emoji == other.emoji &&
           text == other.text &&
           until == other.until;
+}
+
+/// What the user may do in a team. A guest usually may do none of it.
+class TeamRights {
+  /// See its public channels, and join them.
+  final bool browse;
+
+  /// Make public channels.
+  final bool createPublic;
+
+  /// Make private channels.
+  final bool createPrivate;
+
+  const TeamRights({
+    required this.browse,
+    required this.createPublic,
+    required this.createPrivate,
+  });
+
+  @override
+  int get hashCode =>
+      browse.hashCode ^ createPublic.hashCode ^ createPrivate.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TeamRights &&
+          runtimeType == other.runtimeType &&
+          browse == other.browse &&
+          createPublic == other.createPublic &&
+          createPrivate == other.createPrivate;
 }
 
 /// A team the user can switch to.

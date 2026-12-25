@@ -132,6 +132,19 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   final _profile = <String, Object?>{};
   Map<String, Object?>? patched;
 
+  /// The message Ada is to be reminded of, and when, in seconds.
+  (String, int)? reminder;
+
+  /// What Ada's roles do not let her do.
+  final denied = <String>{};
+
+  /// Whether people sign in with the company's directory (AD/LDAP), and
+  /// whether the server has accounts of its own beside it.
+  bool ldap = false, ownAccounts = true;
+
+  /// The last sign-in was to go to the directory only.
+  bool? ldapOnly;
+
   /// Ada's password once she changed it.
   String? password;
 
@@ -525,6 +538,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         (status, {'id': id, 'message': message, 'status_code': status});
 
     if (body case {'login_id': final String login, 'password': final String password}) {
+      ldapOnly = body['ldap_only'] == true;
       if (password != 'right' || !const ['ada', 'mfa'].contains(login)) {
         return refused(401, 'api.user.login.invalid_credentials_email_username', 'Wrong.');
       }
@@ -562,13 +576,15 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         200,
         {
           'Version': '10.5.0',
-          'EnableSignInWithEmail': 'true',
-          'EnableSignInWithUsername': 'true',
+          'EnableSignInWithEmail': '$ownAccounts',
+          'EnableSignInWithUsername': '$ownAccounts',
+          'EnableLdap': '$ldap',
           'EnableSignUpWithGitLab': 'true',
           'CollapsedThreads': 'default_on',
           'EnableLinkPreviews': 'true',
           'SiteName': 'Example',
           'PasswordMinimumLength': '10',
+          'MaxPostSize': '4000',
           'PasswordRequireNumber': 'true',
           for (final field in ['FirstName', 'LastName', 'Position', 'Picture'])
             'Ldap${field}AttributeSet': '$directory',
@@ -592,6 +608,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           );
         }
         password = change['new_password']! as String;
+        return (200, done);
+      }(),
+      ('POST', ['users', 'me' || 'ada', 'posts', final id, 'reminder']) => () {
+        reminder = (id, (body! as Map<String, Object?>)['target_time']! as int);
         return (200, done);
       }(),
       ('GET', ['users', 'me' || 'ada', 'sessions']) => (
@@ -890,17 +910,25 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             {
               'name': name,
               'permissions': [
-                if (name == 'team_user') 'manage_team',
+                if (name == 'team_user') ...[
+                  'create_private_channel',
+                  'create_public_channel',
+                  'join_public_channels',
+                  'manage_team',
+                ],
                 if (name == 'channel_user') ...[
+                  'add_reaction',
                   'convert_public_channel_to_private',
                   'create_post',
+                  'delete_post',
+                  'edit_post',
                   for (final kind in ['public', 'private']) ...[
                     'manage_${kind}_channel_members',
                     'manage_${kind}_channel_properties',
                     'delete_${kind}_channel',
                   ],
                 ],
-              ],
+              ].where((permission) => !denied.contains(permission)).toList(),
             },
         ],
       ),

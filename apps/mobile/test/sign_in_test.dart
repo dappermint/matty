@@ -1019,6 +1019,140 @@ void main() {
     expect(server.notify('design')['push'], 'default');
   });
 
+  testWidgets('what the user may not do is not offered', (tester) async {
+    await begin(tester);
+    server.denied.addAll(['add_reaction', 'edit_post', 'create_public_channel']);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded && !core.rights.createPublic);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () {
+      final posts = core.channels['town'] ?? const [];
+      return shows('See you there.') && posts.every((post) => !post.canReact && !post.canEdit);
+    });
+    await tester.longPress(
+      find.ancestor(
+        of: find.textContaining('See you there.', findRichText: true),
+        matching: find.byType(Message),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('More emoji'), findsNothing);
+    expect(shows('Edit message'), isFalse);
+    expect(shows('Pin to channel') && shows('Delete message'), isTrue);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Only private channels can be made.
+    await tester.tap(find.text('Browse channels'));
+    await waitFor(tester, () => shows('Lunch'));
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    final private = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+    expect((private.value, private.onChanged), (true, null));
+    core.dispose();
+  });
+
+  testWidgets('a message can be as long as the server takes, and be come back to', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Composer).evaluate().isNotEmpty);
+    bool canSend() =>
+        tester
+            .widget<IconButton>(
+              find.ancestor(of: find.byTooltip('Send'), matching: find.byType(IconButton)),
+            )
+            .onPressed !=
+        null;
+    for (final (length, says, can) in [
+      (3599, null, true),
+      (3600, '3600 of 4000 characters', true),
+      (4000, '4000 of 4000 characters', true),
+      (4002, '2 characters too long', false),
+    ]) {
+      await tester.enterText(find.byType(TextField), '🎉' * length);
+      await tester.pump();
+      expect(find.textContaining('characters'), says == null ? findsNothing : findsOneWidget);
+      if (says != null) expect(find.text(says), findsOneWidget);
+      expect(canSend(), can);
+    }
+    await tester.enterText(find.byType(TextField), '');
+
+    Future<void> remind(String when) async {
+      await tester.longPress(find.byType(Message).first);
+      await tester.pumpAndSettle();
+      await _reveal(tester, 'Remind me');
+      await tester.tap(find.text('Remind me'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(when));
+      await tester.pumpAndSettle();
+    }
+
+    int minutesUntil() =>
+        (server.reminder!.$2 - DateTime.now().millisecondsSinceEpoch ~/ 1000) ~/ 60;
+    await remind('In 1 hour');
+    await waitFor(tester, () => server.reminder != null);
+    expect(minutesUntil(), inInclusiveRange(58, 60));
+    server.reminder = null;
+    await remind('Another time');
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Done'));
+    await waitFor(tester, () => server.reminder != null);
+    expect(minutesUntil(), inInclusiveRange(0, 60));
+    core.dispose();
+  });
+
+  testWidgets("someone signs in with the company's directory", (tester) async {
+    await begin(tester);
+    server.ldap = true;
+    await findServer(tester);
+    expect(find.text('Forgot your password?'), findsOneWidget);
+    await signIn(tester, 'ada', 'wrong');
+    await waitFor(tester, () => shows('Wrong email, username or password.'));
+    expect(server.ldapOnly, isFalse);
+
+    await tester.tap(find.text('AD/LDAP'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wrong email, username or password.'), findsNothing);
+    expect(find.text('AD/LDAP username'), findsOneWidget);
+    expect(find.text('Forgot your password?'), findsNothing);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await signIn(tester, 'ada', 'wrong');
+    await waitFor(tester, () => shows('Wrong AD/LDAP username or password.'));
+    expect(server.ldapOnly, isTrue);
+
+    // With nothing beside the directory there is nothing to choose.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    server.ownAccounts = false;
+    await findServer(tester);
+    expect(find.byType(ChoiceBar<bool>), findsNothing);
+    expect(find.text('AD/LDAP username'), findsOneWidget);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => find.byType(Shell).evaluate().isNotEmpty && shows('Town Square'));
+    expect(server.ldapOnly, isTrue);
+    core.dispose();
+  });
+
+  testWidgets('a guest neither browses nor creates channels', (tester) async {
+    await begin(tester);
+    server.denied.addAll([
+      'create_public_channel',
+      'create_private_channel',
+      'join_public_channels',
+    ]);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded && !core.rights.browse);
+    expect(shows('Browse channels'), isFalse);
+    core.dispose();
+  });
+
   testWidgets('channels are joined, created, filled and left', (tester) async {
     await begin(tester);
     await findServer(tester);
@@ -1107,6 +1241,12 @@ void main() {
     await waitFor(tester, () => shows('Unarchive'));
     expect(shows('Archived channel') && shows('Who has soup?'), isTrue);
     expect(find.byType(Composer), findsNothing);
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    expect(shows('Save message') && shows('Copy link'), isTrue);
+    expect(shows('Pin to channel') || find.byTooltip('More emoji').evaluate().isNotEmpty, isFalse);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Channel details'));
     await tester.pumpAndSettle();
     expect(shows('Nobody. It is archived.') && shows('Unarchive channel'), isTrue);
