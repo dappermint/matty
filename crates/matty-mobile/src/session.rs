@@ -885,7 +885,11 @@ impl Session {
         let teams: Vec<&str> = state.team_names.values().map(String::as_str).collect();
         let mut at = String::new();
         let query = match links::route(&url, Some(&state.server), &teams) {
-            LinkTarget::External(_) => return LinkStep::Outside,
+            LinkTarget::External(_) => {
+                return LinkStep::Outside {
+                    ask: !links::opens_directly(&url),
+                };
+            }
             LinkTarget::Nothing | LinkTarget::AddToChannel { .. } => return LinkStep::Nothing,
             LinkTarget::Hashtag(tag) => {
                 return LinkStep::Search {

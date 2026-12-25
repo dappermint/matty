@@ -1336,7 +1336,10 @@ sealed class LinkStep with _$LinkStep {
   const LinkStep._();
 
   /// Open it outside Matty.
-  const factory LinkStep.outside() = LinkStep_Outside;
+  const factory LinkStep.outside({
+    /// Ask first: it is no web page, so it may start another app.
+    required bool ask,
+  }) = LinkStep_Outside;
 
   /// Search for a hashtag.
   const factory LinkStep.search({

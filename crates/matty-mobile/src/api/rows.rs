@@ -1122,7 +1122,10 @@ pub enum Preview {
 #[derive(Clone, Debug)]
 pub enum LinkStep {
     /// Open it outside Matty.
-    Outside,
+    Outside {
+        /// Ask first: it is no web page, so it may start another app.
+        ask: bool,
+    },
     /// Search for a hashtag.
     Search {
         /// What to search for.

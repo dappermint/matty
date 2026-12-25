@@ -4874,7 +4874,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     switch (raw[0]) {
       case 0:
-        return LinkStep_Outside();
+        return LinkStep_Outside(ask: dco_decode_bool(raw[1]));
       case 1:
         return LinkStep_Search(terms: dco_decode_String(raw[1]));
       case 2:
@@ -6718,7 +6718,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var tag_ = sse_decode_i_32(deserializer);
     switch (tag_) {
       case 0:
-        return LinkStep_Outside();
+        var var_ask = sse_decode_bool(deserializer);
+        return LinkStep_Outside(ask: var_ask);
       case 1:
         var var_terms = sse_decode_String(deserializer);
         return LinkStep_Search(terms: var_terms);
@@ -8841,8 +8842,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_link_step(LinkStep self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     switch (self) {
-      case LinkStep_Outside():
+      case LinkStep_Outside(ask: final ask):
         sse_encode_i_32(0, serializer);
+        sse_encode_bool(ask, serializer);
       case LinkStep_Search(terms: final terms):
         sse_encode_i_32(1, serializer);
         sse_encode_String(terms, serializer);

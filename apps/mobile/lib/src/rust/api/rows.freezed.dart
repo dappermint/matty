@@ -3943,10 +3943,10 @@ return nothing(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  outside,TResult Function( String terms)?  search,TResult Function()?  wait,TResult Function()?  nothing,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( bool ask)?  outside,TResult Function( String terms)?  search,TResult Function()?  wait,TResult Function()?  nothing,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case LinkStep_Outside() when outside != null:
-return outside();case LinkStep_Search() when search != null:
+return outside(_that.ask);case LinkStep_Search() when search != null:
 return search(_that.terms);case LinkStep_Wait() when wait != null:
 return wait();case LinkStep_Nothing() when nothing != null:
 return nothing();case _:
@@ -3967,10 +3967,10 @@ return nothing();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  outside,required TResult Function( String terms)  search,required TResult Function()  wait,required TResult Function()  nothing,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( bool ask)  outside,required TResult Function( String terms)  search,required TResult Function()  wait,required TResult Function()  nothing,}) {final _that = this;
 switch (_that) {
 case LinkStep_Outside():
-return outside();case LinkStep_Search():
+return outside(_that.ask);case LinkStep_Search():
 return search(_that.terms);case LinkStep_Wait():
 return wait();case LinkStep_Nothing():
 return nothing();}
@@ -3987,10 +3987,10 @@ return nothing();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  outside,TResult? Function( String terms)?  search,TResult? Function()?  wait,TResult? Function()?  nothing,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( bool ask)?  outside,TResult? Function( String terms)?  search,TResult? Function()?  wait,TResult? Function()?  nothing,}) {final _that = this;
 switch (_that) {
 case LinkStep_Outside() when outside != null:
-return outside();case LinkStep_Search() when search != null:
+return outside(_that.ask);case LinkStep_Search() when search != null:
 return search(_that.terms);case LinkStep_Wait() when wait != null:
 return wait();case LinkStep_Nothing() when nothing != null:
 return nothing();case _:
@@ -4005,33 +4005,70 @@ return nothing();case _:
 
 
 class LinkStep_Outside extends LinkStep {
-  const LinkStep_Outside(): super._();
+  const LinkStep_Outside({required this.ask}): super._();
   
 
+/// Ask first: it is no web page, so it may start another app.
+ final  bool ask;
 
-
+/// Create a copy of LinkStep
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$LinkStep_OutsideCopyWith<LinkStep_Outside> get copyWith => _$LinkStep_OutsideCopyWithImpl<LinkStep_Outside>(this, _$identity);
 
 
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is LinkStep_Outside);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is LinkStep_Outside&&(identical(other.ask, ask) || other.ask == ask));
 }
 
 
 @override
-int get hashCode => runtimeType.hashCode;
+int get hashCode {
+    return Object.hash(runtimeType,ask);
+}
 
 @override
 String toString() {
-    return 'LinkStep.outside()';
+    return 'LinkStep.outside(ask: $ask)';
 }
 
 
 }
 
+/// @nodoc
+abstract mixin class $LinkStep_OutsideCopyWith<$Res> implements $LinkStepCopyWith<$Res> {
+  factory $LinkStep_OutsideCopyWith(LinkStep_Outside value, $Res Function(LinkStep_Outside) _then) = _$LinkStep_OutsideCopyWithImpl;
+@useResult
+$Res call({
+ bool ask
+});
 
 
+
+
+}
+/// @nodoc
+class _$LinkStep_OutsideCopyWithImpl<$Res>
+    implements $LinkStep_OutsideCopyWith<$Res> {
+  _$LinkStep_OutsideCopyWithImpl(this._self, this._then);
+
+  final LinkStep_Outside _self;
+  final $Res Function(LinkStep_Outside) _then;
+
+/// Create a copy of LinkStep
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? ask = null,}) {
+  return _then(LinkStep_Outside(
+ask: null == ask ? _self.ask : ask // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
 
 /// @nodoc
 

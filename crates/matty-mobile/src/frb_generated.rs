@@ -5201,7 +5201,8 @@ impl SseDecode for crate::api::rows::LinkStep {
         let mut tag_ = <i32>::sse_decode(deserializer);
         match tag_ {
             0 => {
-                return crate::api::rows::LinkStep::Outside;
+                let mut var_ask = <bool>::sse_decode(deserializer);
+                return crate::api::rows::LinkStep::Outside { ask: var_ask };
             }
             1 => {
                 let mut var_terms = <String>::sse_decode(deserializer);
@@ -7856,7 +7857,9 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::LinkPlace>
 impl flutter_rust_bridge::IntoDart for crate::api::rows::LinkStep {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            crate::api::rows::LinkStep::Outside => [0.into_dart()].into_dart(),
+            crate::api::rows::LinkStep::Outside { ask } => {
+                [0.into_dart(), ask.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::rows::LinkStep::Search { terms } => {
                 [1.into_dart(), terms.into_into_dart().into_dart()].into_dart()
             }
@@ -9529,8 +9532,9 @@ impl SseEncode for crate::api::rows::LinkStep {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         match self {
-            crate::api::rows::LinkStep::Outside => {
+            crate::api::rows::LinkStep::Outside { ask } => {
                 <i32>::sse_encode(0, serializer);
+                <bool>::sse_encode(ask, serializer);
             }
             crate::api::rows::LinkStep::Search { terms } => {
                 <i32>::sse_encode(1, serializer);
