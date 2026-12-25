@@ -31,6 +31,9 @@ class SavedAccount(
   /// The searches kept to run again, in the order they were pinned.
   var List<String> pinned = const [],
 
+  /// Words marked in one channel's messages, by channel id.
+  var Map<String, List<String>> words = const {},
+
   /// The server ended the session, so the user has to sign in again.
   var bool expired = false,
 }) {
@@ -87,6 +90,11 @@ class Accounts {
                 team: team,
                 searches: [...?(kept['searches'] as List<Object?>?)?.whereType()],
                 pinned: [...?(kept['pinned'] as List<Object?>?)?.whereType()],
+                words: {
+                  for (final MapEntry(key: channel, value: words)
+                      in (kept['words'] as Map<String, Object?>? ?? const {}).entries)
+                    if (words is List<Object?>) channel: [...words.whereType()],
+                },
                 expired: expired,
               ),
       ];
@@ -115,12 +123,13 @@ class Accounts {
   /// Whether the phone kept it.
   Future<bool> save() async {
     final accounts = [
-      for (final SavedAccount(:account, :team, :searches, :pinned, :expired) in all)
+      for (final SavedAccount(:account, :team, :searches, :pinned, :words, :expired) in all)
         {
           'account': account,
           'team': team,
           'searches': searches,
           'pinned': pinned,
+          'words': words,
           'expired': expired,
         },
     ];

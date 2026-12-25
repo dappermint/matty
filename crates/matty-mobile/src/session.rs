@@ -5,6 +5,7 @@
 //! app's (`matty-app/src/live.rs`). They move to a crate both apps share; see
 //! `docs/mobile.md`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,6 +46,7 @@ use crate::rights::{DEFAULT_CHANNEL, Roles};
 use crate::text;
 use crate::watch;
 
+mod channel_words;
 mod mentions;
 mod search;
 
@@ -290,6 +292,8 @@ fn open(
             previews: HashMap::new(),
             drafts: HashMap::new(),
             members: HashMap::new(),
+            channel_words: HashMap::new(),
+            new_words: false,
             redraw: HashSet::new(),
         }),
         leaving: AtomicBool::new(false),
@@ -1184,6 +1188,10 @@ struct State {
     edit_limit: Option<i64>,
     /// The user may delete what others wrote.
     is_admin: bool,
+    /// Words marked in one channel's messages, by channel id, and whether they
+    /// just changed.
+    channel_words: HashMap<String, Vec<String>>,
+    new_words: bool,
     /// Open channels to draw again though their messages did not change.
     redraw: HashSet<String>,
 }
@@ -1250,6 +1258,10 @@ impl State {
         let mut about = HashSet::new();
         let mut channels = std::mem::take(&mut self.redraw);
         let mut threads = HashSet::new();
+        if std::mem::take(&mut self.new_words) {
+            rows = true;
+            about.extend(self.open.keys().cloned());
+        }
         for change in burst {
             match change {
                 ChangeSet::Sidebar { team_id, sections } => {
@@ -2449,8 +2461,12 @@ impl State {
         picture: &dyn Fn(&str, Option<&ImageDimensions>) -> Option<ImageTile>,
     ) -> Vec<RichBlock> {
         let is_custom = |name: &str| self.is_custom_emoji(name);
+        let keys = match post {
+            Some(post) => self.keys_in(&post.channel_id),
+            None => Cow::Borrowed(&self.keys),
+        };
         let known = text::Known {
-            keys: &self.keys,
+            keys: &keys,
             groups: &self.groups,
             is_custom: &is_custom,
             channel: &|name| self.channel_called(name, post),
@@ -2701,6 +2717,11 @@ impl State {
                     "convert_private_channel_to_public"
                 }),
             notify: self.notify(member.as_deref()),
+            words: self
+                .channel_words
+                .get(channel_id)
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 

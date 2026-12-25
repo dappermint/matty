@@ -347,6 +347,9 @@ class ChannelAbout {
   /// What it notifies the user's phones about.
   final ChannelNotify notify;
 
+  /// Words that are marked in its messages, on this phone.
+  final List<String> words;
+
   const ChannelAbout({
     required this.header,
     required this.headerBlocks,
@@ -361,6 +364,7 @@ class ChannelAbout {
     required this.canUnarchive,
     required this.canConvert,
     required this.notify,
+    required this.words,
   });
 
   static Future<ChannelAbout> default_() =>
@@ -380,7 +384,8 @@ class ChannelAbout {
       archived.hashCode ^
       canUnarchive.hashCode ^
       canConvert.hashCode ^
-      notify.hashCode;
+      notify.hashCode ^
+      words.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -399,7 +404,8 @@ class ChannelAbout {
           archived == other.archived &&
           canUnarchive == other.canUnarchive &&
           canConvert == other.canConvert &&
-          notify == other.notify;
+          notify == other.notify &&
+          words == other.words;
 }
 
 /// What a channel is.

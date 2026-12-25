@@ -19,6 +19,7 @@ import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
 import 'package:matty/sign_in.dart';
+import 'package:matty/src/rust/api/rows.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
@@ -1421,6 +1422,44 @@ void main() {
     expect(tester.widgetList(link), hasLength(1));
     await waitFor(tester, () => !core.away.contains('hiring'));
     expect(tester.getTopLeft(link), place);
+    core.dispose();
+  });
+
+  testWidgets('words are marked in one channel, also the next time', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    bool marked(String channel, String word) => [
+      for (final post in core.channels[channel] ?? const <PostRow>[])
+        for (final block in post.blocks)
+          if (block case RichBlock_Paragraph(:final spans)) ...spans,
+    ].any((span) => span.mentionsMe && span.text == word);
+
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.tap(find.byTooltip('Channel details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notifications'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Words to highlight here'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Words to highlight here'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'lunch, workspace');
+    await tester.tap(find.byTooltip('Add word'));
+    await waitFor(tester, () => shows('lunch') && shows('workspace'));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    expect(marked('town', 'Lunch'), isTrue);
+    await tester.tap(find.byTooltip('Remove workspace'));
+    await waitFor(tester, () => !shows('workspace'));
+    core.dispose();
+
+    await start(tester);
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => marked('town', 'Lunch'));
+    expect(marked('town', 'workspace'), isFalse);
     core.dispose();
   });
 

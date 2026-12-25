@@ -270,6 +270,7 @@ class MattyCore extends ChangeNotifier {
         teamId: account.team,
         files: files.path,
         cache: cache.path,
+        channelWords: account.words,
       ),
     );
     for (final other in accounts.all) {
@@ -366,6 +367,15 @@ class MattyCore extends ChangeNotifier {
     accounts.current?.searches = const [];
     unawaited(accounts.save());
     notifyListeners();
+  }
+
+  /// Marks [words] in a channel's messages from now on.
+  void setChannelWords(String channelId, List<String> words) {
+    final kept = rust.setChannelWords(channelId: channelId, words: words);
+    final account = accounts.current;
+    if (account == null) return;
+    account.words = {...account.words, channelId: kept}..removeWhere((_, words) => words.isEmpty);
+    unawaited(accounts.save());
   }
 
   void _listen(Stream<CoreEvent> events) {

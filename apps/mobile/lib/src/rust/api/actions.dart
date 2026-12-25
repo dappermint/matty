@@ -155,6 +155,17 @@ Future<void> convertChannel({
   private: private,
 );
 
+/// Marks `words` in one channel's messages, on this phone. Each may hold
+/// several, separated by commas. Answers with the words it marks from now on,
+/// for `open_account`.
+List<String> setChannelWords({
+  required String channelId,
+  required List<String> words,
+}) => RustLib.instance.api.crateApiActionsSetChannelWords(
+  channelId: channelId,
+  words: words,
+);
+
 /// Loads a channel's pinned messages, which arrive as `CoreEvent::Pinned`.
 Future<void> loadPinned({required String channelId}) =>
     RustLib.instance.api.crateApiActionsLoadPinned(channelId: channelId);

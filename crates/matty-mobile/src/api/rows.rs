@@ -673,6 +673,8 @@ pub struct ChannelAbout {
     pub can_convert: bool,
     /// What it notifies the user's phones about.
     pub notify: ChannelNotify,
+    /// Words that are marked in its messages, on this phone.
+    pub words: Vec<String>,
 }
 
 /// What a channel notifies the user's phones about.

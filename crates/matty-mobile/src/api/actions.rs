@@ -160,6 +160,14 @@ pub fn convert_channel(channel_id: String, private: bool) {
     });
 }
 
+/// Marks `words` in one channel's messages, on this phone. Each may hold
+/// several, separated by commas. Answers with the words it marks from now on,
+/// for `open_account`.
+#[frb(sync)]
+pub fn set_channel_words(channel_id: String, words: Vec<String>) -> Vec<String> {
+    session().set_channel_words(channel_id, &words)
+}
+
 /// Loads a channel's pinned messages, which arrive as `CoreEvent::Pinned`.
 pub fn load_pinned(channel_id: String) {
     session::send(Command::LoadListing(Listing::Pinned { channel_id }));

@@ -240,6 +240,29 @@ fn the_toolchain_is_the_repositorys() {
 }
 
 #[test]
+fn a_channel_has_words_of_its_own() {
+    let app = App::open();
+    let channels = app.channels();
+    let id = |name: &str| channels.iter().find(|c| c.name == name).unwrap().id.clone();
+    let launch = id("Launch v2");
+    actions::open_channel(launch.clone());
+    let marked = |posts: &[PostRow]| {
+        posts.iter().any(|post| {
+            post.blocks.iter().any(|block| {
+                matches!(block, RichBlock::Paragraph { spans }
+                    if spans.iter().any(|span| span.mentions_me && span.text.eq_ignore_ascii_case("the")))
+            })
+        })
+    };
+    app.posts(&launch, |posts| !posts.is_empty() && !marked(posts));
+    let words = actions::set_channel_words(launch.clone(), vec!["the, ,The".to_owned()]);
+    assert_eq!(words, ["the"]);
+    app.posts(&launch, marked);
+    assert!(actions::set_channel_words(launch.clone(), Vec::new()).is_empty());
+    app.posts(&launch, |posts| !marked(posts));
+}
+
+#[test]
 fn a_search_is_finished_and_narrowed() {
     use crate::api::search::{
         SearchDays, search_between, search_days, search_in_channel, search_on_days,
