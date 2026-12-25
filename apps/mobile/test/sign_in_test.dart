@@ -23,6 +23,7 @@ import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
 import 'package:matty/sign_in.dart';
+import 'package:matty/src/rust/api/actions.dart' as rust;
 import 'package:matty/src/rust/api/rows.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -412,6 +413,63 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byIcon(LucideIcons.calendarClock), findsNothing);
+    core.dispose();
+  });
+
+  testWidgets('the line about scheduled messages moves nothing that is read', (tester) async {
+    await begin(tester);
+    server.planAhead();
+    final answer = Completer<void>();
+    server.planned = answer.future;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square'));
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    final line = find.byIcon(LucideIcons.calendarClock);
+    Rect newest() => tester.getRect(find.byType(Message).first);
+    final place = newest();
+    answer.complete();
+    await waitFor(tester, () => core.scheduled.length == 3);
+    await tester.pumpAndSettle();
+    expect(line, findsNothing);
+    expect(newest(), place);
+
+    // Writing brings the keyboard, which moves them as well.
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(line, findsOneWidget);
+
+    // One from another device, and then something new to read.
+    final planned = core.scheduledIn('town', '').single.id;
+    unawaited(rust.deleteScheduled(id: planned));
+    await waitFor(tester, () => core.scheduledIn('town', '').isEmpty);
+    await tester.pumpAndSettle();
+    final free = newest();
+    unawaited(
+      rust.scheduleMessage(
+        channelId: 'town',
+        rootId: '',
+        message: 'From the desktop',
+        fileIds: const [],
+        at: DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+      ),
+    );
+    await waitFor(tester, () => core.scheduledIn('town', '').isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(line, findsNothing);
+    expect(newest(), free);
+    server.say('bea', 'town', 'Who has the plans?');
+    await waitFor(tester, () => line.evaluate().isNotEmpty);
+
+    // It is there from the start the next time.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    expect(line, findsOneWidget);
+    await tester.pumpAndSettle();
     core.dispose();
   });
 

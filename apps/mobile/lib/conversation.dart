@@ -194,6 +194,23 @@ class _ConversationState extends State<Conversation> {
 
   List<PostRow>? _posts;
 
+  /// The newest message at the last look.
+  String? _newest;
+
+  /// Whether the line about messages sent later shows. One that is there when
+  /// this opens does. One that comes while messages are read would push them
+  /// up, so it waits for what moves them anyway: a new one, or the user writing.
+  bool? _showsScheduled;
+
+  bool get _hasScheduled => _core.scheduledIn(widget.channel.id, widget.rootId).isNotEmpty;
+
+  void _placeScheduled(List<PostRow> posts) {
+    final newest = posts.lastOrNull?.id;
+    final still = newest != null && (newest == _newest || _center != null);
+    _newest = newest;
+    _showsScheduled = _hasScheduled && ((_showsScheduled ?? true) || !still);
+  }
+
   /// How many screens showed this conversation with this one. A link can open
   /// another over it, at an older message.
   late final int _level;
@@ -231,6 +248,7 @@ class _ConversationState extends State<Conversation> {
     _look();
     final posts = _posts ?? const [];
     _shown |= posts.isNotEmpty;
+    _placeScheduled(posts);
     if (_editing case final old?) {
       final now = posts.where((post) => post.id == old.id).firstOrNull;
       if (now == null || _saving && now.source != old.source) _stopEditing();
@@ -278,6 +296,19 @@ class _ConversationState extends State<Conversation> {
     if (!_isThread) _core.prioritize(widget.channel.id, null);
     _core.saveDraft(widget.channel.id, widget.rootId, '');
     if (_center != null) unawaited(_toNewest());
+  }
+
+  Future<bool> _schedule(String text, DateTime at) async {
+    final taken = await _core.schedule(widget.channel.id, widget.rootId, text, at);
+    if (taken && mounted) setState(() => _showsScheduled = true);
+    return taken;
+  }
+
+  void _typed(String? text) {
+    if (text != null && _showsScheduled == false && _hasScheduled) {
+      setState(() => _showsScheduled = true);
+    }
+    _commands.typed(text);
   }
 
   Future<void> _delete(PostRow post) async {
@@ -454,7 +485,8 @@ class _ConversationState extends State<Conversation> {
             ),
           ),
           const OfflineNote(),
-          ScheduledLine(core.scheduledIn(channel.id, widget.rootId), isThread: _isThread),
+          if (_showsScheduled ?? false)
+            ScheduledLine(core.scheduledIn(channel.id, widget.rootId), isThread: _isThread),
           if (archived)
             ArchivedNote(channel)
           else if (!(about?.canPost ?? true))
@@ -489,12 +521,10 @@ class _ConversationState extends State<Conversation> {
                 onAttach: () => attachFiles(context, channel.id, widget.rootId),
                 onRetry: (file) => core.upload(channel.id, file),
                 onDetach: (file) => core.detach(channel.id, widget.rootId, file),
-                onChanged: _commands.typed,
+                onChanged: _typed,
                 busy: _commands.running,
                 problem: _commands.problem,
-                onSendLater: core.me?.canSchedule ?? false
-                    ? (text, at) => core.schedule(channel.id, widget.rootId, text, at)
-                    : null,
+                onSendLater: core.me?.canSchedule ?? false ? _schedule : null,
                 onSend: (text) => _isOpen && _commands.send(context, text, _post),
               ),
         ],

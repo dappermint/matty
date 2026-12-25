@@ -277,6 +277,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// A channel's messages wait for this when it opens.
   Future<void>? messages;
 
+  /// Held back until then: what is sent later.
+  Future<void>? planned;
+
   /// A channel whose messages the server cannot give.
   String broken = '';
 
@@ -738,6 +741,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     final sent = await utf8.decodeStream(request);
     final body = sent.startsWith('{') || sent.startsWith('[') ? jsonDecode(sent) : null;
     if (path.endsWith('/posts/unread')) await messages;
+    if (path.startsWith('posts/scheduled/')) await planned;
     if (path.endsWith('commands/execute')) await running;
     final (status, answer) = _route(request, path, body);
     if (_log) stdout.writeln('$status ${request.method} ${request.uri}');
