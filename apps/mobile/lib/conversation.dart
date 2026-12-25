@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bookmarks.dart';
 import 'channels.dart';
 import 'commands.dart';
 import 'core.dart';
@@ -181,6 +182,11 @@ class _ConversationState extends State<Conversation> {
   /// There were messages once. A thread that has none after that was deleted.
   bool _shown = false;
 
+  /// Whether the channel's bookmarks are above its messages. They can arrive
+  /// after the screen opened, and then come in only where nothing moves: over
+  /// messages that hang from the bottom.
+  bool? _hasBookmarks;
+
   late final MattyCore _core;
 
   /// The workspace this is in. Another can open while this screen closes.
@@ -231,6 +237,10 @@ class _ConversationState extends State<Conversation> {
     super.didChangeDependencies();
     Core.of(context);
     _look();
+    if (_hasBookmarks == null || _center == null) {
+      _hasBookmarks =
+          !_isThread && (_core.about[widget.channel.id]?.bookmarks.rows.isNotEmpty ?? false);
+    }
     final posts = _posts ?? const [];
     _shown |= posts.isNotEmpty;
     if (_editing case final old?) {
@@ -436,6 +446,7 @@ class _ConversationState extends State<Conversation> {
       ),
       body: Column(
         children: [
+          if (_hasBookmarks!) BookmarksBar(channel.id),
           Expanded(
             child: Stack(
               fit: .expand,
@@ -874,11 +885,14 @@ class _ComposerState extends State<Composer> {
             ),
             if (widget.problem case final problem?)
               Container(
-                alignment: .centerLeft,
-                padding: const .fromLTRB(10, 0, 10, 8),
+                padding: const .fromLTRB(10, 2, 10, 8),
                 // The server can say a lot, and the box has to stay on screen.
                 constraints: const BoxConstraints(maxHeight: 96),
-                child: SingleChildScrollView(child: Problem(problem)),
+                child: Align(
+                  alignment: .centerLeft,
+                  heightFactor: 1,
+                  child: SingleChildScrollView(child: Problem(problem)),
+                ),
               ),
             Row(
               crossAxisAlignment: .end,

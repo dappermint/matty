@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2_platform_interface/flutter_web_auth_2_platform_interface.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:matty/bookmarks.dart';
 import 'package:matty/commands.dart';
 import 'package:matty/conversation.dart';
 import 'package:matty/activity.dart';
@@ -172,6 +174,8 @@ void main() {
     Future<void> choose(Finder message, String action) async {
       await tester.longPress(message);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(action));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(action));
       await tester.pumpAndSettle();
     }
@@ -200,12 +204,100 @@ void main() {
     await waitFor(tester, () => shows('Edited') && find.byTooltip('Save').evaluate().isEmpty);
     expect(find.textContaining('Accepted', findRichText: true), findsOneWidget);
 
+    // What it said before is brought back, and that is undone.
+    await tester.tap(find.text('Edited'));
+    await waitFor(tester, () => shows('Edit history') && shows('Restore'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Current version'), findsOneWidget);
+    expect(find.textContaining('Refused', findRichText: true), findsOneWidget);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Restore'));
+    await waitFor(
+      tester,
+      () => server.message(core.channels['town']!.last.id) == 'Refused' && shows('Undo'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo'));
+    await waitFor(
+      tester,
+      () => find.textContaining('Accepted', findRichText: true).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    await tester.longPress(newest());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View edit history'));
+    await waitFor(tester, () => find.text('Restore').evaluate().length == 3);
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     await choose(newest(), 'Delete message');
     await tester.tap(find.text('Delete'));
     await waitFor(tester, () => !shows('Edited'));
     expect(find.textContaining('Accepted', findRichText: true), findsNothing);
     core.dispose();
   }, variant: const TargetPlatformVariant({.iOS, .android}));
+
+  testWidgets('a message is forwarded', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+
+    Future<void> forward(String text) async {
+      // What the last one said lies over the newest message.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        find.ancestor(
+          of: find.textContaining(text, findRichText: true),
+          matching: find.byType(Message),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forward'));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => shows('See you there.'));
+    await forward('Lunch is at one');
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Design').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Forward to Design'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' Free food ');
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last).startsWith('Free food'));
+    expect(server.message(server.last), 'Free food\n${server.linkTo('post1')}');
+    expect(find.text('Forwarded to Design'), findsOneWidget);
+    expect(find.byType(Conversation), findsOneWidget);
+    expect(find.text('Forward to'), findsNothing);
+
+    // Bea has no direct message with Ada yet, so the server makes it.
+    await forward('See you there.');
+    await tester.enterText(find.byType(TextField), 'bea');
+    await waitFor(tester, () => shows('Bea Ortiz'));
+    await tester.tap(find.text('Bea Ortiz').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last) == server.linkTo('post2'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // A private channel's messages stay in it.
+    await tester.tap(find.text('Hiring'));
+    await waitFor(tester, () => shows('Note 200'));
+    await forward('Note 200');
+    expect(
+      find.text('This message is from a private channel, so it can only be shared in Hiring.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last) == server.linkTo('note200'));
+    core.dispose();
+  });
 
   testWidgets('a file is attached, sent and fetched again', (tester) async {
     await begin(tester);
@@ -743,6 +835,47 @@ void main() {
     unawaited(core.show(secondOne));
     await waitFor(tester, () => core.me?.server == secondHost && core.loaded);
     await waitFor(tester, () => core.draft('town', '')?.text == 'Not for the other server');
+
+    // What a snack bar offers is for the server it came up on, also when both
+    // have a message of that id.
+    server.say('bea', 'design', 'Did you see this too?');
+    for (final each in [first, server]) {
+      each.say('ada', 'design', 'First words');
+    }
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => core.channels['design']?.last.source == 'First words');
+    await tester.pumpAndSettle();
+    final id = core.channels['design']!.last.id;
+    expect(first.message(id), 'First words');
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Second words');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
+    await waitFor(tester, () => shows('Edited') && find.byTooltip('Save').evaluate().isEmpty);
+    await tester.tap(find.text('Edited'));
+    await waitFor(tester, () => shows('Restore'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restore'));
+    await waitFor(tester, () => server.message(id) == 'First words' && shows('Undo'));
+    await tester.pumpAndSettle();
+    final undo = tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed;
+    tester.state<NavigatorState>(find.byType(Navigator).first).popUntil((route) => route.isFirst);
+    unawaited(core.show(firstOne));
+    await waitFor(tester, () => core.me?.server == firstHost && core.loaded);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Undo'), findsNothing);
+    undo();
+    // Long enough for it to arrive if it was sent.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    expect(first.message(id), 'First words');
+    expect(server.message(id), 'First words');
+    unawaited(core.show(secondOne));
+    await waitFor(tester, () => core.me?.server == secondHost && core.loaded);
 
     // Each keeps the team that was open.
     core.showTeam('lab');
@@ -1723,6 +1856,95 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('a link from another app opens its place and does nothing else', (tester) async {
+    final opened = <String>[];
+    UrlLauncherPlatform.instance = _Launcher(opened.add);
+    await begin(tester);
+    final here = Uri.parse(server.address).authority;
+    Future<void> arrive(String link) => tester.binding.handlePushRoute(link);
+
+    // Nobody is signed in yet.
+    await arrive('mattermost://$here/example/pl/note60');
+    await waitFor(tester, () => shows('That link is for a server you are not signed in to.'));
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await arrive('mattermost://$here/example/pl/note60');
+    await waitFor(
+      tester,
+      () => shows('Hiring') && shows('The candidate we all liked can start in March.'),
+    );
+
+    // The next one closes what is open.
+    await arrive('matty://$here/example/channels/design');
+    await waitFor(
+      tester,
+      () => find.byType(Conversation).evaluate().length == 1 && shows('Build 1842'),
+    );
+    await arrive('matty://$here/example/messages/@cyd');
+    await waitFor(tester, () => shows('Cyd Moreau') && shows('Message'));
+    expect(find.byType(Conversation), findsNothing);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+
+    // Joining is still up to the user.
+    await arrive('matty://$here/example/channels/lunch');
+    await waitFor(tester, () => shows('Join Lunch?'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Neither a sign-in nor any other page or program opens.
+    for (final link in [
+      'mattermost://$here/login/desktop?client_token=a&server_token=b',
+      'matty://$here/login/desktop?client_token=a&server_token=b',
+      'matty://$here/api/v4/users/logout',
+      'https://example.com/launch',
+      '/example/pl/note60',
+    ]) {
+      await arrive(link);
+      await tester.pumpAndSettle();
+      expect(find.byType(Conversation), findsNothing, reason: link);
+      expect(find.byType(SnackBar), findsNothing, reason: link);
+      expect(core.stage, Stage.open, reason: link);
+    }
+    expect(opened, isEmpty);
+    core.dispose();
+  });
+
+  testWidgets('Android’s back ends a search, goes Home, and only then leaves', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    var left = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      call,
+    ) async {
+      if (call.method == 'SystemNavigator.pop') left++;
+      return null;
+    });
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byType(TextField).first, 'hir');
+    await tester.pumpAndSettle();
+    expect(shows('Design'), isFalse);
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await back();
+    expect(find.text('Search for “hir”').hitTestable(), findsOneWidget);
+    await back();
+    expect(shows('Design'), isTrue);
+    expect(left, 0);
+    await back();
+    expect(left, 1);
+    core.dispose();
+  });
+
   testWidgets('typing shows, a channel is changed, and the last team opens again', (tester) async {
     await begin(tester);
     server.hasLab = true;
@@ -1875,6 +2097,174 @@ void main() {
     await tester.pump();
     expect(chosen('Nothing'), isFalse);
     expect(server.notify('design')['push'], 'default');
+  });
+
+  testWidgets('a message is reported to the reviewers', (tester) async {
+    await begin(tester);
+    server.takeReports();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => core.channels['town']?.last.canFlag ?? false);
+    await tester.pumpAndSettle();
+    final post = core.channels['town']!.last;
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Quarantine for Review'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quarantine for Review'));
+    await tester.pumpAndSettle();
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.ensureVisible(find.text('Submit'));
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+    expect(shows('Please select a reason for quarantining this message.'), isTrue);
+    expect(find.textContaining('Please add a comment'), findsOneWidget);
+    expect(server.reports, isEmpty);
+
+    // At twice the size on a small phone.
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    tester.view.reset();
+    tester.platformDispatcher.clearAllTestValues();
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Select a reason'));
+    await tester.tap(find.text('Select a reason'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Other'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), ' Not for everyone. ');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit'));
+    await tester.tap(find.text('Submit'));
+    await waitFor(tester, () => server.reports.isNotEmpty);
+    expect(server.reports.single.$1, post.id);
+    expect(server.reports.single.$2, {'reason': 'Other', 'comment': 'Not for everyone.'});
+    await tester.pumpAndSettle();
+    expect(shows('Message sent to Content Reviewers.'), isTrue);
+    core.dispose();
+  });
+
+  testWidgets('a channel keeps bookmarks', (tester) async {
+    final opened = <String>[];
+    UrlLauncherPlatform.instance = _Launcher(opened.add);
+    await begin(tester);
+    server.keepBookmarks();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Style guide') && shows('Launch plan'));
+    final top = tester.getTopLeft(find.byType(Message).last);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await tester.tap(find.text('Style guide'));
+    await tester.pumpAndSettle();
+    expect(opened, ['https://example.com/style']);
+
+    await tester.tap(find.byTooltip('Channel details'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'Bookmarks');
+    await tester.tap(find.text('Bookmarks'));
+    await tester.pumpAndSettle();
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+
+    // Adding one: the address is made whole, and its site is its name.
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A link'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'not a link');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a web address, such as example.com.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'docs.example.com/start');
+    await tester.tap(find.text('Add'));
+    await waitFor(tester, () => shows('docs.example.com'));
+    expect(server.bookmarks['design']!.last['link_url'], 'https://docs.example.com/start');
+
+    await tester.tap(find.byTooltip('More for docs.example.com'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit bookmark'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Start here');
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => shows('Start here'));
+
+    // To the top of the list.
+    List<Object?> names() => [for (final row in server.bookmarks['design']!) row['display_name']];
+    final grip = find.byIcon(LucideIcons.gripVertical);
+    final drag = await tester.startGesture(tester.getCenter(grip.last));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var step = 0; step < 10; step++) {
+      await drag.moveBy(const Offset(0, -30));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await waitFor(tester, () => names().first == 'Start here');
+    expect(
+      tester.getCenter(find.text('Start here')).dy,
+      lessThan(tester.getCenter(find.text('Style guide')).dy),
+    );
+
+    await tester.tap(find.byTooltip('More for Launch plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete bookmark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await waitFor(tester, () => server.bookmarks['design']!.length == 3 && !shows('Launch plan'));
+
+    // The messages stay where they were.
+    for (var back = 0; back < 2; back++) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(shows('Start here'), isTrue);
+    expect(tester.getTopLeft(find.byType(Message).last), top);
+
+    // A file, straight from the phone.
+    final notes = File('${folder.path}/notes.txt');
+    await tester.runAsync(() => notes.writeAsString('Bring the plans.'));
+    unawaited(
+      Navigator.push(
+        tester.element(find.byType(Conversation)),
+        MaterialPageRoute<void>(
+          builder: (_) => BookmarkScreen('design', file: (path: notes.path, name: 'notes.txt')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await waitFor(tester, () => names().contains('notes.txt') && shows('notes.txt'));
+
+    // At twice the size on a small phone.
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    unawaited(
+      Navigator.push(
+        tester.element(find.byType(Conversation)),
+        MaterialPageRoute<void>(builder: (_) => const BookmarksScreen('design')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More for Start here'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit bookmark'));
+    await tester.tap(find.text('Edit bookmark'));
+    await tester.pumpAndSettle();
+    core.dispose();
   });
 
   testWidgets('what the user may not do is not offered', (tester) async {
