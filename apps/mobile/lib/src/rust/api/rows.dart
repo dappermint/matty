@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -78,6 +78,9 @@ class ActivityRow {
   /// Who wrote it, for their picture.
   final String userId;
 
+  /// The integration that posted it for them, which `author` then names.
+  final Webhook? webhook;
+
   /// Their name.
   final String author;
 
@@ -106,6 +109,7 @@ class ActivityRow {
     required this.rootId,
     required this.channel,
     required this.userId,
+    this.webhook,
     required this.author,
     required this.firstName,
     required this.mine,
@@ -122,6 +126,7 @@ class ActivityRow {
       rootId.hashCode ^
       channel.hashCode ^
       userId.hashCode ^
+      webhook.hashCode ^
       author.hashCode ^
       firstName.hashCode ^
       mine.hashCode ^
@@ -140,6 +145,7 @@ class ActivityRow {
           rootId == other.rootId &&
           channel == other.channel &&
           userId == other.userId &&
+          webhook == other.webhook &&
           author == other.author &&
           firstName == other.firstName &&
           mine == other.mine &&
@@ -1718,8 +1724,14 @@ class PostRow {
   /// Who wrote it, for their picture.
   final String userId;
 
+  /// The integration that posted it for them, which `author` then names.
+  final Webhook? webhook;
+
   /// Their name.
   final String author;
+
+  /// A bot or an integration wrote it.
+  final bool bot;
 
   /// The signed-in user wrote it.
   final bool mine;
@@ -1801,7 +1813,9 @@ class PostRow {
   const PostRow({
     required this.id,
     required this.userId,
+    this.webhook,
     required this.author,
+    required this.bot,
     required this.mine,
     required this.createdAt,
     required this.continues,
@@ -1833,7 +1847,9 @@ class PostRow {
   int get hashCode =>
       id.hashCode ^
       userId.hashCode ^
+      webhook.hashCode ^
       author.hashCode ^
+      bot.hashCode ^
       mine.hashCode ^
       createdAt.hashCode ^
       continues.hashCode ^
@@ -1867,7 +1883,9 @@ class PostRow {
           runtimeType == other.runtimeType &&
           id == other.id &&
           userId == other.userId &&
+          webhook == other.webhook &&
           author == other.author &&
+          bot == other.bot &&
           mine == other.mine &&
           createdAt == other.createdAt &&
           continues == other.continues &&
@@ -2358,6 +2376,28 @@ sealed class Transfer with _$Transfer {
     /// Why, in a sentence.
     required String reason,
   }) = Transfer_Failed;
+}
+
+/// An integration that posts under a name and a picture of its own.
+class Webhook {
+  /// Its picture, which `load_image` fetches, if it has one.
+  final ImageTile? icon;
+
+  /// The username of the person who made it, or empty until known.
+  final String madeBy;
+
+  const Webhook({this.icon, required this.madeBy});
+
+  @override
+  int get hashCode => icon.hashCode ^ madeBy.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Webhook &&
+          runtimeType == other.runtimeType &&
+          icon == other.icon &&
+          madeBy == other.madeBy;
 }
 
 /// A picture written into a message.

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2_platform_interface/flutter_web_auth_2_platform_interface.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matty/conversation.dart';
 import 'package:matty/activity.dart';
@@ -961,6 +962,73 @@ void main() {
     await tester.tap(find.byType(CloseButton));
     await waitFor(tester, () => server.sent.last['cancelled'] == true);
     expect(find.byType(FormScreen), findsNothing);
+    core.dispose();
+  });
+
+  testWidgets('integrations post under names and pictures of their own', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    server.integrate();
+    await tester.tap(find.text('Activity'));
+    await waitFor(tester, () => shows('Alerts mentioned you in Design'));
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Builds') && shows('Helper'));
+    final posts = core.channels['design']!.reversed.take(4).toList().reversed;
+    expect(
+      [for (final post in posts) (post.author, post.bot, post.continues)],
+      [
+        ('Builds', true, false),
+        ('Alerts', true, false),
+        ('Ada Lovelace', false, false),
+        ('Helper', true, false),
+      ],
+    );
+    Finder message(String author) =>
+        find.ancestor(of: find.text(author), matching: find.byType(Message));
+    Finder within(String author, Finder what) =>
+        find.descendant(of: message(author), matching: what);
+    await waitFor(tester, () => within('Builds', find.byType(Image)).evaluate().isNotEmpty);
+    expect(within('Alerts', find.byIcon(LucideIcons.webhook)), findsOneWidget);
+    expect(find.byType(BotTag), findsNWidgets(3));
+
+    // They say who made them, and lead no further.
+    await tester.tap(find.text('Builds'));
+    await tester.pumpAndSettle();
+    expect(find.text('An integration made by @ada posted this.'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.longPress(message('Alerts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save message'));
+    await tester.pumpAndSettle();
+    await tester.longPress(message('Alerts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('About this integration'));
+    await tester.pumpAndSettle();
+    expect(find.text('An integration made by @ada posted this.'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Also away from their channel.
+    await tester.tap(find.text('Saved'));
+    await waitFor(tester, () => shows('Alerts in Design'));
+
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ActivityTile));
+    await waitFor(tester, () => find.byType(BotTag).evaluate().isNotEmpty);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     core.dispose();
   });
 

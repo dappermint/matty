@@ -6,39 +6,81 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
+import 'files.dart';
 import 'src/rust/api/rows.dart';
 
-/// Someone's picture, or their initials until it arrives.
+/// Someone's picture, or their initials until it arrives. A [webhook] has its
+/// own, or a sign that it is one.
 class const Avatar({
   super.key,
   required final String userId,
   required final String name,
+  final Webhook? webhook,
   final double size = 36,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
-    final picture = Core.of(context).avatars[userId];
+    final core = Core.of(context);
+    final without = ColoredBox(
+      color: colors.surfaceContainer,
+      child: Center(
+        child: webhook != null
+            ? Icon(LucideIcons.webhook, size: size * .56, color: colors.onSurfaceVariant)
+            : Text(
+                initials(name),
+                textScaler: .noScaling,
+                style: TextStyle(
+                  fontSize: size * .36,
+                  fontWeight: .w600,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+      ),
+    );
     return ExcludeSemantics(
       child: ClipOval(
         child: SizedBox.square(
           dimension: size,
-          child: picture != null
-              ? Image.memory(picture, fit: .cover, gaplessPlayback: true)
-              : ColoredBox(
-                  color: colors.surfaceContainer,
-                  child: Center(
-                    child: Text(
-                      initials(name),
-                      textScaler: .noScaling,
-                      style: TextStyle(
-                        fontSize: size * .36,
-                        fontWeight: .w600,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ),
+          child: switch (webhook) {
+            null => switch (core.avatars[userId]) {
+              null => without,
+              final picture => Image.memory(picture, fit: .cover, gaplessPlayback: true),
+            },
+            Webhook(:final icon?) when core.image(icon) != null => Image(
+              image: inMessage(core.image(icon)!),
+              fit: .cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => without,
+            ),
+            _ => without,
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Says that a bot or an integration wrote a message.
+class const BotTag({super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: colors.surfaceContainer,
+        shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(4))),
+      ),
+      child: Padding(
+        padding: const .symmetric(horizontal: 5),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.34,
+          child: Text(
+            'BOT',
+            semanticsLabel: 'Bot',
+            style: TextTheme.of(context).bodySmall!
+                .copyWith(fontWeight: .w600, color: colors.onSurfaceVariant),
+          ),
         ),
       ),
     );

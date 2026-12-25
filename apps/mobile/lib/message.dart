@@ -29,6 +29,8 @@ class const Message(
     final colors = ColorScheme.of(context);
     final text = TextTheme.of(context);
     final quiet = text.bodySmall!.copyWith(color: colors.onSurfaceVariant);
+    // Large text leaves no room for more than the name and the time.
+    final roomy = MediaQuery.textScalerOf(context).scale(16) < 24;
     return InkWell(
       onLongPress: () {
         HapticFeedback.mediumImpact();
@@ -49,7 +51,10 @@ class const Message(
             spacing: 10,
             children: [
               if (showsAuthor)
-                Avatar(userId: post.userId, name: post.author)
+                _author(
+                  context,
+                  Avatar(userId: post.userId, name: post.author, webhook: post.webhook),
+                )
               else
                 const SizedBox(width: 36),
               Expanded(
@@ -63,12 +68,16 @@ class const Message(
                         spacing: 8,
                         children: [
                           Flexible(
-                            child: Text(
-                              post.author,
-                              overflow: .ellipsis,
-                              style: text.bodyLarge!.copyWith(fontWeight: .w600),
+                            child: _author(
+                              context,
+                              Text(
+                                post.author,
+                                overflow: .ellipsis,
+                                style: text.bodyLarge!.copyWith(fontWeight: .w600),
+                              ),
                             ),
                           ),
+                          if (post.bot && roomy) const BotTag(),
                           Text(Moment(post.createdAt).time(context), style: quiet),
                           if (post.saved)
                             Icon(
@@ -86,6 +95,7 @@ class const Message(
                             ),
                         ],
                       ),
+                    if (showsAuthor && post.bot && !roomy) const BotTag(),
                     DefaultTextStyle.merge(
                       style: text.bodyLarge!.copyWith(
                         color: post.system ? colors.onSurfaceVariant : null,
@@ -174,7 +184,57 @@ class const Message(
       ),
     );
   }
+
+  /// The picture or the name of an integration, which says who made it. A
+  /// screen reader has that in the menu.
+  Widget _author(BuildContext context, Widget child) => post.webhook == null
+      ? child
+      : GestureDetector(
+          excludeFromSemantics: true,
+          onTap: () => showWebhook(context, post),
+          child: child,
+        );
 }
+
+/// Who made the integration that posted a message. Its maker did not write it,
+/// so there is no way to them from here.
+Future<void> showWebhook(BuildContext context, PostRow post) => showModalBottomSheet<void>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
+  builder: (context) {
+    final text = TextTheme.of(context);
+    final webhook = post.webhook!;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const .only(bottom: 16),
+        child: Column(
+          mainAxisSize: .min,
+          children: [
+            const SheetHandle(),
+            ListTile(
+              minTileHeight: 60,
+              leading: Avatar(userId: post.userId, name: post.author, webhook: webhook, size: 40),
+              title: Row(
+                spacing: 8,
+                children: [
+                  Flexible(child: Text(post.author, style: text.bodyLarge)),
+                  const BotTag(),
+                ],
+              ),
+              subtitle: Text(
+                webhook.madeBy.isEmpty
+                    ? 'An integration posted this.'
+                    : 'An integration made by @${webhook.madeBy} posted this.',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  },
+);
 
 /// An emoji under a message. A tap adds the user's own, or takes it back.
 class const Reaction(final ReactionChip chip, {super.key, required final PostRow post})
@@ -593,6 +653,8 @@ Future<void> showMessageMenu(
                   post.pinned ? 'Unpin from channel' : 'Pin to channel',
                   () => rust.setPinned(postId: post.id, pinned: !post.pinned),
                 ),
+              if (post.webhook != null)
+                (LucideIcons.webhook, 'About this integration', () => showWebhook(screen, post)),
               if (post.private)
                 (LucideIcons.x, 'Dismiss', () => Core.read(screen).dismiss(post.id)),
               if (post.canDelete) (LucideIcons.trash2, 'Delete message', onDelete),

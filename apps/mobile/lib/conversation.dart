@@ -83,6 +83,7 @@ Future<void> openConversation(
     final first = (at < 0 ? all : all.take(at + 8)).toList().reversed.take(16).toList();
     final files = [
       for (final post in first) ...[
+        ?post.webhook?.icon,
         ...post.images,
         ...writtenImages(post.blocks),
         ?switch (post.preview) {
@@ -93,7 +94,7 @@ Future<void> openConversation(
       ],
     ];
     bool loaded() =>
-        first.every((post) => core.avatars.containsKey(post.userId)) &&
+        first.every((post) => post.webhook != null || core.avatars.containsKey(post.userId)) &&
         files.map(core.image).every((bytes) => bytes != null);
     await core.until(loaded, const Duration(milliseconds: 100));
     if (context.mounted) {

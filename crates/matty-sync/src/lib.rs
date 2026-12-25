@@ -11,6 +11,7 @@
 //! sync thread holds.
 
 mod apps;
+pub mod authors;
 mod bookmarks;
 mod bridge;
 mod change;

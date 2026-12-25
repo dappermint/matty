@@ -23,6 +23,7 @@ use matty_notify::mention::{add_keywords, keywords, remove_keyword};
 use matty_notify::{KeywordList, Level, MentionKeys};
 use matty_store::posts::ThreadSummary;
 use matty_store::sidebar::{SidebarChannel, SidebarSection};
+use matty_sync::authors::{from_webhook, webhook_icon, webhook_name};
 use matty_sync::ephemeral::{is_ephemeral, take_ephemeral, with_ephemeral, with_thread_ephemeral};
 use matty_sync::links::{self, LinkTarget, Opening};
 use matty_sync::{
@@ -38,7 +39,7 @@ use crate::api::rows::{
     EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
     MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
     PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
-    RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    RichBlock, StatusLine, TeamRights, TeamTab, Transfer, Webhook,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -1763,9 +1764,7 @@ impl State {
                     };
                     activity = true;
                 }
-                ChangeSet::Arrived(arrived)
-                    if arrived.mentioned && arrived.post.user_id != self.me.id =>
-                {
+                ChangeSet::Arrived(arrived) if arrived.mentioned && !self.wrote(&arrived.post) => {
                     self.ask_mentions();
                 }
                 ChangeSet::Posts { channel_id, posts } => {
@@ -2148,7 +2147,7 @@ impl State {
         let mut mentioned = HashSet::new();
         let followed = self.followed.threads.clone();
         for post in self.mentions.clone().iter() {
-            if post.user_id == self.me.id || post.delete_at != 0 {
+            if self.wrote(post) || post.delete_at != 0 {
                 continue;
             }
             let thread = followed.iter().find(|thread| thread.id == post.root_id);
@@ -2460,13 +2459,48 @@ impl State {
             line = "Attachment".to_owned();
         }
         let own_notes = channel.dm_user_id.as_deref() == Some(self.me.id.as_str());
-        if post.user_id == self.me.id && !own_notes {
+        if self.wrote(post) && !own_notes {
             return format!("You: {line}");
         }
-        match self.users.get(&post.user_id) {
-            Some(author) if channel.kind == "G" => format!("{}: {line}", self.names.short(author)),
+        match self.first_name(post) {
+            author if channel.kind == "G" && !author.is_empty() => format!("{author}: {line}"),
             _ => line,
         }
+    }
+
+    /// Whether the user wrote it, and not an integration they made.
+    fn wrote(&self, post: &Post) -> bool {
+        post.user_id == self.me.id && !from_webhook(post)
+    }
+
+    /// The name a message is from. Empty until the phone knows it.
+    fn author(&self, post: &Post) -> String {
+        let name = webhook_name(post).map(str::to_owned);
+        let user = || self.users.get(&post.user_id);
+        name.or_else(|| user().map(|user| self.names.of(user)))
+            .unwrap_or_default()
+    }
+
+    /// The same, but only a person's first name.
+    fn first_name(&self, post: &Post) -> String {
+        let name = webhook_name(post).map(str::to_owned);
+        let user = || self.users.get(&post.user_id);
+        name.or_else(|| user().map(|user| self.names.short(user)))
+            .unwrap_or_default()
+    }
+
+    fn webhook(&self, post: &Post) -> Option<Webhook> {
+        from_webhook(post).then(|| Webhook {
+            icon: webhook_icon(post).map(|url| ImageTile {
+                file_id: url.to_owned(),
+                name: file_name(url),
+                width: 0,
+                height: 0,
+                animated: false,
+            }),
+            made_by: (self.users.get(&post.user_id))
+                .map_or_else(String::new, |user| user.username.clone()),
+        })
     }
 
     /// The user did not ask for it, or in the demo it was done here and there
@@ -2561,18 +2595,16 @@ impl State {
     ) -> ActivityRow {
         self.ask_avatar(&post.user_id);
         let blocks = self.blocks(&post.message);
-        let author = self.users.get(&post.user_id).cloned();
-        let author = author.as_ref();
-        let name = author.map_or_else(String::new, |user| self.names.of(user));
         ActivityRow {
             kind,
             post_id: post.id.clone(),
             root_id: post.root_id.clone(),
             channel,
             user_id: post.user_id.clone(),
-            first_name: author.map_or_else(String::new, |user| self.names.short(user)),
-            author: name,
-            mine: post.user_id == self.me.id,
+            webhook: self.webhook(post),
+            author: self.author(post),
+            first_name: self.first_name(post),
+            mine: self.wrote(post),
             at: post.create_at,
             unread,
             in_thread: !post.root_id.is_empty(),
@@ -2784,9 +2816,11 @@ impl State {
                 && !private
                 && !post.is_pinned
                 && !self.saved.contains(&post.id)
+                && !from_webhook(post)
                 && rows.last().is_some_and(|above| {
                     !above.system
                         && !above.private
+                        && above.webhook.is_none()
                         && above.user_id == post.user_id
                         && post.create_at - above.created_at < SAME_GROUP_MS
                 });
@@ -2794,10 +2828,14 @@ impl State {
             rows.push(PostRow {
                 id: post.id.clone(),
                 user_id: post.user_id.clone(),
-                author: self
-                    .users
-                    .get(&post.user_id)
-                    .map_or_else(String::new, |user| self.names.of(user)),
+                webhook: self.webhook(post),
+                author: self.author(post),
+                bot: !system
+                    && (webhook_name(post).is_some()
+                        || self
+                            .users
+                            .get(&post.user_id)
+                            .is_some_and(|user| user.is_bot)),
                 mine,
                 created_at: post.create_at,
                 continues,
@@ -2936,10 +2974,7 @@ impl State {
                 "" => self.link_to(text("post_id")),
                 url => url.to_owned(),
             },
-            author: self
-                .users
-                .get(&post.user_id)
-                .map_or_else(String::new, |user| self.names.of(user)),
+            author: self.author(&post),
             channel: match text("channel_type") {
                 "D" | "G" => String::new(),
                 _ => text("channel_display_name").to_owned(),

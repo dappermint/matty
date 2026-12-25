@@ -10,6 +10,7 @@ use jiff::tz::TimeZone;
 pub use matty_api::models::display_name_as;
 use matty_api::models::{Post as ApiPost, User};
 use matty_notify::MentionKeys;
+use matty_sync::authors::webhook_name;
 
 use crate::attachments::PostFile;
 use crate::channel::{
@@ -282,18 +283,6 @@ pub(crate) fn thread_replies(
             shown
         })
         .collect()
-}
-
-/// The name a webhook or a slash command's integration posts under
-/// (`override_username`), as the server keeps it only where it allows
-/// integrations to choose one.
-fn webhook_name(post: &ApiPost) -> Option<&str> {
-    let text = |key: &str| post.props.get(key).and_then(serde_json::Value::as_str);
-    (text("from_webhook") == Some("true"))
-        .then(|| text("override_username"))
-        .flatten()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
 }
 
 /// The AI-generated mark's tooltip for `post`, when an AI agent wrote it

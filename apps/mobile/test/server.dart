@@ -107,6 +107,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     'ada': ('Ada', 'Lovelace'),
     'bea': ('Bea', 'Ortiz'),
     'cyd': ('Cyd', 'Moreau'),
+    'helper': ('Helper', ''),
   };
 
   Map<String, Object?> _user(String id) => {
@@ -122,6 +123,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     'create_at': 1,
     'update_at': 1,
     'delete_at': 0,
+    'is_bot': id == 'helper',
     'last_picture_update': ?_pictures[id]?.$1,
     if (id == 'ada') ...{'auth_service': directory ? 'ldap' : '', ..._profile},
   };
@@ -335,11 +337,13 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     Map<String, Object?> images = const {},
     List<String> mentions = const [],
     List<Map<String, Object?>> cards = const [],
+    Map<String, Object?> props = const {},
   }) {
     final id = 'said${_posts.length}';
     final post = _post(id, user, channel, text, at ?? DateTime.now(), root: root);
     post['metadata'] = {'embeds': embeds, 'images': images};
     post['props'] = {
+      ...props,
       if (cards.isNotEmpty) 'attachments': cards,
       // Those the server found, also when Ada is not in them.
       'channel_mentions': {
@@ -366,6 +370,45 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       if (mentions.isNotEmpty) 'mentions': jsonEncode(mentions),
     }, channel);
   }
+
+  /// A webhook that [maker] made posts as [name], with a picture at [icon].
+  void hook(
+    String maker,
+    String channel,
+    String text, {
+    String? name,
+    String? icon,
+    String root = '',
+    List<String> mentions = const [],
+  }) => say(
+    maker,
+    channel,
+    text,
+    root: root,
+    mentions: mentions,
+    props: {'from_webhook': 'true', 'override_username': ?name, 'override_icon_url': ?icon},
+  );
+
+  /// Two webhooks and a bot say something in Design.
+  void integrate() {
+    hook('ada', 'design', 'Build 1843 passed.', name: 'Builds', icon: '$address/ci.png');
+    hook(
+      'ada',
+      'design',
+      'Disk space is low on **db-2**, @ada.',
+      name: 'Alerts',
+      mentions: ['ada'],
+    );
+    say('ada', 'design', 'I will look at the disk.');
+    say('helper', 'design', 'The standup starts in ten minutes.');
+  }
+
+  /// A white tick on green.
+  static final _tick = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAAABlBMVEUupE/////er4qmAAAAUElEQVR42u2TMQIA'
+    'IQjD6P8/fZMebs2Ai81qOhShKoSHkUR9lBAMCAam/YkCx7Pn/4JToCtW4SaZA9qaPdAl+gNVp2CCfdfkBuGb4VcZ'
+    'whU+52kArappDuYAAAAASUVORK5CYII=',
+  );
 
   /// An integration's message with buttons and a menu, in Design.
   void offerDeploy({DateTime? at}) => say(
@@ -635,6 +678,12 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       return request.response.close().ignore();
     }
     if (path.startsWith('files')) return _file(request, path);
+    if (path == '/ci.png') {
+      request.response
+        ..headers.contentType = ContentType('image', 'png')
+        ..add(_tick);
+      return request.response.close().ignore();
+    }
     if (path.split('/') case ['users', final user, 'image'] when request.method != 'DELETE') {
       return _image(request, user == 'me' ? 'ada' : user);
     }
@@ -958,7 +1007,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('GET', ['users']) => (
         200,
         [
-          for (final id in _users.keys)
+          for (final id in _users.keys.where((id) => id != 'helper'))
             if (switch (request.uri.queryParameters) {
               {'in_channel': final channel} => _in(channel).contains(id),
               {'not_in_channel': final channel} => !_in(channel).contains(id),

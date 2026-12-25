@@ -767,6 +767,8 @@ pub struct ActivityRow {
     pub channel: ChannelRow,
     /// Who wrote it, for their picture.
     pub user_id: String,
+    /// The integration that posted it for them, which `author` then names.
+    pub webhook: Option<Webhook>,
     /// Their name.
     pub author: String,
     /// Their first name, or what `author` says without one.
@@ -784,6 +786,15 @@ pub struct ActivityRow {
     pub spans: Vec<Span>,
 }
 
+/// An integration that posts under a name and a picture of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Webhook {
+    /// Its picture, which `load_image` fetches, if it has one.
+    pub icon: Option<ImageTile>,
+    /// The username of the person who made it, or empty until known.
+    pub made_by: String,
+}
+
 /// One message.
 #[derive(Clone, Debug)]
 pub struct PostRow {
@@ -791,8 +802,12 @@ pub struct PostRow {
     pub id: String,
     /// Who wrote it, for their picture.
     pub user_id: String,
+    /// The integration that posted it for them, which `author` then names.
+    pub webhook: Option<Webhook>,
     /// Their name.
     pub author: String,
+    /// A bot or an integration wrote it.
+    pub bot: bool,
     /// The signed-in user wrote it.
     pub mine: bool,
     /// When, in milliseconds since 1970.
@@ -958,7 +973,7 @@ pub struct ReactionChip {
 }
 
 /// An attached image, or one on the web, before its picture is loaded.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageTile {
     /// What `load_image` takes: a file's id, or the address of one on the web.
     pub file_id: String,

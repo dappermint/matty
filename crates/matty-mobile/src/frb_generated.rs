@@ -4091,6 +4091,7 @@ impl SseDecode for crate::api::rows::ActivityRow {
         let mut var_rootId = <String>::sse_decode(deserializer);
         let mut var_channel = <crate::api::rows::ChannelRow>::sse_decode(deserializer);
         let mut var_userId = <String>::sse_decode(deserializer);
+        let mut var_webhook = <Option<crate::api::rows::Webhook>>::sse_decode(deserializer);
         let mut var_author = <String>::sse_decode(deserializer);
         let mut var_firstName = <String>::sse_decode(deserializer);
         let mut var_mine = <bool>::sse_decode(deserializer);
@@ -4104,6 +4105,7 @@ impl SseDecode for crate::api::rows::ActivityRow {
             root_id: var_rootId,
             channel: var_channel,
             user_id: var_userId,
+            webhook: var_webhook,
             author: var_author,
             first_name: var_firstName,
             mine: var_mine,
@@ -5827,6 +5829,17 @@ impl SseDecode for Option<u32> {
     }
 }
 
+impl SseDecode for Option<crate::api::rows::Webhook> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::rows::Webhook>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<Vec<u8>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5892,7 +5905,9 @@ impl SseDecode for crate::api::rows::PostRow {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_userId = <String>::sse_decode(deserializer);
+        let mut var_webhook = <Option<crate::api::rows::Webhook>>::sse_decode(deserializer);
         let mut var_author = <String>::sse_decode(deserializer);
+        let mut var_bot = <bool>::sse_decode(deserializer);
         let mut var_mine = <bool>::sse_decode(deserializer);
         let mut var_createdAt = <i64>::sse_decode(deserializer);
         let mut var_continues = <bool>::sse_decode(deserializer);
@@ -5921,7 +5936,9 @@ impl SseDecode for crate::api::rows::PostRow {
         return crate::api::rows::PostRow {
             id: var_id,
             user_id: var_userId,
+            webhook: var_webhook,
             author: var_author,
+            bot: var_bot,
             mine: var_mine,
             created_at: var_createdAt,
             continues: var_continues,
@@ -6336,6 +6353,18 @@ impl SseDecode for () {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
 }
 
+impl SseDecode for crate::api::rows::Webhook {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_icon = <Option<crate::api::rows::ImageTile>>::sse_decode(deserializer);
+        let mut var_madeBy = <String>::sse_decode(deserializer);
+        return crate::api::rows::Webhook {
+            icon: var_icon,
+            made_by: var_madeBy,
+        };
+    }
+}
+
 impl SseDecode for crate::api::rows::WrittenPicture {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6598,6 +6627,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::ActivityRow {
             self.root_id.into_into_dart().into_dart(),
             self.channel.into_into_dart().into_dart(),
             self.user_id.into_into_dart().into_dart(),
+            self.webhook.into_into_dart().into_dart(),
             self.author.into_into_dart().into_dart(),
             self.first_name.into_into_dart().into_dart(),
             self.mine.into_into_dart().into_dart(),
@@ -7934,7 +7964,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::PostRow {
         [
             self.id.into_into_dart().into_dart(),
             self.user_id.into_into_dart().into_dart(),
+            self.webhook.into_into_dart().into_dart(),
             self.author.into_into_dart().into_dart(),
+            self.bot.into_into_dart().into_dart(),
             self.mine.into_into_dart().into_dart(),
             self.created_at.into_into_dart().into_dart(),
             self.continues.into_into_dart().into_dart(),
@@ -8376,6 +8408,22 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::Transfer> for crate::ap
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::rows::Webhook {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.icon.into_into_dart().into_dart(),
+            self.made_by.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::rows::Webhook {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::Webhook> for crate::api::rows::Webhook {
+    fn into_into_dart(self) -> crate::api::rows::Webhook {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::rows::WrittenPicture {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -8505,6 +8553,7 @@ impl SseEncode for crate::api::rows::ActivityRow {
         <String>::sse_encode(self.root_id, serializer);
         <crate::api::rows::ChannelRow>::sse_encode(self.channel, serializer);
         <String>::sse_encode(self.user_id, serializer);
+        <Option<crate::api::rows::Webhook>>::sse_encode(self.webhook, serializer);
         <String>::sse_encode(self.author, serializer);
         <String>::sse_encode(self.first_name, serializer);
         <bool>::sse_encode(self.mine, serializer);
@@ -9879,6 +9928,16 @@ impl SseEncode for Option<u32> {
     }
 }
 
+impl SseEncode for Option<crate::api::rows::Webhook> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::rows::Webhook>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<Vec<u8>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9933,7 +9992,9 @@ impl SseEncode for crate::api::rows::PostRow {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.user_id, serializer);
+        <Option<crate::api::rows::Webhook>>::sse_encode(self.webhook, serializer);
         <String>::sse_encode(self.author, serializer);
+        <bool>::sse_encode(self.bot, serializer);
         <bool>::sse_encode(self.mine, serializer);
         <i64>::sse_encode(self.created_at, serializer);
         <bool>::sse_encode(self.continues, serializer);
@@ -10271,6 +10332,14 @@ impl SseEncode for u8 {
 impl SseEncode for () {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
+}
+
+impl SseEncode for crate::api::rows::Webhook {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::rows::ImageTile>>::sse_encode(self.icon, serializer);
+        <String>::sse_encode(self.made_by, serializer);
+    }
 }
 
 impl SseEncode for crate::api::rows::WrittenPicture {

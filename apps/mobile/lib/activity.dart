@@ -121,7 +121,7 @@ class const ActivityTile(final ActivityRow row, {super.key}) extends StatelessWi
             crossAxisAlignment: .start,
             spacing: 12,
             children: [
-              Avatar(userId: row.userId, name: row.author, size: 40),
+              Avatar(userId: row.userId, name: row.author, webhook: row.webhook, size: 40),
               Expanded(
                 child: Column(
                   crossAxisAlignment: .start,
