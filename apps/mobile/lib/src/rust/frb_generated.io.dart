@@ -53,6 +53,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ActivityRow dco_decode_activity_row(dynamic raw);
 
   @protected
+  Arrival dco_decode_arrival(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -508,6 +511,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ActivityRow sse_decode_activity_row(SseDeserializer deserializer);
+
+  @protected
+  Arrival sse_decode_arrival(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
@@ -1002,6 +1008,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_activity_row(ActivityRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_arrival(Arrival self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);

@@ -150,6 +150,15 @@ list of servers and the team menu say what is unread on them.
   catches that address itself, so no other app can take the token. On Android
   that needs a browser with Auth Tab (Chrome 137 or newer); do not register
   the address in the manifest, where any app can claim it too.
+- A `matty://` or `mattermost://` link that another app opens leads to its
+  message, channel or person, on whichever of the user's servers it is
+  (`followFromOutside` in `lib/links.dart`, `arrive` in `src/account.rs`).
+  Flutter hands it over as a route, so there is no plugin for it. Anyone can
+  make such a link, so it only ever shows a place: `/login/desktop`, every
+  other page and servers the user does not have are left alone. Android
+  registers `mattermost://` only for the paths of those three places. An iPhone
+  cannot be told paths, but its browser sheet gets the sign-in address before
+  any app does.
 - After three failed tries to connect, a line above the tabs says so. What the
   phone has stays readable.
 
@@ -193,7 +202,7 @@ Rules:
 | Threads and following them, sending, drafts with their files, any emoji as a reaction, saving, pinning, marking unread, reminders, editing, deleting, trying again what was not sent; only what the user's roles and the server's length limit allow | Sending later, priorities |
 | Activity: mentions of the user, by name, group or their own keywords, and followed threads with their newest reply | Mentions older than the newest 60; words highlighted in one channel only |
 | Profile pictures, custom emoji; attaching photos and files, opening, sharing and saving them; cards from integrations with their buttons, menus and forms, and what they answer only the user | Slash commands |
-| Previews of links and quoted messages; links to people, channels, hashtags and messages open in the app, also on another server the user has; pictures written into a message | Taking a preview off |
+| Previews of links and quoted messages; links to people, channels, hashtags and messages open in the app, also on another server the user has, and from other apps; pictures written into a message | Taking a preview off |
 | Notifications on an iPhone, once the server has [Matty's plugin](notifications.md) | Android; settings, translations |
 
 ## Checks
