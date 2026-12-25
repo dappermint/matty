@@ -8,6 +8,7 @@ import 'channels.dart';
 import 'core.dart';
 import 'dates.dart';
 import 'lists.dart';
+import 'mfa.dart';
 import 'parts.dart';
 import 'servers.dart';
 import 'src/rust/api/rows.dart';
@@ -119,6 +120,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
               onSearch: _search,
             ),
           ),
+          if (core.needsMfa) const SliverToBoxAdapter(child: _MfaNeeded()),
           if (_filter.isEmpty && core.teams.isNotEmpty)
             SliverList.list(
               children: [
@@ -150,7 +152,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
                 onTap: () => _search(_written),
               ),
             ),
-          if (core.teams.isEmpty)
+          if (core.teams.isEmpty && !core.needsMfa)
             SliverFillRemaining(
               hasScrollBody: false,
               child: core.loaded
@@ -534,4 +536,27 @@ class const MessageTile(final ChannelRow row, {super.key}) extends StatelessWidg
       ),
     );
   }
+}
+
+/// Why nothing new comes from a server that wants multi-factor authentication
+/// first.
+class const _MfaNeeded() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const .all(16),
+    child: Column(
+      crossAxisAlignment: .stretch,
+      spacing: 16,
+      children: [
+        const Text(
+          'This server requires multi-factor authentication. Set it up to see your teams and '
+          'messages.',
+        ),
+        FilledButton(
+          onPressed: () => _push(context, const MfaScreen()),
+          child: const Text('Set up'),
+        ),
+      ],
+    ),
+  );
 }
