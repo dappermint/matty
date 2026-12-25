@@ -1317,8 +1317,6 @@ pub struct RightPaneView {
     mention_date: Entity<crate::ui::select::SelectState>,
     /// Why the mentions Recent mentions shows mention the user.
     mention_type: Entity<crate::ui::select::SelectState>,
-    /// Recent mentions leave out bots and integrations (#1778).
-
     /// The Unreads list keeps to messages that mention the user (#1859).
     unreads_mentions: bool,
     suggestions: Vec<Suggestion>,
@@ -2099,7 +2097,6 @@ impl RightPaneView {
             file_author: None,
             mention_date,
             mention_type,
-
             unreads_mentions: false,
             suggestions: Vec::new(),
             suggestion_at: None,
@@ -3535,9 +3532,9 @@ impl RightPaneView {
     }
 
     /// A post's avatar, with the author's presence dot when the author is
-    /// a known person (#135), and in the author's profile card when their
-    /// profile is: resting on it opens the card, a click pins it, as in
-    /// the channel.
+    /// a known person (#135) and the user didn't turn it off, and in the
+    /// author's profile card when their profile is: resting on it opens
+    /// the card, a click pins it, as in the channel.
     fn avatar(
         view: &gpui_kit::WeakEntity<Self>,
         id: &str,
@@ -3559,17 +3556,14 @@ impl RightPaneView {
             cx,
         );
         let presence = style::transcript_presence(presence, cx);
-        let avatar = match presence {
-            Some(presence) => style::with_presence(
-                avatar.aria_label(post.author.clone()),
-                32.,
-                Some(presence),
-                UiTheme::read(cx).colors.background,
-                cx,
-            )
-            .into_any_element(),
-            None => avatar.aria_label(post.author.clone()).into_any_element(),
-        };
+        let avatar = style::with_presence(
+            avatar.aria_label(post.author.clone()),
+            32.,
+            presence,
+            UiTheme::read(cx).colors.background,
+            cx,
+        )
+        .into_any_element();
         let Some((profile, card)) = profile else {
             return avatar;
         };
@@ -6493,12 +6487,9 @@ impl RightPaneView {
             Button::new(id)
                 .variant(variant)
                 .size(ButtonSize::Sm)
-                .aria_label(text.clone())
-                .child(
-                    row(&theme, 1.5)
-                        .child(glyph(icon, metrics::ICON_SMALL, color, &theme))
-                        .child(text),
-                )
+                .gap(theme.space(1.5))
+                .child(glyph(icon, metrics::ICON_SMALL, color, &theme))
+                .label(text)
         };
         let (favorite, muted) = (channel.favorite, channel.muted);
         let favorite_label = if favorite {
@@ -6582,12 +6573,10 @@ impl RightPaneView {
                 .variant(ButtonVariant::Ghost)
                 .size(ButtonSize::Sm)
                 .aria_label(t!("pane-leave-channel"))
-                .child(
-                    row(&theme, 1.5)
-                        .text_color(color)
-                        .child(glyph(icon, metrics::ICON_SMALL, color, &theme))
-                        .child(t!("pane-leave")),
-                )
+                .gap(theme.space(1.5))
+                .child(glyph(icon, metrics::ICON_SMALL, color, &theme))
+                // On the words, as hovering resets the button's own color.
+                .child(div().text_color(color).child(t!("pane-leave")))
                 .on_click(move |_, window, cx| leave.open(window, cx))
         });
         // Leaving sits on its own line, away from the toggles.
@@ -6621,14 +6610,12 @@ impl RightPaneView {
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm)
                     .aria_label(label.clone())
-                    .child(
-                        row(theme, 1.5)
-                            .text_color(color)
-                            .children(task.icon().map(|glyph| {
-                                style::glyph(glyph, metrics::ICON_SMALL, color, theme)
-                            }))
-                            .child(label),
+                    .gap(theme.space(1.5))
+                    .children(
+                        task.icon()
+                            .map(|icon| glyph(icon, metrics::ICON_SMALL, color, theme)),
                     )
+                    .child(div().text_color(color).child(label))
                     .on_click(sends(RightPaneEvent::ChannelTask(id.clone(), task), cx))
             })
             .collect()
@@ -7887,20 +7874,11 @@ fn without_muted(
 /// A mention list name from a channel's name (#1751): lowercase
 /// letters, digits and dashes, as Settings takes them.
 fn list_name(channel: &str) -> String {
-    let mut name = String::new();
-    for c in channel.chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_alphanumeric() {
-            name.push(c);
-        } else if !name.is_empty() && !name.ends_with('-') {
-            name.push('-');
-        }
-    }
-    let name: String = name.trim_end_matches('-').chars().take(22).collect();
-    let name = name.trim_end_matches('-');
-    if name.is_empty() {
-        "people".to_string() // i18n-ignore
-    } else {
-        name.to_string()
+    let mut name = crate::user_groups::handle_for(&channel.replace(['.', '_'], "-"));
+    name.truncate(22);
+    match name.trim_end_matches('-') {
+        "" => "people".to_string(), // i18n-ignore
+        name => name.to_string(),
     }
 }
 
@@ -8175,6 +8153,17 @@ mod tests {
         assert_eq!(place_label("ada", true).as_ref(), "ada");
         assert_eq!(place_label("Ada Lovelace", true).as_ref(), "Ada Lovelace");
         assert_eq!(place_label("", false).as_ref(), "");
+    }
+
+    #[test]
+    fn a_mention_lists_name_comes_from_the_channels() {
+        use super::list_name;
+        assert_eq!(list_name("_Release.notes__2026 "), "release-notes-2026");
+        assert_eq!(
+            list_name("customer-success-team-emea"),
+            "customer-success-team"
+        );
+        assert_eq!(list_name("設計"), "people");
     }
 
     #[test]
