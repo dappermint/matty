@@ -35,10 +35,10 @@ use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
     AccessToken, ActivityKind, ActivityRow, Card, CardField, ChannelAbout, ChannelKind,
     ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device, DraftFile, DraftRow,
-    EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
-    MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
-    PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
-    RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    EmojiChoice, FileKind, FileRow, ForwardHome, FoundFile, ImageTile, LinkPlace, LinkStep, Me,
+    Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel,
+    PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks,
+    ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -872,6 +872,28 @@ impl Session {
 
     pub fn link_to(&self, post_id: &str) -> String {
         lock(&self.state).link_to(post_id)
+    }
+
+    /// Only a message in a public channel can go elsewhere, as in the official
+    /// client.
+    pub fn forward_home(&self, post_id: &str) -> Option<ForwardHome> {
+        let mut state = lock(&self.state);
+        let here = state.shown_post(post_id)?.channel_id.clone();
+        let channel = state.channel(&here)?.clone();
+        let reason = match channel.kind.as_str() {
+            "O" => return None,
+            "P" => format!(
+                "This message is from a private channel, so it can only be shared in {}.",
+                channel.display_name
+            ),
+            _ => "This message is from a private conversation, so it can only be shared with the \
+                  people in it."
+                .to_owned(),
+        };
+        Some(ForwardHome {
+            channel: state.channel_row(&channel),
+            reason,
+        })
     }
 
     pub fn follow_link(&self, url: String) -> LinkStep {
@@ -2497,6 +2519,14 @@ impl State {
                 typing: true,
             })
             .collect()
+    }
+
+    /// A message of an open channel or thread.
+    fn shown_post(&self, post_id: &str) -> Option<&Post> {
+        let lists = self.posts.values().chain(self.threads.values());
+        lists
+            .flat_map(|posts| posts.iter())
+            .find(|post| post.id == post_id)
     }
 
     fn link_to(&self, post_id: &str) -> String {

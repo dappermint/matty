@@ -321,6 +321,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// The id of the message that came last.
   String get last => _posts.last['id']! as String;
 
+  /// What a message says.
+  String message(String id) => _posts.firstWhere((post) => post['id'] == id)['message']! as String;
+
   /// Someone else sends a message, perhaps with a file, or in a thread, or
   /// with what the server read from its link in [embeds] and [images], or for
   /// the people in [mentions].

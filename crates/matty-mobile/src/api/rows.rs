@@ -1094,6 +1094,16 @@ pub enum Preview {
     },
 }
 
+/// The only place a message can be forwarded to, when it is not public: nobody
+/// else could open it.
+#[derive(Clone, Debug)]
+pub struct ForwardHome {
+    /// Where the message is.
+    pub channel: ChannelRow,
+    /// Why it stays there.
+    pub reason: String,
+}
+
 /// What to do with a link someone tapped.
 #[derive(Clone, Debug)]
 pub enum LinkStep {

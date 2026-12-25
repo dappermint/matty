@@ -8,6 +8,7 @@ import 'core.dart';
 import 'dates.dart';
 import 'emoji.dart';
 import 'files.dart';
+import 'forward.dart';
 import 'links.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
@@ -567,6 +568,7 @@ Future<void> showMessageMenu(
                 (LucideIcons.rotateCw, 'Try again', () => rust.retryMessage(postId: post.id)),
               if (sent && onOpenThread != null)
                 (LucideIcons.reply, 'Reply in thread', onOpenThread),
+              if (sent) (LucideIcons.forward, 'Forward', () => forwardMessage(screen, post.id)),
               if (post.canEdit) (LucideIcons.pencil, 'Edit message', onEdit),
               if (sent)
                 (

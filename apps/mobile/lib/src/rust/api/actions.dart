@@ -229,6 +229,23 @@ Future<void> sendMessage({
   fileIds: fileIds,
 );
 
+/// Where a message has to stay when it is forwarded, or null when it can go
+/// anywhere.
+ForwardHome? forwardHome({required String postId}) =>
+    RustLib.instance.api.crateApiActionsForwardHome(postId: postId);
+
+/// Sends a message to a channel as a quote, under a comment, which can be
+/// empty.
+Future<void> forwardMessage({
+  required String postId,
+  required String channelId,
+  required String comment,
+}) => RustLib.instance.api.crateApiActionsForwardMessage(
+  postId: postId,
+  channelId: channelId,
+  comment: comment,
+);
+
 /// Changes a message's text. The row changes once the server has it.
 Future<void> editMessage({required String postId, required String message}) =>
     RustLib.instance.api.crateApiActionsEditMessage(

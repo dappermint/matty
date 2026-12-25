@@ -83,6 +83,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Form dco_decode_box_autoadd_form(dynamic raw);
 
   @protected
+  ForwardHome dco_decode_box_autoadd_forward_home(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -225,6 +228,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FormProblem dco_decode_form_problem(dynamic raw);
+
+  @protected
+  ForwardHome dco_decode_forward_home(dynamic raw);
 
   @protected
   FoundFile dco_decode_found_file(dynamic raw);
@@ -381,6 +387,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise? dco_decode_opt_box_autoadd_disguise(dynamic raw);
+
+  @protected
+  ForwardHome? dco_decode_opt_box_autoadd_forward_home(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -544,6 +553,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Form sse_decode_box_autoadd_form(SseDeserializer deserializer);
 
   @protected
+  ForwardHome sse_decode_box_autoadd_forward_home(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -692,6 +704,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FormProblem sse_decode_form_problem(SseDeserializer deserializer);
+
+  @protected
+  ForwardHome sse_decode_forward_home(SseDeserializer deserializer);
 
   @protected
   FoundFile sse_decode_found_file(SseDeserializer deserializer);
@@ -862,6 +877,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise? sse_decode_opt_box_autoadd_disguise(SseDeserializer deserializer);
+
+  @protected
+  ForwardHome? sse_decode_opt_box_autoadd_forward_home(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
@@ -1049,6 +1069,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_form(Form self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_forward_home(
+    ForwardHome self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -1227,6 +1253,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_form_problem(FormProblem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_forward_home(ForwardHome self, SseSerializer serializer);
 
   @protected
   void sse_encode_found_file(FoundFile self, SseSerializer serializer);
@@ -1456,6 +1485,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_disguise(
     Disguise? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_forward_home(
+    ForwardHome? self,
     SseSerializer serializer,
   );
 

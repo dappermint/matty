@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use flutter_rust_bridge::frb;
 use matty_sync::{Command, ImageSize, Listing, Request};
 
-use super::rows::{ChannelRow, CoreEvent, EmojiChoice, LinkStep, NotifyChange};
+use super::rows::{ChannelRow, CoreEvent, EmojiChoice, ForwardHome, LinkStep, NotifyChange};
 use crate::frb_generated::StreamSink;
 use crate::session::{self, session};
 
@@ -236,6 +236,21 @@ pub fn send_message(channel_id: String, root_id: String, message: String, file_i
         priority: None,
         kind: String::new(),
     });
+}
+
+/// Where a message has to stay when it is forwarded, or null when it can go
+/// anywhere.
+#[frb(sync)]
+pub fn forward_home(post_id: String) -> Option<ForwardHome> {
+    session().forward_home(&post_id)
+}
+
+/// Sends a message to a channel as a quote, under a comment, which can be
+/// empty.
+pub fn forward_message(post_id: String, channel_id: String, comment: String) {
+    let link = session().link_to(&post_id);
+    let message = matty_sync::forward::message(&comment, &link);
+    send_message(channel_id, String::new(), message, Vec::new());
 }
 
 /// Changes a message's text. The row changes once the server has it.

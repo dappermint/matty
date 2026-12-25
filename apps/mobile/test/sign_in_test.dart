@@ -205,6 +205,67 @@ void main() {
     core.dispose();
   }, variant: const TargetPlatformVariant({.iOS, .android}));
 
+  testWidgets('a message is forwarded', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+
+    Future<void> forward(String text) async {
+      // What the last one said lies over the newest message.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        find.ancestor(
+          of: find.textContaining(text, findRichText: true),
+          matching: find.byType(Message),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forward'));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => shows('See you there.'));
+    await forward('Lunch is at one');
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Design').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Forward to Design'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' Free food ');
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last).startsWith('Free food'));
+    expect(server.message(server.last), 'Free food\n${server.linkTo('post1')}');
+    expect(find.text('Forwarded to Design'), findsOneWidget);
+    expect(find.byType(Conversation), findsOneWidget);
+    expect(find.text('Forward to'), findsNothing);
+
+    // Bea has no direct message with Ada yet, so the server makes it.
+    await forward('See you there.');
+    await tester.enterText(find.byType(TextField), 'bea');
+    await waitFor(tester, () => shows('Bea Ortiz'));
+    await tester.tap(find.text('Bea Ortiz').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last) == server.linkTo('post2'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // A private channel's messages stay in it.
+    await tester.tap(find.text('Hiring'));
+    await waitFor(tester, () => shows('Note 200'));
+    await forward('Note 200');
+    expect(
+      find.text('This message is from a private channel, so it can only be shared in Hiring.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
+    await waitFor(tester, () => server.message(server.last) == server.linkTo('note200'));
+    core.dispose();
+  });
+
   testWidgets('a file is attached, sent and fetched again', (tester) async {
     await begin(tester);
     await findServer(tester);
