@@ -109,10 +109,11 @@ within 120 frames are dropped. Smaller pictures still shrink in the frame,
 and every picture at rest is the same as before. The wgpu atlas also writes a
 picture with a texture of its own straight from its bytes, without the copy
 it kept for the next flush: a 48 MB page took 55 ms to upload, now 12 ms.
-The twenty-second limits the shaped lines the ninth keeps by the memory of
-their glyphs too, 4 MB for a window, and drops the longest unused first: each
-message has two invisible lines of about 150 characters for copying, so a few
-thousand of them held far more than the text they were kept for.
+The twenty-second limits the lines the ninth keeps by their memory instead of
+their number: about 1 MB of wrapped and 1 MB of unwrapped lines, the most
+recently used ones, besides those a view still holds. Each message has two
+invisible lines of about 150 characters for copying, so 4096 lines could hold
+far more memory than the text they were kept for.
 Cargo points all 19 GPUI packages at the
 same workspace because sibling crates use path dependencies. Mixing sources
 would give the same GPUI types separate identities. gpuicn builds against
