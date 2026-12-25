@@ -484,7 +484,7 @@ enum const _Only(final String label, [final String about = '']) {
   bool keeps(ActivityRow row) => switch (this) {
     files => row.hasFiles,
     links => row.hasLinks,
-    people => !row.byBot,
+    people => !row.bot,
     loud => !row.channel.muted,
     threads || oldest => true,
   };
