@@ -8,6 +8,7 @@ import 'core.dart';
 import 'dates.dart';
 import 'emoji.dart';
 import 'files.dart';
+import 'flag.dart';
 import 'forward.dart';
 import 'links.dart';
 import 'parts.dart';
@@ -522,6 +523,12 @@ Future<void> showMessageMenu(
       then();
     }
 
+    void flag() {
+      final form = rust.flagForm();
+      if (form == null) return;
+      Navigator.push(screen, MaterialPageRoute<void>(builder: (_) => FlagScreen(post, form)));
+    }
+
     void copy(String text, String done) {
       Clipboard.setData(ClipboardData(text: text));
       ScaffoldMessenger.of(screen).showSnackBar(SnackBar(content: Text(done)));
@@ -610,8 +617,14 @@ Future<void> showMessageMenu(
               if (post.private)
                 (LucideIcons.x, 'Dismiss', () => Core.read(screen).dismiss(post.id)),
               if (post.canDelete) (LucideIcons.trash2, 'Delete message', onDelete),
+              if (post.canFlag) (LucideIcons.triangleAlert, 'Quarantine for Review', flag),
             ])
-              SheetAction(icon, label, danger: act == onDelete, onTap: () => close(act)),
+              SheetAction(
+                icon,
+                label,
+                danger: act == onDelete || act == flag,
+                onTap: () => close(act),
+              ),
           ],
         ),
       ),

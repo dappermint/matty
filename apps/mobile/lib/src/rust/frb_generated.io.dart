@@ -95,6 +95,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileRow dco_decode_box_autoadd_file_row(dynamic raw);
 
   @protected
+  FlagForm dco_decode_box_autoadd_flag_form(dynamic raw);
+
+  @protected
   Form dco_decode_box_autoadd_form(dynamic raw);
 
   @protected
@@ -234,6 +237,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FilledValue dco_decode_filled_value(dynamic raw);
+
+  @protected
+  FlagForm dco_decode_flag_form(dynamic raw);
 
   @protected
   Form dco_decode_form(dynamic raw);
@@ -414,6 +420,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FileRow? dco_decode_opt_box_autoadd_file_row(dynamic raw);
+
+  @protected
+  FlagForm? dco_decode_opt_box_autoadd_flag_form(dynamic raw);
 
   @protected
   ForwardHome? dco_decode_opt_box_autoadd_forward_home(dynamic raw);
@@ -597,6 +606,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileRow sse_decode_box_autoadd_file_row(SseDeserializer deserializer);
 
   @protected
+  FlagForm sse_decode_box_autoadd_flag_form(SseDeserializer deserializer);
+
+  @protected
   Form sse_decode_box_autoadd_form(SseDeserializer deserializer);
 
   @protected
@@ -742,6 +754,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FilledValue sse_decode_filled_value(SseDeserializer deserializer);
+
+  @protected
+  FlagForm sse_decode_flag_form(SseDeserializer deserializer);
 
   @protected
   Form sse_decode_form(SseDeserializer deserializer);
@@ -938,6 +953,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FileRow? sse_decode_opt_box_autoadd_file_row(SseDeserializer deserializer);
+
+  @protected
+  FlagForm? sse_decode_opt_box_autoadd_flag_form(SseDeserializer deserializer);
 
   @protected
   ForwardHome? sse_decode_opt_box_autoadd_forward_home(
@@ -1151,6 +1169,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_file_row(FileRow self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_flag_form(
+    FlagForm self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_form(Form self, SseSerializer serializer);
 
   @protected
@@ -1329,6 +1353,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_filled_value(FilledValue self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_flag_form(FlagForm self, SseSerializer serializer);
 
   @protected
   void sse_encode_form(Form self, SseSerializer serializer);
@@ -1588,6 +1615,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_file_row(
     FileRow? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_flag_form(
+    FlagForm? self,
     SseSerializer serializer,
   );
 

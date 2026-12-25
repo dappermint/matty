@@ -329,6 +329,12 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   };
   int _bookmarksMade = 0;
 
+  /// Whether messages can be reported. That needs the highest license.
+  void takeReports() => license = 'advanced';
+
+  /// The reports sent, with the message each is about.
+  final reports = <(String, Object?)>[];
+
   /// Whether Ada is in a second team, Lab.
   bool hasLab = false;
 
@@ -822,6 +828,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         200,
         {
           'Version': '10.5.0',
+          'FeatureFlagContentFlagging': '${license == 'advanced'}',
           'EnableSignInWithEmail': '$ownAccounts',
           'EnableSignInWithUsername': '$ownAccounts',
           'EnableLdap': '$ldap',
@@ -1305,6 +1312,18 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             'edit_at': DateTime.now().millisecondsSinceEpoch,
           }),
         );
+      }(),
+      ('GET', ['content_flagging', 'team', _, 'status']) => (200, {'enabled': true}),
+      ('GET', ['content_flagging', 'flag', 'config']) => (
+        200,
+        {
+          'reasons': ['Classification mismatch', 'Need-to-know violation', 'Other'],
+          'reporter_comment_required': true,
+        },
+      ),
+      ('POST', ['content_flagging', 'post', final id, 'flag']) => () {
+        reports.add((id, body));
+        return (200, done);
       }(),
       ('GET', ['posts', final id, 'edit_history']) => (200, _versions[id] ?? const <Object>[]),
       ('DELETE', ['posts', final id]) => () {

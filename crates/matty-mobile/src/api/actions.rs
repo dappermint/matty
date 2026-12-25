@@ -7,7 +7,8 @@ use flutter_rust_bridge::frb;
 use matty_sync::{BookmarkCommand, Command, ImageSize, Listing, MAX_BOOKMARK_NAME, Request};
 
 use super::rows::{
-    BookmarkProblem, ChannelRow, CoreEvent, EmojiChoice, ForwardHome, LinkStep, NotifyChange,
+    BookmarkProblem, ChannelRow, CoreEvent, EmojiChoice, FlagForm, ForwardHome, LinkStep,
+    NotifyChange,
 };
 use crate::frb_generated::StreamSink;
 use crate::session::{self, session};
@@ -325,6 +326,23 @@ pub fn send_message(channel_id: String, root_id: String, message: String, file_i
         props: HashMap::new(),
         priority: None,
         kind: String::new(),
+    });
+}
+
+/// What reporting a message in the open team asks, or null when the server
+/// takes no reports there.
+#[frb(sync)]
+pub fn flag_form() -> Option<FlagForm> {
+    session().flag_form()
+}
+
+/// Reports a message to the team's content reviewers, for one of the reasons
+/// of [`flag_form`].
+pub fn flag_message(post_id: String, reason: String, comment: String) {
+    session::send(Request::FlagPost {
+        post_id,
+        reason,
+        comment: comment.trim().to_owned(),
     });
 }
 

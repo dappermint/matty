@@ -875,6 +875,8 @@ pub struct PostRow {
     pub can_react: bool,
     /// It can be pinned: its channel is not archived.
     pub can_pin: bool,
+    /// The user may report it to the team's content reviewers.
+    pub can_flag: bool,
     /// Mattermost wrote it, such as "Ada joined the channel".
     pub system: bool,
     /// Only the user can see it, until they dismiss it.
@@ -903,6 +905,15 @@ pub struct PostRow {
     pub replies: i32,
     /// When the newest of them was written, in milliseconds since 1970, or 0.
     pub last_reply_at: i64,
+}
+
+/// What reporting a message to the content reviewers asks.
+#[derive(Clone, Debug)]
+pub struct FlagForm {
+    /// The reasons to choose from.
+    pub reasons: Vec<String>,
+    /// A comment has to be written.
+    pub comment_required: bool,
 }
 
 /// What a message said before it was edited, or says now.

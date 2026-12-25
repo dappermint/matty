@@ -1519,6 +1519,59 @@ void main() {
     expect(server.notify('design')['push'], 'default');
   });
 
+  testWidgets('a message is reported to the reviewers', (tester) async {
+    await begin(tester);
+    server.takeReports();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => core.channels['town']?.last.canFlag ?? false);
+    await tester.pumpAndSettle();
+    final post = core.channels['town']!.last;
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Quarantine for Review'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quarantine for Review'));
+    await tester.pumpAndSettle();
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.ensureVisible(find.text('Submit'));
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+    expect(shows('Please select a reason for quarantining this message.'), isTrue);
+    expect(find.textContaining('Please add a comment'), findsOneWidget);
+    expect(server.reports, isEmpty);
+
+    // At twice the size on a small phone.
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    tester.view.reset();
+    tester.platformDispatcher.clearAllTestValues();
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Select a reason'));
+    await tester.tap(find.text('Select a reason'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Other'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), ' Not for everyone. ');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit'));
+    await tester.tap(find.text('Submit'));
+    await waitFor(tester, () => server.reports.isNotEmpty);
+    expect(server.reports.single.$1, post.id);
+    expect(server.reports.single.$2, {'reason': 'Other', 'comment': 'Not for everyone.'});
+    await tester.pumpAndSettle();
+    expect(shows('Message sent to Content Reviewers.'), isTrue);
+    core.dispose();
+  });
+
   testWidgets('a channel keeps bookmarks', (tester) async {
     final opened = <String>[];
     UrlLauncherPlatform.instance = _Launcher(opened.add);

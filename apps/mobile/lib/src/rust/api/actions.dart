@@ -285,6 +285,22 @@ Future<void> sendMessage({
   fileIds: fileIds,
 );
 
+/// What reporting a message in the open team asks, or null when the server
+/// takes no reports there.
+FlagForm? flagForm() => RustLib.instance.api.crateApiActionsFlagForm();
+
+/// Reports a message to the team's content reviewers, for one of the reasons
+/// of [`flag_form`].
+Future<void> flagMessage({
+  required String postId,
+  required String reason,
+  required String comment,
+}) => RustLib.instance.api.crateApiActionsFlagMessage(
+  postId: postId,
+  reason: reason,
+  comment: comment,
+);
+
 /// Where a message has to stay when it is forwarded, or null when it can go
 /// anywhere.
 ForwardHome? forwardHome({required String postId}) =>

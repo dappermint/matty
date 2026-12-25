@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use matty_api::capabilities::{SyncedProfile, service_name};
 use matty_api::models::{
     BookmarkKind, Channel, ChannelBookmark, ChannelMember, CustomStatus, Draft, EmbedKind,
-    FileInfo, MessageAttachment, NameFormat, OpenDialogRequest, Post, PostEmbed, Session as SignIn,
-    User, display_name_as,
+    FileInfo, FlagConfig, MessageAttachment, NameFormat, OpenDialogRequest, Post, PostEmbed,
+    Session as SignIn, User, display_name_as,
 };
 use matty_api::ws::ConnectionState;
 use matty_api::{Client, ProfilePatch};
@@ -36,10 +36,11 @@ use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
     AccessToken, ActivityKind, ActivityRow, Bookmark, Bookmarks, Card, CardField, ChannelAbout,
     ChannelKind, ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device,
-    DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, ForwardHome, FoundFile, ImageTile,
-    LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen,
-    OpenChannel, PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview, Profile,
-    ProfileLocks, ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer, Version,
+    DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, FoundFile,
+    ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel,
+    NotifyWhen, OpenChannel, PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview,
+    Profile, ProfileLocks, ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    Version,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -282,6 +283,8 @@ fn open(
             offers_mfa: (false, false),
             offers_tokens: false,
             notifies_phones: false,
+            takes_flags: false,
+            flagging: HashMap::new(),
             password_rules: matty_api::PasswordRules::default(),
             presence: HashMap::new(),
             previews: HashMap::new(),
@@ -878,6 +881,15 @@ impl Session {
 
     /// Only a message in a public channel can go elsewhere, as in the official
     /// client.
+    pub fn flag_form(&self) -> Option<FlagForm> {
+        let state = lock(&self.state);
+        let config = state.flagging.get(&state.team)?;
+        Some(FlagForm {
+            reasons: config.reasons.clone(),
+            comment_required: config.reporter_comment_required,
+        })
+    }
+
     pub fn forward_home(&self, post_id: &str) -> Option<ForwardHome> {
         let mut state = lock(&self.state);
         let here = state.shown_post(post_id)?.channel_id.clone();
@@ -1186,6 +1198,10 @@ struct State {
     offers_mfa: (bool, bool),
     offers_tokens: bool,
     notifies_phones: bool,
+    /// The server may take reports of messages.
+    takes_flags: bool,
+    /// What a report asks in each team that takes them.
+    flagging: HashMap<String, Arc<FlagConfig>>,
     password_rules: matty_api::PasswordRules,
     /// Statuses by user id.
     presence: HashMap<String, Presence>,
@@ -1232,6 +1248,15 @@ impl State {
         });
         self.ask_mentions();
         self.ask_roles();
+        self.ask_flagging();
+    }
+
+    fn ask_flagging(&self) {
+        if self.takes_flags && !self.team.is_empty() {
+            self.sync.send(Request::ContentFlagging {
+                team_id: self.team.clone(),
+            });
+        }
     }
 
     /// Looks for the user's mentions, once it is known what those are: a
@@ -1416,6 +1441,8 @@ impl State {
                     self.offers_mfa = (server.mfa, server.mfa_required);
                     self.offers_tokens = server.access_tokens;
                     self.notifies_phones = server.push_notifications;
+                    self.takes_flags = server.content_flagging;
+                    self.ask_flagging();
                     let me = self.users.get(&self.me.id);
                     self.me.locks = self.locks(me);
                     (self.me.mfa, self.me.has_tokens) = self.sign_in_choices(me);
@@ -1570,6 +1597,13 @@ impl State {
                 } => {
                     self.bookmarks.insert(channel_id.clone(), bookmarks);
                     about.insert(channel_id);
+                }
+                ChangeSet::ContentFlagging { team_id, config } => {
+                    let before = self.flagging.remove(&team_id);
+                    rows |= before != config;
+                    if let Some(config) = config {
+                        self.flagging.insert(team_id, config);
+                    }
                 }
                 ChangeSet::ChannelFiles { channel_id, files } => {
                     self.channel_files = Some((channel_id, files));
@@ -2896,6 +2930,11 @@ impl State {
                     && (mine && (may_delete || unsent) || self.is_admin && can_pin),
                 can_react: can_react && !private,
                 can_pin: can_pin && !private,
+                can_flag: !system
+                    && !private
+                    && !unsent
+                    && self.takes_flags
+                    && self.flagging.contains_key(&self.team),
                 failed,
                 system,
                 private,
