@@ -1936,7 +1936,10 @@ void main() {
     await signIn(tester, 'ada', 'right');
     await waitFor(tester, () => shows('Design') && core.loaded);
     await tester.tap(find.text('Design'));
-    await waitFor(tester, () => core.about['design'] != null);
+    await waitFor(
+      tester,
+      () => core.about['design'] != null && shows('The new icons are ready for a look.'),
+    );
     await tester.tap(find.byTooltip('Channel details'));
     await tester.pumpAndSettle();
     await waitFor(tester, () => shows('All new messages'));
