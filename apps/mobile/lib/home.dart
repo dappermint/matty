@@ -11,29 +11,21 @@ import 'lists.dart';
 import 'mfa.dart';
 import 'parts.dart';
 import 'sections.dart';
-import 'servers.dart';
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/sections.dart' as rust;
 import 'teams.dart';
 import 'you.dart';
 
 /// The four tabs. Each keeps its place while another is open.
-class const Shell({super.key}) extends StatefulWidget {
-  @override
-  State<Shell> createState() => _ShellState();
-}
-
-class _ShellState extends State<Shell> {
-  int _tab = 0;
-
+class const Shell({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
     final core = Core.of(context);
     final waiting = core.messages.fold(0, (sum, row) => sum + row.mentions);
-    return Scaffold(
+    final shell = Scaffold(
       body: IndexedStack(
-        index: _tab,
+        index: core.tab,
         children: const [ChannelsTab(), MessagesTab(), ActivityTab(), YouTab()],
       ),
       bottomNavigationBar: Column(
@@ -44,8 +36,8 @@ class _ShellState extends State<Shell> {
           MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.3,
             child: CupertinoTabBar(
-              currentIndex: _tab,
-              onTap: (tab) => setState(() => _tab = tab),
+              currentIndex: core.tab,
+              onTap: core.showTab,
               iconSize: 24,
               backgroundColor: colors.surface,
               activeColor: colors.primary,
@@ -62,6 +54,14 @@ class _ShellState extends State<Shell> {
           ),
         ],
       ),
+    );
+    // Android's back goes Home before it leaves the app.
+    return PopScope(
+      canPop: core.tab == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) core.showTab(0);
+      },
+      child: shell,
     );
   }
 }
@@ -90,6 +90,7 @@ class const ChannelsTab({super.key}) extends StatefulWidget {
 class _ChannelsTabState extends State<ChannelsTab> {
   /// Sections just closed or opened, until the server's copy says the same.
   final _tapped = <String, bool>{};
+  final _search = TextEditingController();
   String _written = '';
   String get _filter => _written.toLowerCase();
 
@@ -109,9 +110,13 @@ class _ChannelsTabState extends State<ChannelsTab> {
     rust.collapseSection(sectionId: section.id, collapsed: closed);
   }
 
-  void _search(String terms) {
-    _push(context, SearchScreen(terms));
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
+
+  void _find(String terms) => _push(context, SearchScreen(terms));
 
   bool _shows(ChannelSection section, ChannelRow row) => _filter.isEmpty
       // A closed category still shows what is unread, as in Mattermost.
@@ -128,7 +133,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
     final people = _filter.isEmpty
         ? const <ChannelRow>[]
         : core.messages.where((row) => row.name.toLowerCase().contains(_filter)).toList();
-    return Scaffold(
+    final screen = Scaffold(
       appBar: AppBar(title: const TeamTitle(), actions: const [NewMessageButton()]),
       body: CustomScrollView(
         keyboardDismissBehavior: .onDrag,
@@ -136,8 +141,9 @@ class _ChannelsTabState extends State<ChannelsTab> {
           SliverToBoxAdapter(
             child: SearchBox(
               'Search',
+              controller: _search,
               onChanged: (text) => setState(() => _written = text),
-              onSearch: _search,
+              onSearch: _find,
             ),
           ),
           if (core.needsMfa) const SliverToBoxAdapter(child: _MfaNeeded()),
@@ -169,7 +175,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
               child: HomeRow(
                 icon: LucideIcons.search,
                 label: 'Search for “$_written”',
-                onTap: () => _search(_written),
+                onTap: () => _find(_written),
               ),
             ),
           if (core.teams.isEmpty && !core.needsMfa)
@@ -189,7 +195,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
                       section.title,
                       open: !_closed(section),
                       muted: section.muted,
-                      onTap: () => _toggle(section),
+                      onTap: section.kept ? () => _toggle(section) : null,
                       onLongPress: () => showSectionMenu(context, section),
                     ),
                   ),
@@ -218,6 +224,16 @@ class _ChannelsTabState extends State<ChannelsTab> {
           const SliverPadding(padding: .only(bottom: 16)),
         ],
       ),
+    );
+    // Android's back ends the search first, while this tab is the open one.
+    return PopScope(
+      canPop: _written.isEmpty || !Visibility.of(context),
+      onPopInvokedWithResult: (popped, _) {
+        if (popped || !Visibility.of(context)) return;
+        _search.clear();
+        FocusManager.instance.primaryFocus?.unfocus();
+      },
+      child: screen,
     );
   }
 }
@@ -330,38 +346,11 @@ class const TeamTitle({super.key}) extends StatelessWidget {
         Icon(LucideIcons.chevronDown, size: 18, color: colors.onSurfaceVariant),
       ],
     );
-    return MenuAnchor(
-      menuChildren: [
-        for (final other in core.teams)
-          MenuItemButton(
-            onPressed: () => core.showTeam(other.id),
-            leadingIcon: Icon(other.id == team.id ? LucideIcons.check : null, size: 20),
-            trailingIcon: other.mentions > 0 ? MentionBadge(other.mentions) : null,
-            child: Text(other.name, style: TextStyle(fontWeight: other.unread ? .w600 : .w400)),
-          ),
-        if (servers.isNotEmpty) const Divider(),
-        for (final server in servers)
-          MenuItemButton(
-            onPressed: () => openServer(context, server),
-            leadingIcon: const Icon(LucideIcons.server, size: 20),
-            trailingIcon: core.mentionsOn(server) > 0
-                ? MentionBadge(core.mentionsOn(server))
-                : null,
-            child: Text(
-              server.info.host,
-              style: TextStyle(fontWeight: core.isUnread(server) ? .w600 : .w400),
-            ),
-          ),
-        const Divider(),
-        for (final (icon, label, act) in teamActions(context, team))
-          MenuItemButton(onPressed: act, leadingIcon: Icon(icon, size: 20), child: Text(label)),
-      ],
-      builder: (context, menu, _) => Semantics(
-        button: true,
-        child: InkWell(
-          onTap: () => menu.isOpen ? menu.close() : menu.open(),
-          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: title),
-        ),
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: () => showTeamMenu(context),
+        child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: title),
       ),
     );
   }
@@ -372,7 +361,9 @@ class const SectionHeader(
   final String title, {
   super.key,
   required final bool open,
-  required final VoidCallback onTap,
+
+  /// Opens and closes it, unless it is always open.
+  final VoidCallback? onTap,
   final VoidCallback? onLongPress,
   final bool muted = false,
 }) extends StatelessWidget {
@@ -382,7 +373,7 @@ class const SectionHeader(
     return Semantics(
       header: true,
       button: true,
-      expanded: open,
+      expanded: onTap == null ? null : open,
       child: Material(
         color: colors.surface,
         child: InkWell(
@@ -408,13 +399,14 @@ class const SectionHeader(
                     color: colors.onSurfaceVariant,
                     semanticLabel: 'Muted',
                   ),
-                AnimatedRotation(
-                  turns: open ? 0 : -.25,
-                  duration: MediaQuery.reduceMotionOf(context)
-                      ? .zero
-                      : const Duration(milliseconds: 150),
-                  child: Icon(LucideIcons.chevronDown, size: 16, color: colors.onSurfaceVariant),
-                ),
+                if (onTap != null)
+                  AnimatedRotation(
+                    turns: open ? 0 : -.25,
+                    duration: MediaQuery.reduceMotionOf(context)
+                        ? .zero
+                        : const Duration(milliseconds: 150),
+                    child: Icon(LucideIcons.chevronDown, size: 16, color: colors.onSurfaceVariant),
+                  ),
               ],
             ),
           ),

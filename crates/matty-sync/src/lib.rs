@@ -15,11 +15,13 @@ mod bookmarks;
 mod bridge;
 mod change;
 mod commands;
+pub mod deeplink;
 pub mod dialogs;
 mod download;
 mod engine;
 pub mod ephemeral;
 mod events;
+pub mod forward;
 pub mod groups;
 pub mod invites;
 pub mod io;
@@ -34,6 +36,7 @@ mod priority;
 mod request;
 mod search_terms;
 pub mod sections;
+pub mod slash;
 mod typing;
 #[cfg(not(target_family = "wasm"))]
 mod wake;
@@ -41,7 +44,7 @@ mod wake;
 mod web;
 
 pub use apps::{AppAnswer, AppCommand, DIALOG_URL as APP_DIALOG_URL, DYNAMIC as APP_LOOKUP_SOURCE};
-pub use bookmarks::{BookmarkCommand, MAX_BOOKMARKS};
+pub use bookmarks::{BookmarkCommand, MAX_BOOKMARK_NAME, MAX_BOOKMARKS, bookmark_link};
 pub use bridge::{SyncHandle, spawn, spawn_at, spawn_demo};
 pub use change::{
     Arrived, ChangeSet, CommandError, Connection, DownloadState, ImageSize, Integrations,

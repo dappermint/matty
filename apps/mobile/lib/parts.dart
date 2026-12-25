@@ -352,10 +352,12 @@ class const SheetHandle({super.key}) extends StatelessWidget {
 
 /// One thing to do in a sheet.
 class const SheetAction(
-  final IconData icon,
+  final IconData? icon,
   final String label, {
   super.key,
   required final VoidCallback onTap,
+  final Widget? trailing,
+  final bool strong = false,
   final bool danger = false,
 }) extends StatelessWidget {
   @override
@@ -367,12 +369,41 @@ class const SheetAction(
       leading: Icon(icon, size: 22, color: danger ? colors.error : colors.onSurfaceVariant),
       title: Text(
         label,
-        style: TextTheme.of(context).bodyLarge!.copyWith(color: danger ? colors.error : null),
+        style: TextTheme.of(context).bodyLarge!
+            .copyWith(color: danger ? colors.error : null, fontWeight: strong ? .w600 : null),
       ),
+      trailing: trailing,
       onTap: onTap,
     );
   }
 }
+
+/// Shows [rows] on a sheet from the bottom, which scrolls when they do not
+/// fit. What they do starts with `close`, which takes the sheet away first.
+Future<void> showSheet(
+  BuildContext context,
+  List<Widget> Function(BuildContext context, void Function(VoidCallback then) close) rows,
+) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
+  builder: (context) => SafeArea(
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .stretch,
+        children: [
+          const Center(child: SheetHandle()),
+          ...rows(context, (then) {
+            Navigator.pop(context);
+            then();
+          }),
+        ],
+      ),
+    ),
+  ),
+);
 
 /// Things to do with [title], on a sheet from the bottom. [last] takes
 /// something away.
@@ -381,40 +412,17 @@ Future<void> showActions(
   String title,
   List<(IconData, String, VoidCallback)> actions, {
   (String, VoidCallback)? last,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
-  builder: (context) {
-    void close(VoidCallback then) {
-      Navigator.pop(context);
-      then();
-    }
-
-    return SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: .min,
-          crossAxisAlignment: .stretch,
-          children: [
-            const Center(child: SheetHandle()),
-            Padding(
-              padding: const .fromLTRB(20, 2, 20, 8),
-              child: Semantics(
-                header: true,
-                child: Text(title, style: TextTheme.of(context).titleMedium),
-              ),
-            ),
-            for (final (icon, label, act) in actions)
-              SheetAction(icon, label, onTap: () => close(act)),
-            if (last case (final label, final act)?)
-              SheetAction(LucideIcons.trash2, label, danger: true, onTap: () => close(act)),
-          ],
-        ),
-      ),
-    );
-  },
+}) => showSheet(
+  context,
+  (context, close) => [
+    Padding(
+      padding: const .fromLTRB(20, 2, 20, 8),
+      child: Semantics(header: true, child: Text(title, style: TextTheme.of(context).titleMedium)),
+    ),
+    for (final (icon, label, act) in actions) SheetAction(icon, label, onTap: () => close(act)),
+    if (last case (final label, final act)?)
+      SheetAction(LucideIcons.trash2, label, danger: true, onTap: () => close(act)),
+  ],
 );
 
 /// What an empty screen says.

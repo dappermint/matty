@@ -106,6 +106,7 @@ impl State {
                 },
                 muted: section.muted,
                 collapsed: section.collapsed,
+                kept: true,
             });
         }
         drawn

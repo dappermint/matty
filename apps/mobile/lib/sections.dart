@@ -12,7 +12,7 @@ import 'src/rust/api/sections.dart' as rust;
 
 /// What can be done with a section of Home.
 Future<void> showSectionMenu(BuildContext context, ChannelSection section) {
-  final sections = Core.read(context).sections;
+  final sections = Core.read(context).sections.where((other) => other.kept).toList();
   final at = sections.indexWhere((other) => other.id == section.id);
   final unread = section.channels.any((row) => row.unread || row.mentions > 0);
   return showActions(context, section.title, [
@@ -22,12 +22,14 @@ Future<void> showSectionMenu(BuildContext context, ChannelSection section) {
         'Mark as read',
         () => rust.markRead(channelIds: [for (final row in section.channels) row.id]),
       ),
-    (
-      section.muted ? LucideIcons.bell : LucideIcons.bellOff,
-      section.muted ? 'Unmute section' : 'Mute section',
-      () => rust.muteSection(sectionId: section.id, muted: !section.muted),
-    ),
-    (LucideIcons.arrowDownUp, 'Sort', () => _sort(context, section)),
+    if (section.kept) ...[
+      (
+        section.muted ? LucideIcons.bell : LucideIcons.bellOff,
+        section.muted ? 'Unmute section' : 'Mute section',
+        () => rust.muteSection(sectionId: section.id, muted: !section.muted),
+      ),
+      (LucideIcons.arrowDownUp, 'Sort', () => _sort(context, section)),
+    ],
     if (at > 0)
       (
         LucideIcons.arrowUp,

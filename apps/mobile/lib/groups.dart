@@ -197,7 +197,17 @@ class _GroupScreenState extends State<GroupScreen> with Waits {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: Text(group.name),
+        title: Column(
+          crossAxisAlignment: .start,
+          children: [
+            Text(group.name, overflow: .ellipsis, style: text.titleMedium),
+            Text(
+              '@${group.handle}',
+              overflow: .ellipsis,
+              style: text.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
+            ),
+          ],
+        ),
         actions: [
           // The others follow a directory.
           if (group.custom)
@@ -208,30 +218,16 @@ class _GroupScreenState extends State<GroupScreen> with Waits {
             ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: .stretch,
-        children: [
-          Padding(
-            padding: const .symmetric(horizontal: 16),
-            child: Text(
-              '@${group.handle}',
-              style: text.bodyMedium!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
-            ),
-          ),
-          Expanded(
-            child: PeopleList(
-              core.members[group.id],
-              waiting: waiting,
-              filter: _filter,
-              nobody: 'Nobody is in this group.',
-              onFilter: (text) => setState(() => _filter = text),
-              row: (person) => PersonTile(
-                person,
-                onTap: person.id == core.me?.id ? null : () => showPerson(context, person),
-              ),
-            ),
-          ),
-        ],
+      body: PeopleList(
+        core.members[group.id],
+        waiting: waiting,
+        filter: _filter,
+        nobody: 'Nobody is in this group.',
+        onFilter: (text) => setState(() => _filter = text),
+        row: (person) => PersonTile(
+          person,
+          onTap: person.id == core.me?.id ? null : () => showPerson(context, person),
+        ),
       ),
     );
   }

@@ -10,6 +10,7 @@ import 'form.dart';
 import 'groups.dart';
 import 'lists.dart';
 import 'parts.dart';
+import 'servers.dart';
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/teams.dart' as rust;
 
@@ -23,19 +24,55 @@ void _say(BuildContext context, String text) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));
 
-/// What the user may do with the open team, for its menu.
-List<(IconData, String, VoidCallback)> teamActions(BuildContext context, TeamTab team) {
-  final MattyCore(:rights, :groups) = Core.of(context);
+/// The user's teams and other servers, to go there, and what they may do with
+/// the open team.
+Future<void> showTeamMenu(BuildContext context) => showSheet(context, (sheet, close) {
+  final core = Core.of(sheet);
+  final MattyCore(:teams, :teamId, :rights, :groups, :accounts) = core;
+  final servers = accounts.all.where((account) => account != accounts.current);
+  Widget? badge(int mentions) => mentions > 0 ? MentionBadge(mentions) : null;
   return [
-    (LucideIcons.checkCheck, 'Mark all as read', () => _readAll(context, team)),
-    (LucideIcons.users, 'People', () => _openPeople(context, team)),
-    if (rights.invite) (LucideIcons.userPlus, 'Invite people', () => _openInvite(context, team)),
-    if (groups != null)
-      (LucideIcons.atSign, 'User groups', () => _push(context, const GroupsScreen())),
-    if (rights.joinTeams) (LucideIcons.plus, 'Join another team', () => openJoinTeam(context)),
-    if (rights.leave) (LucideIcons.logOut, 'Leave team', () => _leave(context, team)),
+    for (final team in teams)
+      Semantics(
+        selected: team.id == teamId,
+        child: SheetAction(
+          team.id == teamId ? LucideIcons.check : null,
+          team.name,
+          strong: team.unread,
+          trailing: badge(team.mentions),
+          onTap: () => close(() => core.showTeam(team.id)),
+        ),
+      ),
+    for (final server in servers)
+      SheetAction(
+        LucideIcons.server,
+        server.info.host,
+        strong: core.isUnread(server),
+        trailing: badge(core.mentionsOn(server)),
+        onTap: () => close(() => openServer(context, server)),
+      ),
+    if (teams.where((team) => team.id == teamId).firstOrNull case final team?) ...[
+      const Divider(),
+      for (final (icon, label, act) in [
+        (LucideIcons.checkCheck, 'Mark all as read', () => _readAll(context, team)),
+        (LucideIcons.users, 'People', () => _openPeople(context, team)),
+        if (rights.invite)
+          (LucideIcons.userPlus, 'Invite people', () => _openInvite(context, team)),
+        if (groups != null)
+          (LucideIcons.atSign, 'User groups', () => _push(context, const GroupsScreen())),
+        if (rights.joinTeams) (LucideIcons.plus, 'Join another team', () => openJoinTeam(context)),
+      ])
+        SheetAction(icon, label, onTap: () => close(act)),
+      if (rights.leave)
+        SheetAction(
+          LucideIcons.logOut,
+          'Leave team',
+          danger: true,
+          onTap: () => close(() => _leave(context, team)),
+        ),
+    ],
   ];
-}
+});
 
 Future<void> _readAll(BuildContext context, TeamTab team) async {
   final sure = await confirm(

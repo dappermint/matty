@@ -20,6 +20,8 @@ pub(super) struct TeamRules {
     /// The one team everybody is in, by its name in addresses. Nobody joins or
     /// leaves a team on a server that has one.
     primary: Option<String>,
+    /// The server said what it allows.
+    known: bool,
     /// People can be invited by email.
     emails: bool,
     /// The teams, by id, whose people come from a directory.
@@ -28,6 +30,7 @@ pub(super) struct TeamRules {
 
 impl TeamRules {
     pub(super) fn know_server(&mut self, server: &ServerCapabilities) {
+        self.known = true;
         self.primary.clone_from(&server.primary_team);
         self.emails = server.email_invitations;
     }
@@ -103,6 +106,10 @@ impl Session {
 impl State {
     pub(super) fn team_rights(&self) -> TeamRights {
         let allow = |permission: &str| self.roles.allow_in_team(&self.team, permission);
+        // What few people may do shows once it is known that they may, so that
+        // it does not come and go.
+        let surely =
+            |permission: &str| self.roles.is_known_in_team(&self.team) && allow(permission);
         let rules = &self.team_rules;
         let is_primary = rules
             .primary
@@ -112,10 +119,10 @@ impl State {
             browse: allow("join_public_channels"),
             create_public: allow("create_public_channel"),
             create_private: allow("create_private_channel"),
-            invite: !self.demo && allow("add_user_to_team"),
-            manage: self.roles.is_known_in_team(&self.team) && allow("manage_team"),
-            join_teams: !self.demo && rules.primary.is_none(),
-            leave: !self.demo && !is_primary,
+            invite: !self.demo && surely("add_user_to_team"),
+            manage: surely("manage_team"),
+            join_teams: !self.demo && rules.known && rules.primary.is_none(),
+            leave: !self.demo && rules.known && !is_primary,
             create_groups: self.groups.can_create,
         }
     }
