@@ -736,6 +736,8 @@ void main() {
     await waitFor(tester, () => core.mentionsFrom != null && core.olderThreads);
     await tester.tap(find.text('Activity'));
     await tester.pumpAndSettle();
+    final early = core.olderThreadsFailed || core.olderMentionsFailed;
+    expect(early, isFalse, reason: 'nobody has scrolled to the end');
     // The threads there are end sooner than the mentions.
     final list = find.byType(ActivityList);
     int rows() => tester.widget<ActivityList>(list).rows.length;

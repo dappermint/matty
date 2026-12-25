@@ -2239,10 +2239,14 @@ impl State {
             rows.push(row);
         }
         rows.sort_by_key(|row| std::cmp::Reverse(row.at));
-        let mentions_from = self.mentions.from();
+        // Without channels there are no rows yet, and the end of an empty list
+        // would ask for older ones at once.
+        let listed = self.channels().next().is_some();
+        let mentions_from = self.mentions.from().filter(|_| listed);
+        let older = listed && self.followed.more;
         let threads_from = followed
             .last()
-            .filter(|_| self.followed.more)
+            .filter(|_| older)
             .map(|thread| thread.last_reply_at);
         CoreEvent::Activity {
             rows,
@@ -2251,7 +2255,7 @@ impl State {
             mentions_failed: self.mentions.failed,
             all_from: mentions_from.max(threads_from),
             threads: followed.iter().filter(|t| t.unread_replies > 0).count() as i32,
-            older: self.followed.more,
+            older,
             older_failed: self.followed.failed,
         }
     }
