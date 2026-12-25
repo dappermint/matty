@@ -183,10 +183,6 @@ impl BookmarkEditor {
         }
     }
 
-    pub fn handle(&self) -> &DialogHandle {
-        &self.handle
-    }
-
     pub fn title(&self) -> SharedString {
         if self.editing.is_some() {
             t!("bookmark-edit-title")
@@ -905,7 +901,7 @@ impl BookmarksBar {
     }
 
     fn editor_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let handle = self.editor.read(cx).handle().clone();
+        let handle = self.editor.read(cx).handle.clone();
         let title = self.editor.read(cx).title();
         let popup = dialog_popup("bookmark.edit.popup", title, cx).child(self.editor.clone());
         dialog("bookmark.edit", &handle, popup, window, cx)
@@ -1129,7 +1125,6 @@ mod tests {
         );
     }
 
-    /// Alt+Shift+Right on a focused chip moves it one place right.
     #[gpui_kit::test]
     fn alt_shift_right_moves_the_focused_chip(cx: &mut gpui_kit::TestAppContext) {
         let (cx, bar, _) = host(cx);

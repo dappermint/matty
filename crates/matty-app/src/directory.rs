@@ -9,7 +9,7 @@ use gpui_kit::{
     Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 
-use crate::fields::{FocusSoon as _, TextEntity as _, save_on_enter, toggle};
+use crate::fields::{TextEntity as _, focus_once, save_on_enter, toggle};
 use crate::profile::UserProfile;
 use crate::right_pane::list_for;
 use crate::style::{
@@ -620,14 +620,10 @@ fn directory_virtual_list(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let max_h = (window.viewport_size().height * 0.5).min(scaled(theme, metrics::ROW_HEIGHT * 12.));
     if is_empty {
-        return v_flex().id(id).max_h(max_h).child(
-            div()
-                .w_full()
-                .py(theme.space(6.))
-                .text_center()
-                .text(style::UI, theme.colors.muted_foreground, theme)
-                .child(empty()),
-        );
+        return v_flex()
+            .id(id)
+            .max_h(max_h)
+            .child(style::empty_list(empty(), theme));
     }
     // As the unvirtualized list was: rows reach into the dialog's padding
     // (their hover fills it, clipped at the list's edge) and stand apart.
@@ -699,9 +695,7 @@ fn names(person: &UserProfile, theme: &UiTheme) -> [gpui_kit::Div; 2] {
 impl Render for BrowseView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if std::mem::take(&mut self.focus_search) {
-            self.search.focus_soon(window, cx);
-        }
+        focus_once(&mut self.focus_search, &self.search, window, cx);
         let query = self.search.read(cx).value().trim().to_lowercase();
         let archived_shown = !crate::priority::Features::read(cx).no_archived_channels;
         let kind = match self.kind {
@@ -1184,9 +1178,7 @@ impl NewMessageView {
 impl Render for NewMessageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if std::mem::take(&mut self.focus_search) {
-            self.search.focus_soon(window, cx);
-        }
+        focus_once(&mut self.focus_search, &self.search, window, cx);
         let query = self.search.read(cx).value().trim().to_lowercase();
         let compact = window.viewport_size().width < scaled(&theme, 420. * theme.text_scale);
         let matched: std::rc::Rc<Vec<UserProfile>> = std::rc::Rc::new(self.matches(cx));
@@ -1453,9 +1445,7 @@ impl CreateChannelView {
 impl Render for CreateChannelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if std::mem::take(&mut self.focus_name) {
-            self.name.focus_soon(window, cx);
-        }
+        focus_once(&mut self.focus_name, &self.name, window, cx);
         let address = self.address(&theme, cx);
         let can_create = self.can_create(cx);
         col(&theme, 4.)
@@ -1533,7 +1523,6 @@ impl Render for CreateChannelView {
     }
 }
 
-/// What the Add members dialog decided.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AddMembersEvent {
     /// Add these people (by user id) to the channel the dialog was opened for.
@@ -1577,7 +1566,6 @@ struct TeamInvite {
     channels: Vec<GuestChannel>,
     /// Inviting guests rather than members.
     as_guest: bool,
-    /// The channels ticked for the guests.
     guest_channels: Vec<SharedString>,
     /// A message for the guests' email, once "Set a custom message" is
     /// picked.
@@ -2227,9 +2215,7 @@ impl AddMembersView {
 impl Render for AddMembersView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        if std::mem::take(&mut self.focus_search) {
-            self.search.focus_soon(window, cx);
-        }
+        focus_once(&mut self.focus_search, &self.search, window, cx);
         let query = self.search.read(cx).value().trim().to_lowercase();
         // A channel's Add members offers the user groups too (#1069).
         let group_query = query.trim_start_matches('@');
@@ -2328,12 +2314,8 @@ impl Render for AddMembersView {
                     .id("add-members.list")
                     .max_h(scaled(&theme, metrics::ROW_HEIGHT * 8.))
                     .child(
-                        div()
-                            .w_full()
-                            .py(theme.space(6.))
-                            .text_center()
-                            .text(style::UI, theme.colors.muted_foreground, &theme)
-                            .child(match (query.is_empty(), &team, self.group_synced) {
+                        style::empty_list(
+                            match (query.is_empty(), &team, self.group_synced) {
                                 _ if self.loading => t!("add-members-loading"),
                                 (true, ..) if as_guest => t!("invite-guest-no-channels"),
                                 (false, ..) if as_guest => {
@@ -2346,26 +2328,28 @@ impl Render for AddMembersView {
                                 (false, ..) => {
                                     t!("directory-nobody-matches", query = query.to_string())
                                 }
-                            })
-                            .when(
-                                !self.loading && !query.is_empty() && team.is_none(),
-                                |empty| {
-                                    empty.child(
-                                        div().flex().justify_center().child(
-                                            link_sm(
-                                                "add-members.invite-to-team",
-                                                t!("add-members-invite-to-team"),
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, window, cx| {
-                                                    this.handle.close(window, cx);
-                                                    cx.emit(AddMembersEvent::InviteToTeamInstead);
-                                                }),
-                                            ),
+                            },
+                            &theme,
+                        )
+                        .when(
+                            !self.loading && !query.is_empty() && team.is_none(),
+                            |empty| {
+                                empty.child(
+                                    div().flex().justify_center().child(
+                                        link_sm(
+                                            "add-members.invite-to-team",
+                                            t!("add-members-invite-to-team"),
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                this.handle.close(window, cx);
+                                                cx.emit(AddMembersEvent::InviteToTeamInstead);
+                                            }),
                                         ),
-                                    )
-                                },
-                            ),
+                                    ),
+                                )
+                            },
+                        ),
                     )
             } else {
                 let row = cx.processor(move |this, index: usize, _, cx| {
