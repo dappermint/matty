@@ -10,6 +10,7 @@ import 'src/rust/api/account.dart' as rust;
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/integrations.dart' as rust;
 import 'src/rust/api/rows.dart';
+import 'src/rust/api/teams.dart' show JoinableTeam;
 
 /// What the app is showing.
 enum Stage {
@@ -27,7 +28,15 @@ enum Stage {
 const _appearanceKey = 'appearance';
 
 /// Until the server says otherwise.
-const _everything = TeamRights(browse: true, createPublic: true, createPrivate: true);
+const _everything = TeamRights(
+  browse: true,
+  createPublic: true,
+  createPrivate: true,
+  invite: false,
+  manage: false,
+  joinTeams: false,
+  leave: false,
+);
 
 /// A channel on screen, or the thread that [root] starts there.
 typedef Place = ({String channel, String root});
@@ -134,7 +143,17 @@ class MattyCore extends ChangeNotifier {
   /// Where the user is signed in, once asked for.
   List<Device>? devices;
 
-  /// Who is in a channel, and who can be added to it, by channel id.
+  /// The teams the user can join, once asked for.
+  List<JoinableTeam>? joinable;
+
+  /// Who can be invited to a team, and how, by team id.
+  final invitable = <String, CoreEvent_Invitable>{};
+
+  /// Tells the team just joined, and what became of invites.
+  final teamJoined = StreamController<String>.broadcast();
+  final invited = StreamController<CoreEvent_Invited>.broadcast();
+
+  /// Who is in a channel or a team, and who can be added to a channel, by id.
   final members = <String, List<PersonRow>>{};
   final addable = <String, List<PersonRow>>{};
 
@@ -420,6 +439,8 @@ class MattyCore extends ChangeNotifier {
     saved = null;
     rights = _everything;
     directory = null;
+    joinable = null;
+    invitable.clear();
     devices = null;
     away.clear();
     _stopTimers();
@@ -580,6 +601,14 @@ class MattyCore extends ChangeNotifier {
         directory = event.rows;
       case CoreEvent_Members():
         members[event.channelId] = event.rows;
+      case CoreEvent_JoinableTeams():
+        joinable = event.rows;
+      case CoreEvent_TeamJoined():
+        teamJoined.add(event.teamId);
+      case CoreEvent_Invitable():
+        invitable[event.teamId] = event;
+      case CoreEvent_Invited():
+        invited.add(event);
       case CoreEvent_Addable():
         addable[event.channelId] = event.rows;
       case CoreEvent_Typing():
@@ -912,6 +941,8 @@ class MattyCore extends ChangeNotifier {
     _stopTimers();
     leaving.close();
     opened.close();
+    teamJoined.close();
+    invited.close();
     failures.close();
     passwordChanged.close();
     mfaChanged.close();

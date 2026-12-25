@@ -10,6 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 
 import 'sections.dart';
+import 'teams.dart';
 part 'rows.freezed.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
@@ -881,9 +882,10 @@ sealed class CoreEvent with _$CoreEvent {
     required List<OpenChannel> rows,
   }) = CoreEvent_Directory;
 
-  /// Who is in a channel, after `load_members`.
+  /// Who is in a channel, after `load_members`, or in a team, after
+  /// `load_team_people`.
   const factory CoreEvent.members({
-    /// The channel.
+    /// The channel or the team.
     required String channelId,
 
     /// Everyone in it, by name.
@@ -898,6 +900,42 @@ sealed class CoreEvent with _$CoreEvent {
     /// The people, by name.
     required List<PersonRow> rows,
   }) = CoreEvent_Addable;
+
+  /// The teams the user can join, after `browse_teams`.
+  const factory CoreEvent.joinableTeams({
+    /// The teams, by name.
+    required List<JoinableTeam> rows,
+  }) = CoreEvent_JoinableTeams;
+
+  /// The user is in the team they asked to join, and can open it.
+  const factory CoreEvent.teamJoined({
+    /// The team.
+    required String teamId,
+  }) = CoreEvent_TeamJoined;
+
+  /// Who can be invited to a team, after `find_invitable`.
+  const factory CoreEvent.invitable({
+    /// The team.
+    required String teamId,
+
+    /// The link that lets anyone join it, unless the user may not have it.
+    String? link,
+
+    /// People can be invited by email.
+    required bool byEmail,
+
+    /// The people on the server who are not in it, by name.
+    required List<PersonRow> rows,
+  }) = CoreEvent_Invitable;
+
+  /// What became of the people the user added or invited.
+  const factory CoreEvent.invited({
+    /// How many are in the team or have an email.
+    required int sent,
+
+    /// Who is not, each with the server's reason.
+    required List<String> refused,
+  }) = CoreEvent_Invited;
 
   /// The conversation `message_person` asked for is ready to open, or the
   /// channel the user joined or created.
@@ -2309,15 +2347,37 @@ class TeamRights {
   /// Make private channels.
   final bool createPrivate;
 
+  /// Invite people to it.
+  final bool invite;
+
+  /// Choose its admins and remove people.
+  final bool manage;
+
+  /// Join other teams on this server.
+  final bool joinTeams;
+
+  /// Leave it.
+  final bool leave;
+
   const TeamRights({
     required this.browse,
     required this.createPublic,
     required this.createPrivate,
+    required this.invite,
+    required this.manage,
+    required this.joinTeams,
+    required this.leave,
   });
 
   @override
   int get hashCode =>
-      browse.hashCode ^ createPublic.hashCode ^ createPrivate.hashCode;
+      browse.hashCode ^
+      createPublic.hashCode ^
+      createPrivate.hashCode ^
+      invite.hashCode ^
+      manage.hashCode ^
+      joinTeams.hashCode ^
+      leave.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2326,7 +2386,11 @@ class TeamRights {
           runtimeType == other.runtimeType &&
           browse == other.browse &&
           createPublic == other.createPublic &&
-          createPrivate == other.createPrivate;
+          createPrivate == other.createPrivate &&
+          invite == other.invite &&
+          manage == other.manage &&
+          joinTeams == other.joinTeams &&
+          leave == other.leave;
 }
 
 /// A team the user can switch to.

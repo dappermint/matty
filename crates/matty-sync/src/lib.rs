@@ -20,6 +20,7 @@ mod download;
 mod engine;
 pub mod ephemeral;
 mod events;
+pub mod invites;
 pub mod io;
 pub mod links;
 mod load;

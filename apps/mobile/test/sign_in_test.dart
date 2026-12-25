@@ -1749,6 +1749,99 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('teams are joined, filled, read and left', (tester) async {
+    await begin(tester);
+    server.teamPeople.remove('cyd');
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded && core.rights.manage);
+    Future<void> choose(String action, {String team = 'Example'}) async {
+      await tester.tap(find.text(team));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pump();
+    }
+
+    await choose('Mark all as read');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark all read'));
+    await waitFor(tester, () => server.unseen.isEmpty);
+    await waitFor(tester, () => core.sections.single.channels.every((row) => !row.unread));
+
+    // Who is in it, and who runs it.
+    await choose('People');
+    await waitFor(tester, () => shows('Bea Ortiz'));
+    await tester.pumpAndSettle();
+    expect(shows('Cyd Moreau'), isFalse);
+    await tester.tap(find.text('Bea Ortiz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Make team admin'));
+    await waitFor(tester, () => shows('Admin'));
+
+    // Someone on the server is added, and others get an email.
+    await tester.tap(find.byTooltip('Invite people'));
+    await waitFor(tester, () => shows('Cyd Moreau'));
+    await tester.pumpAndSettle();
+    expect(core.invitable['team']!.link, endsWith('/signup_user_complete/?id=teamcode'));
+    await tester.tap(find.text('Invite by email'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'nobody');
+    await tester.pump();
+    await tester.tap(find.text('Send invites'));
+    await tester.pump();
+    expect(find.textContaining('Enter an email address'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'dee@example.com, bea@example.com');
+    await tester.pump();
+    await tester.tap(find.text('Send invites'));
+    await waitFor(tester, () => shows('bea@example.com: This person is already a team member.'));
+    expect(server.emailed, ['dee@example.com']);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cyd Moreau'));
+    await tester.pump();
+    await tester.tap(find.text('Add 1'));
+    await waitFor(tester, () => shows('1 person added'));
+    await tester.pumpAndSettle();
+    await waitFor(tester, () => shows('Cyd Moreau') && shows('Bea Ortiz'));
+    await tester.tap(find.text('Cyd Moreau'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove from team'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await waitFor(tester, () => !shows('Cyd Moreau'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // The one team left to join opens at once.
+    await choose('Join another team');
+    await waitFor(tester, () => shows('Experiments, and what came of them'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lab'));
+    await waitFor(tester, () => shows('Bench'));
+    await tester.pumpAndSettle();
+    await choose('Leave team', team: 'Lab');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Leave team'));
+    await waitFor(tester, () => shows('Town Square') && core.teams.length == 1);
+    await tester.pumpAndSettle();
+
+    await choose('Join another team');
+    await waitFor(tester, () => shows('Join with an invite link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join with an invite link'));
+    await tester.pumpAndSettle();
+    final link = find.byType(TextField).last;
+    await tester.enterText(link, 'https://chat.example.com/signup_user_complete/?id=labcode');
+    await tester.tap(find.text('Join team'));
+    await tester.pump();
+    expect(find.textContaining('That link is for chat.example.com'), findsOneWidget);
+    await tester.enterText(link, 'labcode');
+    await tester.pump();
+    await tester.tap(find.text('Join team'));
+    await waitFor(tester, () => shows('Bench'));
+    core.dispose();
+  });
+
   testWidgets('a guest neither browses nor creates channels', (tester) async {
     await begin(tester);
     server.denied.addAll([

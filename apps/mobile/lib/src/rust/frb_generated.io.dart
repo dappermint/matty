@@ -8,6 +8,7 @@ import 'api/actions.dart';
 import 'api/integrations.dart';
 import 'api/rows.dart';
 import 'api/sections.dart';
+import 'api/teams.dart';
 import 'api/you.dart';
 
 import 'dart:async';
@@ -243,6 +244,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageTile dco_decode_image_tile(dynamic raw);
 
   @protected
+  JoinableTeam dco_decode_joinable_team(dynamic raw);
+
+  @protected
   LinkPlace dco_decode_link_place(dynamic raw);
 
   @protected
@@ -307,6 +311,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ImageTile> dco_decode_list_image_tile(dynamic raw);
+
+  @protected
+  List<JoinableTeam> dco_decode_list_joinable_team(dynamic raw);
 
   @protected
   List<List<String>> dco_decode_list_list_String(dynamic raw);
@@ -722,6 +729,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageTile sse_decode_image_tile(SseDeserializer deserializer);
 
   @protected
+  JoinableTeam sse_decode_joinable_team(SseDeserializer deserializer);
+
+  @protected
   LinkPlace sse_decode_link_place(SseDeserializer deserializer);
 
   @protected
@@ -790,6 +800,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ImageTile> sse_decode_list_image_tile(SseDeserializer deserializer);
+
+  @protected
+  List<JoinableTeam> sse_decode_list_joinable_team(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<List<String>> sse_decode_list_list_String(SseDeserializer deserializer);
@@ -1269,6 +1284,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_image_tile(ImageTile self, SseSerializer serializer);
 
   @protected
+  void sse_encode_joinable_team(JoinableTeam self, SseSerializer serializer);
+
+  @protected
   void sse_encode_link_place(LinkPlace self, SseSerializer serializer);
 
   @protected
@@ -1370,6 +1388,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_image_tile(
     List<ImageTile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_joinable_team(
+    List<JoinableTeam> self,
     SseSerializer serializer,
   );
 

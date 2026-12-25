@@ -110,11 +110,19 @@ impl Roles {
         self.grant(&self.names(team_id, None), permission)
     }
 
+    /// Whether it is known what the user may do in a team. Until then
+    /// everything is allowed.
+    pub fn is_known_in_team(&self, team_id: &str) -> bool {
+        self.are_known(&self.names(team_id, None))
+    }
+
+    fn are_known(&self, names: &[String]) -> bool {
+        self.teams.is_some() && names.iter().all(|name| self.permissions.contains_key(name))
+    }
+
     /// Whether one of these roles has `permission`, or not all are known.
     fn grant(&self, names: &[String], permission: &str) -> bool {
-        let known =
-            self.teams.is_some() && names.iter().all(|name| self.permissions.contains_key(name));
-        !known
+        !self.are_known(names)
             || names.iter().any(|name| {
                 name == "system_admin" || self.permissions[name].iter().any(|p| p == permission)
             })

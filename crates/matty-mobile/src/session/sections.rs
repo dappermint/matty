@@ -53,7 +53,7 @@ impl Session {
 }
 
 /// Muted channels are read too: their messages count once they are not muted.
-fn is_unread(channel: &SidebarChannel) -> bool {
+pub(super) fn is_unread(channel: &SidebarChannel) -> bool {
     channel.unreads.messages > 0 || channel.unreads.mentions > 0
 }
 

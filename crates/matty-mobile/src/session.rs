@@ -6,6 +6,7 @@
 //! `docs/mobile.md`.
 
 pub mod sections;
+mod teams;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -40,7 +41,7 @@ use crate::api::rows::{
     FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
     MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
     PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
-    RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    RichBlock, StatusLine, TeamTab, Transfer,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -238,6 +239,7 @@ fn open(
             teams: Vec::new(),
             team_names: HashMap::new(),
             sidebars: HashMap::new(),
+            team_rules: teams::TeamRules::default(),
             users: HashMap::new(),
             names: Names::kept_at(files.as_ref().map(|files| files.media.join("names"))),
             emoticons: true,
@@ -1136,6 +1138,7 @@ struct State {
     team_names: HashMap<String, String>,
     /// Each team's sections by team id.
     sidebars: HashMap<String, Arc<[SidebarSection]>>,
+    team_rules: teams::TeamRules,
     users: HashMap<String, User>,
     names: Names,
     /// Whether `:)` shows as an emoji.
@@ -1263,6 +1266,7 @@ impl State {
                             self.show_team(team.id.clone());
                         }
                     }
+                    self.team_rules.know_teams(&teams);
                     self.team_names = teams
                         .iter()
                         .map(|team| (team.id.clone(), team.name.clone()))
@@ -1388,6 +1392,7 @@ impl State {
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
                     self.synced_profile = server.synced_profile;
+                    self.team_rules.know_server(&server);
                     self.password_rules = server.password_rules;
                     self.offers_mfa = (server.mfa, server.mfa_required);
                     self.offers_tokens = server.access_tokens;
@@ -1470,13 +1475,33 @@ impl State {
                                 .iter()
                                 .all(|id| here(id) == joining.present)
                     });
-                    let mut rows = self.people(&users, true);
-                    for row in &mut rows {
-                        row.admin = admins.contains(&row.id);
-                    }
-                    // Admins come first, each part by name.
-                    rows.sort_by_key(|row| !row.admin);
+                    let rows = self.with_admins(&users, &admins);
                     events.push(CoreEvent::Members { channel_id, rows });
+                }
+                ChangeSet::TeamPeople {
+                    team_id: channel_id,
+                    users,
+                    admins,
+                } => {
+                    let rows = self.with_admins(&users, &admins);
+                    events.push(CoreEvent::Members { channel_id, rows });
+                }
+                ChangeSet::JoinableTeams(teams) => events.push(CoreEvent::JoinableTeams {
+                    rows: teams::joinable(&teams),
+                }),
+                ChangeSet::TeamJoined { team_id } => {
+                    // The user has a role in it now.
+                    self.sync.send(Request::TeamRoles);
+                    events.push(CoreEvent::TeamJoined { team_id });
+                }
+                ChangeSet::TeamNonMembers {
+                    team_id,
+                    invite_id,
+                    users,
+                } => events.push(self.invitable(team_id, &invite_id, &users)),
+                ChangeSet::Invites { team_id, outcomes } => {
+                    self.sync.send(Request::TeamPeople { team_id });
+                    events.push(self.invited(&outcomes));
                 }
                 ChangeSet::NonMembers { channel_id, users } => {
                     let rows = self.people(&users, false);
@@ -2109,15 +2134,7 @@ impl State {
             team_id: self.team.clone(),
             sections,
             messages,
-            rights: TeamRights {
-                browse: self.roles.allow_in_team(&self.team, "join_public_channels"),
-                create_public: self
-                    .roles
-                    .allow_in_team(&self.team, "create_public_channel"),
-                create_private: self
-                    .roles
-                    .allow_in_team(&self.team, "create_private_channel"),
-            },
+            rights: self.team_rights(),
         }
     }
 
@@ -2314,6 +2331,16 @@ impl State {
         rows
     }
 
+    /// The people of a channel or a team. Admins come first, each part by name.
+    fn with_admins(&mut self, users: &[User], admins: &[String]) -> Vec<PersonRow> {
+        let mut rows = self.people(users, true);
+        for row in &mut rows {
+            row.admin = admins.contains(&row.id);
+        }
+        rows.sort_by_key(|row| !row.admin);
+        rows
+    }
+
     fn presence(&self, user_id: &str, username: &str) -> Option<Presence> {
         let made_up = || {
             let online = user_id == self.me.id || DEMO_ONLINE.contains(&username);
@@ -2454,7 +2481,7 @@ impl State {
         match error.action() {
             Some("view" | "mark thread read" | "save draft" | "delete draft") => true,
             Some("follow thread" | "unfollow thread") => self.demo,
-            Some("load channel members") => false,
+            Some("load channel members" | "load team members") => false,
             Some(action) => action.starts_with("load "),
             None => false,
         }

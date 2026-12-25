@@ -335,6 +335,20 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// Whether Ada is in a second team, Lab.
   bool hasLab = false;
 
+  /// Who is in Ada's first team, and who is an admin of it.
+  final teamPeople = {..._users.keys};
+  final _teamAdmins = <String>{};
+
+  /// The addresses that were sent an invite.
+  final emailed = <String>[];
+
+  Map<String, Object?> _teamMember(String team, String user) => {
+    'team_id': team,
+    'user_id': user,
+    'roles': _teamAdmins.contains(user) ? 'team_user team_admin' : 'team_user',
+    'delete_at': 0,
+  };
+
   static const _lab = {
     'id': 'bench',
     'team_id': 'lab',
@@ -826,6 +840,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'EnableMultifactorAuthentication': '$mfa',
           'EnforceMultifactorAuthentication': '$mfaRequired',
           'EnableUserAccessTokens': '$hasTokens',
+          'EnableEmailInvitations': 'true',
           'EnableSignUpWithGitLab': 'true',
           'CollapsedThreads': 'default_on',
           'TeammateNameDisplay': namesHere,
@@ -940,6 +955,86 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           if (hasLab) {'id': 'lab', 'name': 'lab', 'display_name': 'Lab', 'type': 'O'},
         ],
       ),
+      ('GET', ['teams']) => (
+        200,
+        [
+          for (final (id, name, about) in const [
+            ('team', 'Example', ''),
+            ('lab', 'Lab', 'Experiments, and what came of them'),
+          ])
+            {
+              'id': id,
+              'name': id,
+              'display_name': name,
+              'description': about,
+              'type': 'O',
+              'allow_open_invite': true,
+            },
+        ],
+      ),
+      ('POST', ['teams', 'members', 'invite'])
+          when request.uri.queryParameters['invite_id'] != 'labcode' =>
+        refused(400, 'api.team.add_user_to_team.invalid_invite_id.app_error', 'No such invite.'),
+      ('POST', ['teams', 'members', 'invite'] || ['teams', 'lab', 'members']) => () {
+        hasLab = true;
+        return (201, _teamMember('lab', 'ada'));
+      }(),
+      ('DELETE', ['teams', 'lab', 'members', 'ada']) => () {
+        hasLab = false;
+        return (200, done);
+      }(),
+      ('GET', ['teams', 'team']) => (
+        200,
+        {
+          'id': 'team',
+          'name': 'example',
+          'display_name': 'Example',
+          'type': 'O',
+          'invite_id': 'teamcode',
+        },
+      ),
+      ('GET', ['teams', 'team', 'members']) => (
+        200,
+        [for (final user in teamPeople) _teamMember('team', user)],
+      ),
+      ('POST', ['teams', 'team', 'members', 'batch']) => () {
+        final added = [
+          for (final member in (body! as List).cast<Map<String, Object?>>())
+            member['user_id']! as String,
+        ];
+        teamPeople.addAll(added);
+        return (
+          201,
+          [
+            for (final id in added) {'user_id': id},
+          ],
+        );
+      }(),
+      ('PUT', ['teams', 'team', 'members', final id, 'roles']) => () {
+        final roles = (body! as Map<String, Object?>)['roles']! as String;
+        roles.contains('team_admin') ? _teamAdmins.add(id) : _teamAdmins.remove(id);
+        return (200, done);
+      }(),
+      ('DELETE', ['teams', 'team', 'members', final id]) => () {
+        teamPeople.remove(id);
+        return (200, done);
+      }(),
+      ('POST', ['teams', 'team', 'invite', 'email']) => () {
+        final addresses = (body! as List).cast<String>();
+        final sent = addresses.where((address) => address != 'bea@example.com');
+        emailed.addAll(sent);
+        return (
+          200,
+          [
+            for (final address in addresses)
+              {
+                'email': address,
+                if (!sent.contains(address))
+                  'error': {'id': 'already', 'message': 'This person is already a team member.'},
+              },
+          ],
+        );
+      }(),
       ('GET', ['users', 'me', 'teams', 'lab', 'channels']) => (200, [_lab]),
       ('GET', ['users', 'me', 'teams', 'lab', 'channels', 'members']) => (
         200,
@@ -1017,6 +1112,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
             if (switch (request.uri.queryParameters) {
               {'in_channel': final channel} => _in(channel).contains(id),
               {'not_in_channel': final channel} => !_in(channel).contains(id),
+              {'in_team': 'team'} => teamPeople.contains(id),
+              {'not_in_team': 'team'} => !teamPeople.contains(id),
               _ => true,
             })
               _user(id),
@@ -1246,6 +1343,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
                   'create_private_channel',
                   'create_public_channel',
                   'join_public_channels',
+                  'add_user_to_team',
                   'manage_team',
                 ],
                 if (name == 'channel_user') ...[

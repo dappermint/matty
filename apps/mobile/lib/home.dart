@@ -14,6 +14,7 @@ import 'sections.dart';
 import 'servers.dart';
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/sections.dart' as rust;
+import 'teams.dart';
 import 'you.dart';
 
 /// The four tabs. Each keeps its place while another is open.
@@ -175,7 +176,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
             SliverFillRemaining(
               hasScrollBody: false,
               child: core.loaded
-                  ? const EmptyNote('You are not in a team yet. Ask someone at work to invite you.')
+                  ? const NoTeams()
                   : const Center(child: CircularProgressIndicator.adaptive()),
             ),
           for (final (section, rows) in sections)
@@ -285,7 +286,8 @@ class const HomeRow({
   }
 }
 
-/// The open team's name, which lists the others when there are any.
+/// The open team's name, which opens a menu with what can be done with it, the
+/// user's other teams and their other servers.
 class const TeamTitle({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -294,7 +296,6 @@ class const TeamTitle({super.key}) extends StatelessWidget {
     final team = core.teams.where((team) => team.id == core.teamId).firstOrNull;
     if (team == null) return const SizedBox.shrink();
     final servers = core.accounts.all.where((account) => account != core.accounts.current);
-    final hasMenu = core.teams.length > 1 || servers.isNotEmpty;
     final waiting = servers.fold(0, (sum, server) => sum + core.mentionsOn(server));
     final title = Row(
       mainAxisSize: .min,
@@ -326,10 +327,9 @@ class const TeamTitle({super.key}) extends StatelessWidget {
         Flexible(
           child: Text(team.name, overflow: .ellipsis, style: TextTheme.of(context).titleLarge),
         ),
-        if (hasMenu) Icon(LucideIcons.chevronDown, size: 18, color: colors.onSurfaceVariant),
+        Icon(LucideIcons.chevronDown, size: 18, color: colors.onSurfaceVariant),
       ],
     );
-    if (!hasMenu) return title;
     return MenuAnchor(
       menuChildren: [
         for (final other in core.teams)
@@ -352,6 +352,9 @@ class const TeamTitle({super.key}) extends StatelessWidget {
               style: TextStyle(fontWeight: core.isUnread(server) ? .w600 : .w400),
             ),
           ),
+        const Divider(),
+        for (final (icon, label, act) in teamActions(context, team))
+          MenuItemButton(onPressed: act, leadingIcon: Icon(icon, size: 20), child: Text(label)),
       ],
       builder: (context, menu, _) => Semantics(
         button: true,

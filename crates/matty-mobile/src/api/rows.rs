@@ -3,6 +3,7 @@
 
 use super::integrations::{CardAction, Choice, Form, FormProblem};
 use super::sections::SectionSort;
+use super::teams::JoinableTeam;
 
 /// Something changed on screen. Each event replaces what the last one of its
 /// kind said.
@@ -213,9 +214,10 @@ pub enum CoreEvent {
         /// The channels, with the archived ones the server lists.
         rows: Vec<OpenChannel>,
     },
-    /// Who is in a channel, after `load_members`.
+    /// Who is in a channel, after `load_members`, or in a team, after
+    /// `load_team_people`.
     Members {
-        /// The channel.
+        /// The channel or the team.
         channel_id: String,
         /// Everyone in it, by name.
         rows: Vec<PersonRow>,
@@ -226,6 +228,34 @@ pub enum CoreEvent {
         channel_id: String,
         /// The people, by name.
         rows: Vec<PersonRow>,
+    },
+    /// The teams the user can join, after `browse_teams`.
+    JoinableTeams {
+        /// The teams, by name.
+        rows: Vec<JoinableTeam>,
+    },
+    /// The user is in the team they asked to join, and can open it.
+    TeamJoined {
+        /// The team.
+        team_id: String,
+    },
+    /// Who can be invited to a team, after `find_invitable`.
+    Invitable {
+        /// The team.
+        team_id: String,
+        /// The link that lets anyone join it, unless the user may not have it.
+        link: Option<String>,
+        /// People can be invited by email.
+        by_email: bool,
+        /// The people on the server who are not in it, by name.
+        rows: Vec<PersonRow>,
+    },
+    /// What became of the people the user added or invited.
+    Invited {
+        /// How many are in the team or have an email.
+        sent: u32,
+        /// Who is not, each with the server's reason.
+        refused: Vec<String>,
     },
     /// The conversation `message_person` asked for is ready to open, or the
     /// channel the user joined or created.
@@ -392,6 +422,14 @@ pub struct TeamRights {
     pub create_public: bool,
     /// Make private channels.
     pub create_private: bool,
+    /// Invite people to it.
+    pub invite: bool,
+    /// Choose its admins and remove people.
+    pub manage: bool,
+    /// Join other teams on this server.
+    pub join_teams: bool,
+    /// Leave it.
+    pub leave: bool,
 }
 
 /// A device the user is signed in on.

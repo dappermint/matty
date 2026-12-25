@@ -7,4 +7,5 @@ pub mod actions;
 pub mod integrations;
 pub mod rows;
 pub mod sections;
+pub mod teams;
 pub mod you;

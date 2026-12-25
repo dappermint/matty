@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoTabBar;
@@ -16,6 +17,7 @@ import 'package:matty/message.dart';
 import 'package:matty/parts.dart';
 import 'package:matty/src/rust/api/rows.dart';
 import 'package:matty/src/rust/api/you.dart';
+import 'package:matty/teams.dart';
 
 import 'rust.dart';
 import 'server.dart';
@@ -449,6 +451,35 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Clear'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TeamTitle));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('People'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('People'));
+      await waitFor(tester, () => find.byType(TeamPeopleScreen).evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      for (final screen in [
+        const JoinTeamScreen(),
+        const JoinByLinkScreen(),
+        InviteScreen(core.teams.first),
+        InviteByEmailScreen(core.teams.first),
+      ]) {
+        unawaited(
+          Navigator.push(
+            tester.element(find.byType(ChannelsTab)),
+            MaterialPageRoute<void>(builder: (_) => screen),
+          ),
+        );
+        // The lists that a server would send keep waiting.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pageBack();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
       await tester.pumpAndSettle();
       await tester.longPress(find.byType(SectionHeader).first);
       await tester.pumpAndSettle();

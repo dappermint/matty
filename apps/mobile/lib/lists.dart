@@ -370,12 +370,13 @@ class const DraftsScreen({super.key}) extends StatelessWidget {
 }
 
 /// Who someone is and what can be done with them. [onAdmin] makes them an admin
-/// of the channel they are listed in, or no longer one.
+/// of the channel or team they are listed in, or no longer one.
 Future<void> showPerson(
   BuildContext context,
   PersonRow person, {
   VoidCallback? onAdmin,
   VoidCallback? onRemove,
+  String place = 'channel',
 }) => showModalBottomSheet<void>(
   context: context,
   useSafeArea: true,
@@ -400,7 +401,7 @@ Future<void> showPerson(
           if (onAdmin != null)
             SheetAction(
               person.admin ? LucideIcons.shieldOff : LucideIcons.shield,
-              person.admin ? 'Remove as channel admin' : 'Make channel admin',
+              person.admin ? 'Remove as $place admin' : 'Make $place admin',
               onTap: () {
                 Navigator.pop(sheet);
                 onAdmin();
@@ -409,7 +410,7 @@ Future<void> showPerson(
           if (onRemove != null)
             SheetAction(
               LucideIcons.userMinus,
-              'Remove from channel',
+              'Remove from $place',
               danger: true,
               onTap: () {
                 Navigator.pop(sheet);

@@ -654,7 +654,7 @@ class _MembersScreenState extends State<MembersScreen> with Waits {
           ),
       ],
     ),
-    body: _PeopleList(
+    body: PeopleList(
       Core.of(context).members[widget.channel.id],
       waiting: waiting,
       filter: _filter,
@@ -709,7 +709,7 @@ class _AddPeopleScreenState extends State<AddPeopleScreen> with Waits {
         ),
       ],
     ),
-    body: _PeopleList(
+    body: PeopleList(
       Core.of(context).addable[widget.channel.id],
       waiting: waiting,
       filter: _filter,
@@ -727,8 +727,9 @@ class _AddPeopleScreenState extends State<AddPeopleScreen> with Waits {
 }
 
 /// People with a box to find one.
-class const _PeopleList(
+class const PeopleList(
   final List<PersonRow>? people, {
+  super.key,
   required final Widget Function() waiting,
   required final String filter,
   required final ValueChanged<String> onFilter,
