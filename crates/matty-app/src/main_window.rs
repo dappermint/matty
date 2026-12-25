@@ -387,6 +387,8 @@ pub(crate) use background::start_early;
 mod drafts;
 mod font_menus;
 mod host;
+#[cfg(test)]
+mod hunt;
 mod layout;
 mod open_items;
 mod other_servers;

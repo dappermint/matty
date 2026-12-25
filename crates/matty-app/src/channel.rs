@@ -5859,6 +5859,11 @@ impl ChannelView {
         any
     }
 
+    #[cfg(test)]
+    pub(crate) fn redraw_for_hunt(&mut self, cx: &mut Context<Self>) {
+        self.notify_posts(cx);
+    }
+
     /// The channel's draft changed elsewhere; the composer follows unless
     /// the user has typed since it was saved.
     #[cfg(test)]

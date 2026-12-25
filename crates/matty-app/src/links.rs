@@ -779,19 +779,25 @@ fn markdown_from_source(
         let on_link = on_link.clone();
         let on_link_menu = on_link_menu.clone();
         let own = own.clone();
-        MarkdownBlocks::new()
-            .html_as_text()
-            .inline(move |id, source, _, cx| {
-                with_message_plugins(
-                    markdown_with(id, source, MarkdownBlocks::new().html_as_text(), cx),
-                    &image_sizes,
-                    on_link.clone(),
-                    on_link_menu.clone(),
-                    &own,
-                    image_width,
-                    cx,
-                )
-            })
+        let blocks = MarkdownBlocks::new().html_as_text();
+        static PLAIN: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var_os("TC_PLAIN").is_some());
+        let blocks = if *PLAIN {
+            blocks.plain_text_directly()
+        } else {
+            blocks
+        };
+        blocks.inline(move |id, source, _, cx| {
+            with_message_plugins(
+                markdown_with(id, source, MarkdownBlocks::new().html_as_text(), cx),
+                &image_sizes,
+                on_link.clone(),
+                on_link_menu.clone(),
+                &own,
+                image_width,
+                cx,
+            )
+        })
     };
     // Post text at the body step of the type scale, not gpuicn's default;
     // the line height stays relative so code blocks keep their own leading.
@@ -1888,6 +1894,38 @@ mod tests {
             "in a dialog over it"
         );
         assert_eq!(hover("preview-message", cx), (false, true), "in a preview");
+    }
+
+    /// A table can have hundreds of cells. One of plain text is styled text,
+    /// not a Markdown view of its own; one with a link gets a view, with the
+    /// message's plugins.
+    #[gpui_kit::test]
+    fn only_table_cells_with_more_than_plain_text_are_views(cx: &mut TestAppContext) {
+        cx.update(crate::init_for_tests);
+        let window = cx.add_window(|_, _| Body {
+            text: "| Job | Run |\n| --- | --- |\n| **build** | [run 7](https://ci.example.com/7) |",
+            edited: false,
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let tree = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("an accessibility tree");
+        let tree: serde_json::Value = serde_json::from_str(&tree).expect("JSON");
+        let nodes = tree["nodes"].as_object().expect("nodes");
+        let cells = |role: &str| {
+            nodes
+                .values()
+                .filter(|node| {
+                    let id = node["element_id"].as_str().unwrap_or_default();
+                    id.contains("md-cell-") && node["aria"]["role"] == role
+                })
+                .count()
+        };
+        assert_eq!(cells("Label"), 3, "the header and the bold cell: {tree}");
+        assert_eq!(cells("Document"), 1, "the link: {tree}");
     }
 
     /// As in Mattermost, hovering an emoji in a message shows it large

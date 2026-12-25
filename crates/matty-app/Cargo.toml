@@ -132,6 +132,7 @@ gpui-kit = { workspace = true, features = ["test-support"] }
 gpuicn = { workspace = true, features = ["test-support"] }
 matty-store.workspace = true
 tempfile.workspace = true
+gpui_renderer_wgpu = "=0.3.0"
 
 [features]
 # Compiles Metal shaders at runtime so macOS builds need no Xcode Metal toolchain.

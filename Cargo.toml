@@ -92,6 +92,7 @@ matty-spell = { path = "crates/matty-spell" }
 # Run scripts/prepare-gpui.py before Cargo. Keep the whole runtime on one
 # source so sibling path dependencies all share the same Rust types.
 [patch.crates-io]
+gpuicn = { path = "/home/user/wt/b-table-cells-gpuicn/crates/ui" }
 gpui = { path = "vendor/gpui/crates/gpui" }
 gpui-macros = { path = "vendor/gpui/crates/gpui_macros" }
 gpui_bench_metrics = { path = "vendor/gpui/crates/bench_metrics" }
