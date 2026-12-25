@@ -8,18 +8,18 @@ use std::time::Duration;
 
 use matty_api::models::{Post, Preference};
 use matty_sync::choices::{
-    self, CHANNEL_NOTES, HIDDEN_CHANNELS, HIDDEN_PEOPLE, MENTION_DONE, MENTION_SNOOZE, MUTE_UNTIL,
-    OWN_NAMES, PERSON_NOTES, SAVED_DONE, SAVED_DUE, SAVED_NOTES, TAGS, THREAD_PIN, THREAD_SNOOZE,
-    holds_word,
+    self, CHANNEL_LINKS, CHANNEL_NOTES, HIDDEN_CHANNELS, HIDDEN_PEOPLE, MENTION_DONE,
+    MENTION_SNOOZE, MUTE_UNTIL, OWN_NAMES, PERSON_NOTES, SAVED_DONE, SAVED_DUE, SAVED_NOTES, TAGS,
+    THREAD_PIN, THREAD_SNOOZE, holds_word,
 };
 use matty_sync::{Command, Request, replies};
 
-use super::{Session, State, lock, with_session};
-use crate::api::choices::{Aside, HideUntil, Noted, Reply};
+use super::{Session, State, lock, text, with_session};
+use crate::api::choices::{Aside, HideUntil, Noted, OwnLink, Reply};
 use crate::api::rows::{ColorTag, Hidden, PersonRow};
 
 /// The categories that hold one choice for each person, channel or message.
-const KEPT: [&str; 14] = [
+const KEPT: [&str; 15] = [
     HIDDEN_PEOPLE,
     MUTE_UNTIL,
     THREAD_SNOOZE,
@@ -34,6 +34,7 @@ const KEPT: [&str; 14] = [
     TAGS,
     HIDDEN_CHANNELS,
     SAVED_DUE,
+    CHANNEL_LINKS,
 ];
 
 type Kept = HashMap<&'static str, HashMap<String, String>>;
@@ -136,6 +137,11 @@ impl Choices {
         Some(day.to_string())
     }
 
+    fn links(&self, channel_id: &str) -> Vec<(String, String)> {
+        let links = self.get(CHANNEL_LINKS, channel_id);
+        links.map(choices::parse_links).unwrap_or_default()
+    }
+
     pub fn note(&self, on: Noted, id: &str) -> String {
         self.get(on.category(), id).unwrap_or_default().to_owned()
     }
@@ -175,6 +181,22 @@ pub fn color_tags() -> Vec<ColorTag> {
 
 fn now() -> i64 {
     jiff::Timestamp::now().as_millisecond()
+}
+
+impl OwnLink {
+    fn new(channel_id: &str, (name, url): (String, String)) -> Self {
+        Self {
+            channel_id: channel_id.to_owned(),
+            disguise: text::disguise(&name, &url),
+            host: matty_sync::links::web_host(&url).unwrap_or_else(|| url.clone()),
+            name: if name.is_empty() {
+                choices::link_label(&url)
+            } else {
+                name
+            },
+            url,
+        }
+    }
 }
 
 impl Session {
@@ -256,6 +278,63 @@ impl Session {
             HideUntil::News => choices::HIDDEN_UNTIL_NEW.to_owned(),
         });
         self.choose(HIDDEN_CHANNELS, channel_id, until);
+    }
+
+    pub fn channel_links(&self, channel_id: &str) -> Vec<OwnLink> {
+        let links = lock(&self.state).choices.links(channel_id).into_iter();
+        links.map(|link| OwnLink::new(channel_id, link)).collect()
+    }
+
+    /// The web links in a message that its channel does not have yet, named as
+    /// the desktop app does: by the page's title or the text in the message.
+    pub fn new_links_in(&self, post_id: &str) -> Vec<OwnLink> {
+        let state = lock(&self.state);
+        let Some(post) = state.shown_post(post_id) else {
+            return Vec::new();
+        };
+        let kept = state.choices.links(&post.channel_id);
+        let mut links: Vec<(String, String)> = Vec::new();
+        for (url, label) in matty_markdown::link_labels(&matty_markdown::parse(&post.message)) {
+            let known = kept.iter().chain(&links).any(|(_, known)| *known == url);
+            if known || !(url.starts_with("https://") || url.starts_with("http://")) {
+                continue;
+            }
+            let page = post.metadata.embeds.iter().find(|embed| embed.url == url);
+            let title = page.and_then(|page| Some(page.opengraph()?.title));
+            let name = [title.unwrap_or_default(), label]
+                .into_iter()
+                .find(|name| !name.trim().is_empty() && *name != url);
+            links.push((name.unwrap_or_default(), url));
+        }
+        let links = links.into_iter();
+        links
+            .map(|link| OwnLink::new(&post.channel_id, link))
+            .collect()
+    }
+
+    pub fn keep_link(&self, channel_id: &str, name: &str, url: &str) {
+        let mut links = lock(&self.state).choices.links(channel_id);
+        let name = match name.trim() {
+            "" => choices::link_label(url),
+            name => name.to_owned(),
+        };
+        choices::add_link(&mut links, &name, url);
+        self.keep_links(channel_id, &links);
+    }
+
+    pub fn forget_link(&self, channel_id: &str, url: &str) {
+        let mut links = lock(&self.state).choices.links(channel_id);
+        links.retain(|(_, kept)| kept != url);
+        self.keep_links(channel_id, &links);
+    }
+
+    pub fn keep_links(&self, channel_id: &str, links: &[(String, String)]) {
+        let value = choices::links_value(links);
+        self.choose(
+            CHANNEL_LINKS,
+            channel_id,
+            (!value.is_empty()).then_some(value),
+        );
     }
 
     pub fn set_due(&self, post_id: &str, day: &str) {

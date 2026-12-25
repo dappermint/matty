@@ -469,6 +469,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<OpenChannel> dco_decode_list_open_channel(dynamic raw);
 
   @protected
+  List<OwnLink> dco_decode_list_own_link(dynamic raw);
+
+  @protected
   List<PersonRow> dco_decode_list_person_row(dynamic raw);
 
   @protected
@@ -640,6 +643,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  OwnLink dco_decode_own_link(dynamic raw);
 
   @protected
   PasswordProblem dco_decode_password_problem(dynamic raw);
@@ -1229,6 +1235,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<OpenChannel> sse_decode_list_open_channel(SseDeserializer deserializer);
 
   @protected
+  List<OwnLink> sse_decode_list_own_link(SseDeserializer deserializer);
+
+  @protected
   List<PersonRow> sse_decode_list_person_row(SseDeserializer deserializer);
 
   @protected
@@ -1432,6 +1441,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  OwnLink sse_decode_own_link(SseDeserializer deserializer);
 
   @protected
   PasswordProblem sse_decode_password_problem(SseDeserializer deserializer);
@@ -2150,6 +2162,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_own_link(List<OwnLink> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_person_row(
     List<PersonRow> self,
     SseSerializer serializer,
@@ -2430,6 +2445,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_own_link(OwnLink self, SseSerializer serializer);
 
   @protected
   void sse_encode_password_problem(

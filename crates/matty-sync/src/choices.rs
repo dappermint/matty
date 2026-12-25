@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use matty_api::models::Preference;
 
+use crate::links::web_host;
+
 /// The people hidden: the person's id as name, "true" as value.
 pub const HIDDEN_PEOPLE: &str = "matty_hidden_users";
 
@@ -64,9 +66,21 @@ pub const HIDDEN_UNTIL_NEW: &str = "new";
 /// `YYYY-MM-DD`.
 pub const SAVED_DUE: &str = "matty_saved_due";
 
-/// At most this many characters of muted words, the server's limit on a
-/// preference's value.
-pub const WORDS_MAX: usize = 2000;
+/// The user's own links for a channel, by its id: a list of names and
+/// addresses as JSON.
+pub const CHANNEL_LINKS: &str = "matty_channel_links";
+
+/// At most this many links on a channel.
+pub const LINKS_MAX: usize = 10;
+
+/// At most this many characters in a link's name.
+pub const LINK_LABEL_MAX: usize = 40;
+
+/// The server's limit on a preference's value, in characters.
+pub const VALUE_MAX: usize = 2000;
+
+/// At most this many characters of muted words.
+pub const WORDS_MAX: usize = VALUE_MAX;
 
 /// A color the user marks a channel with, as Finder's tags are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +153,48 @@ pub fn preference(category: &str, name: &str, value: impl ToString) -> Preferenc
 pub fn one_line(note: &str) -> String {
     let line = note.split_whitespace().collect::<Vec<_>>().join(" ");
     line.chars().take(NOTE_MAX).collect()
+}
+
+/// A channel's links from their preference's value, as (name, address), oldest
+/// first.
+pub fn parse_links(value: &str) -> Vec<(String, String)> {
+    serde_json::from_str(value).unwrap_or_default()
+}
+
+/// Adds `url` named `label` to a channel's links, or renames it there. The
+/// oldest goes when there are [`LINKS_MAX`].
+pub fn add_link(links: &mut Vec<(String, String)>, label: &str, url: &str) {
+    links.retain(|(_, kept)| kept != url);
+    let label = one_line(label).chars().take(LINK_LABEL_MAX).collect();
+    links.push((label, url.to_owned()));
+    links.drain(..links.len().saturating_sub(LINKS_MAX));
+}
+
+/// The value that keeps `links`, without the oldest where not all fit, or
+/// empty when there are none.
+pub fn links_value(mut links: &[(String, String)]) -> String {
+    while !links.is_empty() {
+        let value = serde_json::to_string(links).unwrap_or_default();
+        if value.chars().count() <= VALUE_MAX {
+            return value;
+        }
+        links = &links[1..];
+    }
+    String::new()
+}
+
+/// What to call a link without a name: its address without `https://`, or only
+/// its site when the address is written so that another one seems to be there.
+pub fn link_label(url: &str) -> String {
+    let address = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    let site = address.split(['/', '?', '#']).next().unwrap_or_default();
+    let site = site.split(':').next().unwrap_or_default().to_lowercase();
+    match web_host(url) {
+        Some(host) if site.strip_prefix("www.").unwrap_or(&site) != host => host,
+        _ => address.trim_end_matches('/').to_owned(),
+    }
 }
 
 /// The names set to "true" in `category`.
@@ -221,6 +277,51 @@ mod tests {
         assert!(!holds_word("spoilers only", &words));
         assert!(!holds_word("release dates", &words));
         assert!(!holds_word("anything", &[]));
+    }
+
+    #[test]
+    fn a_channel_keeps_its_newest_links() {
+        let mut links = Vec::new();
+        for at in 0..12 {
+            add_link(
+                &mut links,
+                &format!("Page {at}"),
+                &format!("https://e.test/{at}"),
+            );
+        }
+        assert_eq!(links.len(), LINKS_MAX);
+        add_link(&mut links, " New\nname ", "https://e.test/5");
+        assert_eq!(links.len(), LINKS_MAX);
+        assert_eq!(
+            links[9],
+            ("New name".to_owned(), "https://e.test/5".to_owned())
+        );
+        assert_eq!(parse_links(&links_value(&links)), links);
+
+        add_link(
+            &mut links,
+            "Long",
+            &format!("https://e.test/{}", "a".repeat(1900)),
+        );
+        assert_eq!(parse_links(&links_value(&links)).last(), links.last());
+        assert!(links_value(&links).chars().count() <= VALUE_MAX);
+        assert_eq!(links_value(&[]), "");
+    }
+
+    #[test]
+    fn a_link_is_not_named_after_a_site_it_does_not_go_to() {
+        assert_eq!(link_label("https://e.test/a?b=c@d"), "e.test/a?b=c@d");
+        assert_eq!(link_label("http://e.test/"), "e.test");
+        assert_eq!(link_label("https://www.E.test:80/a"), "www.E.test:80/a");
+        for trick in [
+            "https://bank.test@evil.test/a",
+            "https://bank.test:x@evil.test/a",
+            "https:///bank.test@evil.test/a",
+            "https://\\bank.test@evil.test/a",
+        ] {
+            assert_eq!(link_label(trick), "evil.test", "{trick}");
+        }
+        assert_eq!(link_label("https://evil.test\\@bank.test/a"), "evil.test");
     }
 
     #[test]
