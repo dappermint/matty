@@ -763,6 +763,47 @@ void main() {
     await waitFor(tester, () => core.me?.server == secondHost && core.loaded);
     await waitFor(tester, () => core.draft('town', '')?.text == 'Not for the other server');
 
+    // What a snack bar offers is for the server it came up on, also when both
+    // have a message of that id.
+    server.say('bea', 'design', 'Did you see this too?');
+    for (final each in [first, server]) {
+      each.say('ada', 'design', 'First words');
+    }
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => core.channels['design']?.last.source == 'First words');
+    await tester.pumpAndSettle();
+    final id = core.channels['design']!.last.id;
+    expect(first.message(id), 'First words');
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Second words');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
+    await waitFor(tester, () => shows('Edited') && find.byTooltip('Save').evaluate().isEmpty);
+    await tester.tap(find.text('Edited'));
+    await waitFor(tester, () => shows('Restore'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restore'));
+    await waitFor(tester, () => server.message(id) == 'First words' && shows('Undo'));
+    await tester.pumpAndSettle();
+    final undo = tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed;
+    tester.state<NavigatorState>(find.byType(Navigator).first).popUntil((route) => route.isFirst);
+    unawaited(core.show(firstOne));
+    await waitFor(tester, () => core.me?.server == firstHost && core.loaded);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Undo'), findsNothing);
+    undo();
+    // Long enough for it to arrive if it was sent.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    expect(first.message(id), 'First words');
+    expect(server.message(id), 'First words');
+    unawaited(core.show(secondOne));
+    await waitFor(tester, () => core.me?.server == secondHost && core.loaded);
+
     // Each keeps the team that was open.
     core.showTeam('lab');
     await waitFor(tester, () => shows('Bench'));
