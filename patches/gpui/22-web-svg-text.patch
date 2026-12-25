@@ -1,0 +1,198 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 7a136d0fcca3e25b22bd7e54b915547f52619221..78875a7fe9eaf78c228db9f316dc7ef9eb34f228 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -129,7 +129,9 @@ rand = { version = "0.9", default-features = false, features = ["std", "std_rng"
+ raw-window-handle = "0.6"
+ rayon = "1.8"
+ regex = { version = "1.5", default-features = false, features = ["std", "perf"] }
+-resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
++# karyalabs: gpui adds text for native targets. Browsers have no system fonts
++# to draw it with.
++resvg = { version = "0.49", default-features = false, features = ["raster-images"] }
+ rustc-hash = "2.1.0"
+ schemars = { version = "1.0", default-features = false, features = ["std", "indexmap2"] }
+ semver = { version = "1.0", features = ["serde"] }
+diff --git a/crates/gpui/Cargo.toml b/crates/gpui/Cargo.toml
+index cef52a703c22cf80482d3e1cf5b20f228be73ebe..9ce2b3f86ece5d6aee608519961a119bd5e87a21 100644
+--- a/crates/gpui/Cargo.toml
++++ b/crates/gpui/Cargo.toml
+@@ -133,6 +133,8 @@ async-channel = { workspace = true, features = ["std"] }
+ pollster.workspace = true
+ # karyalabs: image formats browsers don't show, native only.
+ image = { workspace = true, features = ["dds", "exr", "ff", "hdr", "pnm", "qoi", "tga", "tiff"] }
++# karyalabs: text in SVGs, native only.
++resvg = { workspace = true, features = ["text", "system-fonts", "memmap-fonts"] }
+ 
+ [target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", target_os = "ios"))'.dependencies]
+ async-tungstenite = { workspace = true, optional = true }
+diff --git a/crates/gpui/src/svg_renderer.rs b/crates/gpui/src/svg_renderer.rs
+index 7d81445cdde5a7151a5157932abfd1086ab3d6c9..42665cfed3def386fc0b85cc30747ede2271f8ef 100644
+--- a/crates/gpui/src/svg_renderer.rs
++++ b/crates/gpui/src/svg_renderer.rs
+@@ -2,15 +2,18 @@ use crate::{
+     AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
+     swap_rgba_pa_to_bgra,
+ };
++#[cfg(not(target_family = "wasm"))]
+ use gpui_util::collections::FxHashMap;
+ use image::Frame;
++#[cfg(not(target_family = "wasm"))]
+ use parking_lot::Mutex;
+ use resvg::tiny_skia::Pixmap;
+ use smallvec::SmallVec;
++use std::{hash::Hash, sync::Arc};
++#[cfg(not(target_family = "wasm"))]
+ use std::{
+-    hash::Hash,
+     path::Path,
+-    sync::{Arc, LazyLock, OnceLock},
++    sync::{LazyLock, OnceLock},
+ };
+ 
+ #[cfg(target_os = "macos")]
+@@ -32,9 +35,11 @@ const EMOJI_FONT_FAMILIES: &[&str] = &[
+     target_os = "windows",
+     target_os = "linux",
+     target_os = "freebsd",
++    target_family = "wasm",
+ )))]
+ const EMOJI_FONT_FAMILIES: &[&str] = &[];
+ 
++#[cfg(not(target_family = "wasm"))]
+ fn is_emoji_presentation(c: char) -> bool {
+     static EMOJI_PRESENTATION_REGEX: LazyLock<regex::Regex> =
+         LazyLock::new(|| regex::Regex::new("\\p{Emoji_Presentation}").unwrap());
+@@ -42,6 +47,7 @@ fn is_emoji_presentation(c: char) -> bool {
+     EMOJI_PRESENTATION_REGEX.is_match(c.encode_utf8(&mut buf))
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ fn font_has_char(db: &usvg::fontdb::Database, id: usvg::fontdb::ID, ch: char) -> bool {
+     db.with_face_data(id, |font_data, face_index| {
+         ttf_parser::Face::parse(font_data, face_index)
+@@ -52,6 +58,7 @@ fn font_has_char(db: &usvg::fontdb::Database, id: usvg::fontdb::ID, ch: char) ->
+     .unwrap_or(false)
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ fn select_emoji_font(
+     ch: char,
+     fonts: &[usvg::fontdb::ID],
+@@ -106,6 +113,7 @@ pub struct SvgRenderer {
+ pub struct ParsedSvg(usvg::Tree);
+ 
+ /// The font of an SVG `<text>` element, as the values of its presentation attributes.
++#[cfg(not(target_family = "wasm"))]
+ #[derive(Clone, Copy, Debug)]
+ pub struct SvgTextFont<'a> {
+     /// The `font-family` list.
+@@ -138,6 +146,20 @@ impl From<f32> for SvgSize {
+ impl SvgRenderer {
+     /// Creates a new SVG renderer with the provided asset source.
+     pub fn new(asset_source: Arc<dyn AssetSource>) -> Self {
++        // karyalabs: browsers have no system fonts to draw SVG text with, so
++        // the web build leaves text out and the crates that shape it.
++        #[cfg(target_family = "wasm")]
++        let options = usvg::Options::default();
++        #[cfg(not(target_family = "wasm"))]
++        let options = Self::options_with_fonts(&asset_source);
++        Self {
++            asset_source,
++            usvg_options: Arc::new(options),
++        }
++    }
++
++    #[cfg(not(target_family = "wasm"))]
++    fn options_with_fonts(asset_source: &Arc<dyn AssetSource>) -> usvg::Options<'static> {
+         static SYSTEM_FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+             let mut db = usvg::fontdb::Database::new();
+             db.load_system_fonts();
+@@ -208,16 +230,12 @@ impl SvgRenderer {
+                 })
+             },
+         );
+-        let options = usvg::Options {
++        usvg::Options {
+             font_resolver: usvg::FontResolver {
+                 select_font: font_resolver,
+                 select_fallback: fallback_selection,
+             },
+             ..Default::default()
+-        };
+-        Self {
+-            asset_source,
+-            usvg_options: Arc::new(options),
+         }
+     }
+ 
+@@ -227,6 +245,7 @@ impl SvgRenderer {
+     }
+ 
+     /// Returns the advance of `text` drawn by this renderer as a single line of SVG `<text>`.
++    #[cfg(not(target_family = "wasm"))]
+     pub fn measure_text_width(
+         &self,
+         text: &str,
+@@ -364,8 +383,10 @@ fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Erro
+     Ok(pixmap)
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ const MAX_OWNED_FONT_BYTES: u64 = 64 * 1024 * 1024;
+ 
++#[cfg(not(target_family = "wasm"))]
+ struct FontDatabase {
+     database: Arc<usvg::fontdb::Database>,
+     owned_faces: FxHashMap<usvg::fontdb::ID, usvg::fontdb::ID>,
+@@ -373,6 +394,7 @@ struct FontDatabase {
+     fallback_faces: FxHashMap<(usvg::fontdb::ID, char), Option<usvg::fontdb::ID>>,
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ impl FontDatabase {
+     fn owned_face(
+         &mut self,
+@@ -436,8 +458,10 @@ impl FontDatabase {
+     }
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ const MAX_CACHED_FALLBACK_FACES: usize = 16 * 1024;
+ 
++#[cfg(not(target_family = "wasm"))]
+ fn cached_fallback_face(
+     fontdb: &Mutex<FontDatabase>,
+     ch: char,
+@@ -466,6 +490,7 @@ fn cached_fallback_face(
+     }
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ fn underline_width(group: &usvg::Group) -> f32 {
+     group.children().iter().fold(0., |width, node| {
+         width
+@@ -483,6 +508,7 @@ fn underline_width(group: &usvg::Group) -> f32 {
+     })
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ fn push_xml_escaped(xml: &mut String, text: &str) {
+     for character in text.chars() {
+         match character {
+@@ -497,6 +523,7 @@ fn push_xml_escaped(xml: &mut String, text: &str) {
+     }
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
+ fn load_bundled_fonts(asset_source: &dyn AssetSource, db: &mut usvg::fontdb::Database) {
+     let font_paths = [
+         "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf",
+@@ -514,6 +541,7 @@ fn load_bundled_fonts(asset_source: &dyn AssetSource, db: &mut usvg::fontdb::Dat
+ // fontdb defaults generic families to Microsoft fonts ("Arial", "Times New Roman")
+ // which aren't installed on most Linux systems. fontconfig normally overrides these,
+ // but when it fails the defaults remain and all generic family queries return None.
++#[cfg(not(target_family = "wasm"))]
+ fn fix_generic_font_families(db: &mut usvg::fontdb::Database) {
+     use usvg::fontdb::{Family, Query};
+ 
