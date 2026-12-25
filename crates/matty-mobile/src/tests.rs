@@ -350,7 +350,7 @@ fn custom_emoji_arrive_with_their_pictures() {
 }
 
 #[test]
-fn only_web_and_email_links_can_be_tapped() {
+fn only_safe_links_can_be_tapped() {
     let app = App::open();
     let channel = app.channels().remove(0).id;
     actions::open_channel(channel.clone());
@@ -359,7 +359,9 @@ fn only_web_and_email_links_can_be_tapped() {
         channel.clone(),
         String::new(),
         "[web](HTTPS://example.com) [mail](mailto:a@example.com) \
-         [call](tel:123) [app](otherapp://do) [file](file:///etc/hosts) end"
+         [call](tel:123) [app](otherapp://do) [file](file:///etc/hosts) \
+         [git**hub**.com/acme](https://elsewhere.example/login) \
+         [gitlab.com ![logo](https://pictures.example/a.png)](https://gitlab.com) end"
             .into(),
         Vec::new(),
     );
@@ -374,7 +376,30 @@ fn only_web_and_email_links_can_be_tapped() {
         .filter(|span| span.url.is_some())
         .map(|span| span.text.as_str())
         .collect();
-    assert_eq!(tappable, ["web", "mail"]);
+    assert_eq!(
+        tappable,
+        [
+            "web",
+            "mail",
+            "call",
+            "git",
+            "hub",
+            ".com/acme",
+            "gitlab.com ",
+            "logo"
+        ]
+    );
+    // A picture in a link goes where the link goes.
+    let logo = spans.iter().find(|span| span.text == "logo").unwrap();
+    assert_eq!(logo.url.as_deref(), Some("https://gitlab.com"));
+    // One that names another site says so, on each of its pieces.
+    let disguised: Vec<_> = spans
+        .iter()
+        .filter_map(|span| Some((span.text.as_str(), span.disguise.as_ref()?)))
+        .map(|(text, sites)| (text, sites.shown.as_str(), sites.real.as_str()))
+        .collect();
+    let sites = |text| (text, "github.com", "elsewhere.example");
+    assert_eq!(disguised, ["git", "hub", ".com/acme"].map(sites));
 }
 
 #[test]

@@ -2177,6 +2177,8 @@ impl State {
                         .or_else(|| web_image(url, post, OPEN_GRAPH_SIZE))
                 });
                 Some(Preview::Page {
+                    disguise: text::disguise(&page.title, &embed.url)
+                        .or_else(|| text::disguise(&page.site_name, &embed.url)),
                     url: embed.url.clone(),
                     site: page.site_name,
                     title: match page.title.trim() {
@@ -2238,6 +2240,7 @@ impl State {
             link: Some(&card.title_link)
                 .filter(|link| is_web_page(link))
                 .cloned(),
+            disguise: text::disguise(&card.title, &card.title_link),
             text: blocks(if empty { &card.fallback } else { &card.text }),
             fields: card
                 .fields

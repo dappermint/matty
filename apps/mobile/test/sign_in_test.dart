@@ -695,6 +695,15 @@ void main() {
         ],
       )
       ..say('bea', 'design', 'Ask @cyd over in ~lunch, not @nobody.')
+      ..say('cyd', 'design', 'Sign in at [github.com](https://elsewhere.example/login).')
+      ..say(
+        'cyd',
+        'design',
+        '',
+        cards: [
+          {'title': 'gitlab.com/acme', 'title_link': 'https://elsewhere.example/card'},
+        ],
+      )
       ..say(
         'bea',
         'design',
@@ -712,6 +721,26 @@ void main() {
     await tester.tapOnText(find.textRange.ofSubstring(page));
     await waitFor(tester, () => opened.length == 2);
     expect(opened, [page, page]);
+
+    // One that names another site asks first.
+    await tester.tapOnText(find.textRange.ofSubstring('github.com'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('reads github.com but goes to elsewhere.example'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(opened, hasLength(2));
+    await tester.tapOnText(find.textRange.ofSubstring('github.com'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open anyway'));
+    await waitFor(tester, () => opened.length == 3);
+    expect(opened.last, 'https://elsewhere.example/login');
+    // So does the title of a card.
+    await tester.tap(find.text('gitlab.com/acme'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('reads gitlab.com but goes to elsewhere.example'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(opened, hasLength(3));
 
     await tester.tapOnText(find.textRange.ofSubstring('@cyd'));
     await waitFor(tester, () => shows('Message'));

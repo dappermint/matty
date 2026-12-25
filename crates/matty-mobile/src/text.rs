@@ -5,8 +5,9 @@ use std::sync::OnceLock;
 
 use matty_markdown::{Block, ImageDimensions, Inline};
 use matty_notify::MentionKeys;
+use matty_sync::links::{self, Mismatch};
 
-use crate::api::rows::{EmojiChoice, ImageTile, RichBlock, Span, WrittenPicture};
+use crate::api::rows::{Disguise, EmojiChoice, ImageTile, RichBlock, Span, WrittenPicture};
 
 /// The desktop app's own list. `E` lines are emoji: group, character, names,
 /// words. `T` lines are their skin tones.
@@ -320,7 +321,16 @@ impl Reader<'_> {
                         continue;
                     } else {
                         s.url = openable(url);
+                        let from = out.len();
                         self.walk(children, &s, out);
+                        let label: String = out[from..].iter().map(|s| s.text.as_str()).collect();
+                        if let Some(sites) = disguise(&label, url) {
+                            // A mention inside it goes elsewhere.
+                            let same = |span: &&mut Span| span.url.as_ref() == Some(url);
+                            for span in out[from..].iter_mut().filter(same) {
+                                span.disguise = Some(sites.clone());
+                            }
+                        }
                         continue;
                     }
                 }
@@ -333,7 +343,11 @@ impl Reader<'_> {
                     } else {
                         alt.clone()
                     };
-                    s.url = openable(url);
+                    // Inside a link it goes where the link goes.
+                    if s.url.is_none() {
+                        s.url = openable(url);
+                        s.disguise = disguise(&s.text, url);
+                    }
                 }
                 Inline::SoftBreak | Inline::HardBreak => s.text = "\n".into(),
             }
@@ -362,11 +376,17 @@ fn show_emoji(name: &str, span: &mut Span) {
     }
 }
 
-/// `url` when a tap may open it: a web page or an email. Anyone can write a
+/// The site `label` names and the one `url` goes to, when they differ.
+pub fn disguise(label: &str, url: &str) -> Option<Disguise> {
+    let Mismatch { shown, real } = links::mismatch(label, url)?;
+    Some(Disguise { shown, real })
+}
+
+/// `url` when a tap may open it: a web page, an email or a phone number. Anyone can write a
 /// link, and other schemes can act inside other apps on the phone.
 fn openable(url: &str) -> Option<String> {
     let (scheme, _) = url.split_once(':')?;
-    ["http", "https", "mailto"]
+    ["http", "https", "mailto", "tel"]
         .iter()
         .any(|safe| scheme.eq_ignore_ascii_case(safe))
         .then(|| url.to_owned())

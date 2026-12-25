@@ -166,6 +166,100 @@ pub fn opening(channel: &Channel, member: bool, on_team: bool) -> Opening {
     }
 }
 
+/// The site a link's text names and the one it goes to, when they differ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mismatch {
+    /// The site the text names.
+    pub shown: String,
+    /// The site it goes to.
+    pub real: String,
+}
+
+/// Whether a link to `url` whose text is `label` shows another site there.
+pub fn mismatch(label: &str, url: &str) -> Option<Mismatch> {
+    let real = web_host(url)?;
+    let shown = label_host(label)?;
+    (!same_site(&shown, &real)).then_some(Mismatch { shown, real })
+}
+
+/// The host of an `http(s)` address, without `www.`.
+fn web_host(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.trim_end_matches('.');
+    Some(host.strip_prefix("www.").unwrap_or(host).to_owned())
+}
+
+/// The host a link's text reads as, when the text is one web address or
+/// domain such as `github.com/acme` or `https://example.org`. The address is
+/// read as the link itself is, so the two can be compared.
+fn label_host(label: &str) -> Option<String> {
+    // Nobody sees these, so they do not make it another text.
+    let label: String = label.chars().filter(|c| !is_invisible(*c)).collect();
+    let around = |c: char| c.is_whitespace() || "()[]<>{}\"'“”‘’«».,;:!".contains(c);
+    let label = label.trim_matches(around);
+    let has_scheme = ["http://", "https://"].iter().any(|scheme| {
+        label
+            .get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    });
+    // Only the site is read, so that nothing after it can make it unreadable.
+    let site = if has_scheme {
+        let (_, rest) = label.split_once("://")?;
+        let site = until_path(rest.split_whitespace().next()?);
+        // What comes before an @ there is a name to sign in with.
+        site.rsplit_once('@').map_or(site, |(_, site)| site)
+    } else if label.contains(char::is_whitespace) || until_path(label).contains('@') {
+        // Words, or an email address.
+        return None;
+    } else {
+        until_path(label)
+    };
+    let host = web_host(&format!("https://{}", site.split(':').next()?))?;
+    let (_, top) = host.rsplit_once('.')?;
+    let is_domain =
+        top.starts_with("xn--") || (top.len() >= 2 && top.chars().all(char::is_alphabetic));
+    is_domain.then_some(host)
+}
+
+/// An address without a scheme, up to where its path starts.
+fn until_path(address: &str) -> &str {
+    address
+        .split(['/', '\\', '?', '#'])
+        .next()
+        .unwrap_or(address)
+}
+
+/// Whether a character takes no room, such as a zero-width space or a mark
+/// that turns the direction of the text.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
+/// One host is the other or a subdomain of it: `docs.github.com` is
+/// `github.com`'s.
+fn same_site(a: &str, b: &str) -> bool {
+    a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +359,45 @@ mod tests {
         // Signed out: no server to compare with.
         let link = "https://chat.example.com/matty/pl/abc";
         assert_eq!(route(link, None, TEAMS), LinkTarget::External(link.into()));
+    }
+
+    #[test]
+    fn a_label_is_read_as_the_link_is() {
+        let link = "https://elsewhere.example/login";
+        for label in [
+            "github.com",
+            "GitHub.com/acme",
+            "HTTPS://github.com",
+            "https://github.com sign in",
+            "git\u{200b}hub.com",
+            "\u{202a}github.com\u{202c}",
+            "(github.com)",
+            "github.com.",
+            "github.com\\acme",
+            "github。com",
+            "www.github.com:443",
+            "github.com:99999",
+            "github.com:acme/repo",
+            "https://github.com:acme/repo",
+            "github.com/@acme",
+            "github.com?by=@acme",
+            "https://ada@github.com/acme",
+        ] {
+            let found = mismatch(label, link).map(|found| (found.shown, found.real));
+            let sites = ("github.com".to_owned(), "elsewhere.example".to_owned());
+            assert_eq!(found, Some(sites), "{label}");
+        }
+        for (label, link) in [
+            ("sign in at github.com", link),
+            ("v1.2", link),
+            ("1.2.3", link),
+            ("ada@example.org", link),
+            ("", link),
+            ("bücher.example", "https://bücher.example/new"),
+            ("docs.github.com", "https://github.com./docs"),
+        ] {
+            assert_eq!(mismatch(label, link), None, "{label}");
+        }
     }
 
     #[test]
