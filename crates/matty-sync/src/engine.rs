@@ -760,6 +760,19 @@ impl Dirty {
     }
 }
 
+/// An image asked for before the account loaded.
+enum WaitingImage {
+    /// An attached one.
+    File(String, ImageSize),
+    /// One from elsewhere on the web.
+    Outside {
+        /// Its address.
+        url: String,
+        /// Only from a public address.
+        public_only: bool,
+    },
+}
+
 /// The signed-in session the engine loads with.
 struct Session {
     client: Client,
@@ -776,7 +789,7 @@ struct Session {
     prefetch: Option<String>,
     /// Images asked for before the account loaded; they are fetched once
     /// it has. Dropping them left those tiles blank for the whole run (#881).
-    waiting_images: Vec<(String, ImageSize)>,
+    waiting_images: Vec<WaitingImage>,
     load: JoinHandle<()>,
     /// How many times in a row the account has failed to load.
     load_failures: u32,
@@ -2137,6 +2150,10 @@ impl Engine {
                 Command::LoadListing(listing) => {
                     if connected(self.session.as_ref()) {
                         writes.push(Write::Listing(listing));
+                    } else if listing.is_later_page() && !self.demo {
+                        dirty.failed(CommandError::Offline {
+                            action: "load recent mentions",
+                        });
                     } else {
                         dirty.direct.push(cached_listing(&tx, listing)?);
                     }
@@ -2673,7 +2690,9 @@ impl Engine {
             return;
         };
         if session.user_id.is_empty() {
-            session.waiting_images.push((file_id, size));
+            session
+                .waiting_images
+                .push(WaitingImage::File(file_id, size));
             return;
         }
         if !self.fetching.insert(key) {
@@ -2864,6 +2883,14 @@ impl Engine {
                 bytes: Arc::from(cached.bytes),
                 content_type: cached.content_type,
             });
+            return;
+        }
+        if let Some(session) = self.session.as_mut()
+            && session.user_id.is_empty()
+        {
+            session
+                .waiting_images
+                .push(WaitingImage::Outside { url, public_only });
             return;
         }
         let Some((client, _)) = self.ask_once(key) else {
@@ -3501,8 +3528,13 @@ impl Engine {
                     .as_mut()
                     .map(|s| std::mem::take(&mut s.waiting_images))
                     .unwrap_or_default();
-                for (file_id, size) in waiting {
-                    self.image(file_id, size, dirty);
+                for image in waiting {
+                    match image {
+                        WaitingImage::File(file_id, size) => self.image(file_id, size, dirty),
+                        WaitingImage::Outside { url, public_only } => {
+                            self.remote_image(url, public_only, dirty);
+                        }
+                    }
                 }
             }
             Loaded::Team {
@@ -3881,6 +3913,7 @@ impl Engine {
             Loaded::Search {
                 terms,
                 page,
+                all_teams,
                 mut posts,
                 more,
                 files,
@@ -3908,6 +3941,7 @@ impl Engine {
                 dirty.direct.push(ChangeSet::Search {
                     terms,
                     page,
+                    all_teams,
                     posts: Arc::from(posts),
                     more,
                     files: Arc::from(files),
@@ -4359,6 +4393,27 @@ impl Engine {
                 react_locally(self.store.conn(), &reaction, !added, dirty)?;
                 let action = reaction_action(added);
                 dirty.refused(action, reaction.post_id, error);
+            }
+            Loaded::SearchFailed {
+                terms,
+                page,
+                all_teams,
+                error,
+            } => {
+                let action = "search";
+                dirty.direct.push(ChangeSet::SearchFailed {
+                    error: match error {
+                        None => CommandError::Offline { action },
+                        Some(error) => CommandError::Server {
+                            action,
+                            target: terms.clone(),
+                            error,
+                        },
+                    },
+                    terms,
+                    page,
+                    all_teams,
+                });
             }
             Loaded::WriteFailed {
                 action,
@@ -5104,7 +5159,11 @@ fn cached_listing(conn: &Db, listing: Listing) -> Result<ChangeSet, StoreError> 
                 .collect()
         }
         Listing::Pinned { channel_id } => posts::pinned(conn, channel_id)?,
-        Listing::Mentions { team_id, terms } => {
+        Listing::Mentions {
+            team_id,
+            terms,
+            page,
+        } => {
             let mut words = Vec::new();
             for (at, part) in terms.split('"').enumerate() {
                 match at % 2 {
@@ -5112,7 +5171,13 @@ fn cached_listing(conn: &Db, listing: Listing) -> Result<ChangeSet, StoreError> 
                     _ => words.push(part),
                 }
             }
-            crate::search_terms::mentioning(conn, team_id, &words, CACHED_MENTIONS)?
+            crate::search_terms::mentioning(
+                conn,
+                team_id,
+                &words,
+                *page as usize * CACHED_MENTIONS,
+                CACHED_MENTIONS,
+            )?
         }
         Listing::Unreads {
             channel_ids,
@@ -5244,6 +5309,7 @@ fn cached_search(
     Ok(ChangeSet::Search {
         terms,
         page,
+        all_teams: team_id.is_none(),
         more: found.len() == per_page,
         posts: Arc::from(found),
         files: Arc::default(),
@@ -5253,7 +5319,7 @@ fn cached_search(
 
 /// How many recent mentions the cache lists, as a page of the server's
 /// search would.
-const CACHED_MENTIONS: usize = 60;
+const CACHED_MENTIONS: usize = crate::LISTING_PAGE as usize;
 
 /// The unread digest from the cache: channel by channel, in the digest's
 /// order, the first few posts after the user last viewed each one, oldest
@@ -6206,6 +6272,7 @@ mod tests {
         let mentions = Listing::Mentions {
             team_id: "t1".into(),
             terms: keys.search_terms(),
+            page: 0,
         };
         let ChangeSet::Listing { posts, .. } = cached_listing(store.conn(), mentions).unwrap()
         else {

@@ -56,7 +56,7 @@ extension CoreEventPatterns on CoreEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( CoreEvent_About value)?  about,TResult Function( CoreEvent_Pinned value)?  pinned,TResult Function( CoreEvent_Versions value)?  versions,TResult Function( CoreEvent_Files value)?  files,TResult Function( CoreEvent_Devices value)?  devices,TResult Function( CoreEvent_PasswordChanged value)?  passwordChanged,TResult Function( CoreEvent_MfaKey value)?  mfaKey,TResult Function( CoreEvent_MfaChanged value)?  mfaChanged,TResult Function( CoreEvent_Tokens value)?  tokens,TResult Function( CoreEvent_Home value)?  home,TResult Function( CoreEvent_Connection value)?  connection,TResult Function( CoreEvent_SignedOut value)?  signedOut,TResult Function( CoreEvent_Channel value)?  channel,TResult Function( CoreEvent_NotLoaded value)?  notLoaded,TResult Function( CoreEvent_NotShown value)?  notShown,TResult Function( CoreEvent_InThread value)?  inThread,TResult Function( CoreEvent_Linked value)?  linked,TResult Function( CoreEvent_ActionDone value)?  actionDone,TResult Function( CoreEvent_Form value)?  form,TResult Function( CoreEvent_FormAnswered value)?  formAnswered,TResult Function( CoreEvent_FormChoices value)?  formChoices,TResult Function( CoreEvent_Commands value)?  commands,TResult Function( CoreEvent_Suggestions value)?  suggestions,TResult Function( CoreEvent_CommandRan value)?  commandRan,TResult Function( CoreEvent_Found value)?  found,TResult Function( CoreEvent_Saved value)?  saved,TResult Function( CoreEvent_Thread value)?  thread,TResult Function( CoreEvent_Activity value)?  activity,TResult Function( CoreEvent_Drafts value)?  drafts,TResult Function( CoreEvent_People value)?  people,TResult Function( CoreEvent_Directory value)?  directory,TResult Function( CoreEvent_Members value)?  members,TResult Function( CoreEvent_Addable value)?  addable,TResult Function( CoreEvent_Groups value)?  groups,TResult Function( CoreEvent_JoinableTeams value)?  joinableTeams,TResult Function( CoreEvent_TeamJoined value)?  teamJoined,TResult Function( CoreEvent_Invitable value)?  invitable,TResult Function( CoreEvent_Invited value)?  invited,TResult Function( CoreEvent_Opened value)?  opened,TResult Function( CoreEvent_Typing value)?  typing,TResult Function( CoreEvent_Failed value)?  failed,TResult Function( CoreEvent_Avatar value)?  avatar,TResult Function( CoreEvent_CustomEmoji value)?  customEmoji,TResult Function( CoreEvent_Image value)?  image,TResult Function( CoreEvent_Upload value)?  upload,TResult Function( CoreEvent_Download value)?  download,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( CoreEvent_About value)?  about,TResult Function( CoreEvent_Pinned value)?  pinned,TResult Function( CoreEvent_Versions value)?  versions,TResult Function( CoreEvent_Files value)?  files,TResult Function( CoreEvent_Devices value)?  devices,TResult Function( CoreEvent_PasswordChanged value)?  passwordChanged,TResult Function( CoreEvent_MfaKey value)?  mfaKey,TResult Function( CoreEvent_MfaChanged value)?  mfaChanged,TResult Function( CoreEvent_Tokens value)?  tokens,TResult Function( CoreEvent_Apps value)?  apps,TResult Function( CoreEvent_Home value)?  home,TResult Function( CoreEvent_Connection value)?  connection,TResult Function( CoreEvent_SignedOut value)?  signedOut,TResult Function( CoreEvent_Channel value)?  channel,TResult Function( CoreEvent_NotLoaded value)?  notLoaded,TResult Function( CoreEvent_NotShown value)?  notShown,TResult Function( CoreEvent_InThread value)?  inThread,TResult Function( CoreEvent_Linked value)?  linked,TResult Function( CoreEvent_ActionDone value)?  actionDone,TResult Function( CoreEvent_Form value)?  form,TResult Function( CoreEvent_FormAnswered value)?  formAnswered,TResult Function( CoreEvent_FormChoices value)?  formChoices,TResult Function( CoreEvent_Commands value)?  commands,TResult Function( CoreEvent_Suggestions value)?  suggestions,TResult Function( CoreEvent_CommandRan value)?  commandRan,TResult Function( CoreEvent_Found value)?  found,TResult Function( CoreEvent_Saved value)?  saved,TResult Function( CoreEvent_Thread value)?  thread,TResult Function( CoreEvent_Activity value)?  activity,TResult Function( CoreEvent_Drafts value)?  drafts,TResult Function( CoreEvent_Scheduled value)?  scheduled,TResult Function( CoreEvent_NotScheduled value)?  notScheduled,TResult Function( CoreEvent_People value)?  people,TResult Function( CoreEvent_Directory value)?  directory,TResult Function( CoreEvent_Members value)?  members,TResult Function( CoreEvent_Addable value)?  addable,TResult Function( CoreEvent_Groups value)?  groups,TResult Function( CoreEvent_JoinableTeams value)?  joinableTeams,TResult Function( CoreEvent_TeamJoined value)?  teamJoined,TResult Function( CoreEvent_Invitable value)?  invitable,TResult Function( CoreEvent_Invited value)?  invited,TResult Function( CoreEvent_Opened value)?  opened,TResult Function( CoreEvent_Typing value)?  typing,TResult Function( CoreEvent_Failed value)?  failed,TResult Function( CoreEvent_Avatar value)?  avatar,TResult Function( CoreEvent_CustomEmoji value)?  customEmoji,TResult Function( CoreEvent_Image value)?  image,TResult Function( CoreEvent_Upload value)?  upload,TResult Function( CoreEvent_Download value)?  download,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case CoreEvent_About() when about != null:
@@ -68,7 +68,8 @@ return devices(_that);case CoreEvent_PasswordChanged() when passwordChanged != n
 return passwordChanged(_that);case CoreEvent_MfaKey() when mfaKey != null:
 return mfaKey(_that);case CoreEvent_MfaChanged() when mfaChanged != null:
 return mfaChanged(_that);case CoreEvent_Tokens() when tokens != null:
-return tokens(_that);case CoreEvent_Home() when home != null:
+return tokens(_that);case CoreEvent_Apps() when apps != null:
+return apps(_that);case CoreEvent_Home() when home != null:
 return home(_that);case CoreEvent_Connection() when connection != null:
 return connection(_that);case CoreEvent_SignedOut() when signedOut != null:
 return signedOut(_that);case CoreEvent_Channel() when channel != null:
@@ -88,7 +89,9 @@ return found(_that);case CoreEvent_Saved() when saved != null:
 return saved(_that);case CoreEvent_Thread() when thread != null:
 return thread(_that);case CoreEvent_Activity() when activity != null:
 return activity(_that);case CoreEvent_Drafts() when drafts != null:
-return drafts(_that);case CoreEvent_People() when people != null:
+return drafts(_that);case CoreEvent_Scheduled() when scheduled != null:
+return scheduled(_that);case CoreEvent_NotScheduled() when notScheduled != null:
+return notScheduled(_that);case CoreEvent_People() when people != null:
 return people(_that);case CoreEvent_Directory() when directory != null:
 return directory(_that);case CoreEvent_Members() when members != null:
 return members(_that);case CoreEvent_Addable() when addable != null:
@@ -123,7 +126,7 @@ return download(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( CoreEvent_About value)  about,required TResult Function( CoreEvent_Pinned value)  pinned,required TResult Function( CoreEvent_Versions value)  versions,required TResult Function( CoreEvent_Files value)  files,required TResult Function( CoreEvent_Devices value)  devices,required TResult Function( CoreEvent_PasswordChanged value)  passwordChanged,required TResult Function( CoreEvent_MfaKey value)  mfaKey,required TResult Function( CoreEvent_MfaChanged value)  mfaChanged,required TResult Function( CoreEvent_Tokens value)  tokens,required TResult Function( CoreEvent_Home value)  home,required TResult Function( CoreEvent_Connection value)  connection,required TResult Function( CoreEvent_SignedOut value)  signedOut,required TResult Function( CoreEvent_Channel value)  channel,required TResult Function( CoreEvent_NotLoaded value)  notLoaded,required TResult Function( CoreEvent_NotShown value)  notShown,required TResult Function( CoreEvent_InThread value)  inThread,required TResult Function( CoreEvent_Linked value)  linked,required TResult Function( CoreEvent_ActionDone value)  actionDone,required TResult Function( CoreEvent_Form value)  form,required TResult Function( CoreEvent_FormAnswered value)  formAnswered,required TResult Function( CoreEvent_FormChoices value)  formChoices,required TResult Function( CoreEvent_Commands value)  commands,required TResult Function( CoreEvent_Suggestions value)  suggestions,required TResult Function( CoreEvent_CommandRan value)  commandRan,required TResult Function( CoreEvent_Found value)  found,required TResult Function( CoreEvent_Saved value)  saved,required TResult Function( CoreEvent_Thread value)  thread,required TResult Function( CoreEvent_Activity value)  activity,required TResult Function( CoreEvent_Drafts value)  drafts,required TResult Function( CoreEvent_People value)  people,required TResult Function( CoreEvent_Directory value)  directory,required TResult Function( CoreEvent_Members value)  members,required TResult Function( CoreEvent_Addable value)  addable,required TResult Function( CoreEvent_Groups value)  groups,required TResult Function( CoreEvent_JoinableTeams value)  joinableTeams,required TResult Function( CoreEvent_TeamJoined value)  teamJoined,required TResult Function( CoreEvent_Invitable value)  invitable,required TResult Function( CoreEvent_Invited value)  invited,required TResult Function( CoreEvent_Opened value)  opened,required TResult Function( CoreEvent_Typing value)  typing,required TResult Function( CoreEvent_Failed value)  failed,required TResult Function( CoreEvent_Avatar value)  avatar,required TResult Function( CoreEvent_CustomEmoji value)  customEmoji,required TResult Function( CoreEvent_Image value)  image,required TResult Function( CoreEvent_Upload value)  upload,required TResult Function( CoreEvent_Download value)  download,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( CoreEvent_About value)  about,required TResult Function( CoreEvent_Pinned value)  pinned,required TResult Function( CoreEvent_Versions value)  versions,required TResult Function( CoreEvent_Files value)  files,required TResult Function( CoreEvent_Devices value)  devices,required TResult Function( CoreEvent_PasswordChanged value)  passwordChanged,required TResult Function( CoreEvent_MfaKey value)  mfaKey,required TResult Function( CoreEvent_MfaChanged value)  mfaChanged,required TResult Function( CoreEvent_Tokens value)  tokens,required TResult Function( CoreEvent_Apps value)  apps,required TResult Function( CoreEvent_Home value)  home,required TResult Function( CoreEvent_Connection value)  connection,required TResult Function( CoreEvent_SignedOut value)  signedOut,required TResult Function( CoreEvent_Channel value)  channel,required TResult Function( CoreEvent_NotLoaded value)  notLoaded,required TResult Function( CoreEvent_NotShown value)  notShown,required TResult Function( CoreEvent_InThread value)  inThread,required TResult Function( CoreEvent_Linked value)  linked,required TResult Function( CoreEvent_ActionDone value)  actionDone,required TResult Function( CoreEvent_Form value)  form,required TResult Function( CoreEvent_FormAnswered value)  formAnswered,required TResult Function( CoreEvent_FormChoices value)  formChoices,required TResult Function( CoreEvent_Commands value)  commands,required TResult Function( CoreEvent_Suggestions value)  suggestions,required TResult Function( CoreEvent_CommandRan value)  commandRan,required TResult Function( CoreEvent_Found value)  found,required TResult Function( CoreEvent_Saved value)  saved,required TResult Function( CoreEvent_Thread value)  thread,required TResult Function( CoreEvent_Activity value)  activity,required TResult Function( CoreEvent_Drafts value)  drafts,required TResult Function( CoreEvent_Scheduled value)  scheduled,required TResult Function( CoreEvent_NotScheduled value)  notScheduled,required TResult Function( CoreEvent_People value)  people,required TResult Function( CoreEvent_Directory value)  directory,required TResult Function( CoreEvent_Members value)  members,required TResult Function( CoreEvent_Addable value)  addable,required TResult Function( CoreEvent_Groups value)  groups,required TResult Function( CoreEvent_JoinableTeams value)  joinableTeams,required TResult Function( CoreEvent_TeamJoined value)  teamJoined,required TResult Function( CoreEvent_Invitable value)  invitable,required TResult Function( CoreEvent_Invited value)  invited,required TResult Function( CoreEvent_Opened value)  opened,required TResult Function( CoreEvent_Typing value)  typing,required TResult Function( CoreEvent_Failed value)  failed,required TResult Function( CoreEvent_Avatar value)  avatar,required TResult Function( CoreEvent_CustomEmoji value)  customEmoji,required TResult Function( CoreEvent_Image value)  image,required TResult Function( CoreEvent_Upload value)  upload,required TResult Function( CoreEvent_Download value)  download,}){
 final _that = this;
 switch (_that) {
 case CoreEvent_About():
@@ -135,7 +138,8 @@ return devices(_that);case CoreEvent_PasswordChanged():
 return passwordChanged(_that);case CoreEvent_MfaKey():
 return mfaKey(_that);case CoreEvent_MfaChanged():
 return mfaChanged(_that);case CoreEvent_Tokens():
-return tokens(_that);case CoreEvent_Home():
+return tokens(_that);case CoreEvent_Apps():
+return apps(_that);case CoreEvent_Home():
 return home(_that);case CoreEvent_Connection():
 return connection(_that);case CoreEvent_SignedOut():
 return signedOut(_that);case CoreEvent_Channel():
@@ -155,7 +159,9 @@ return found(_that);case CoreEvent_Saved():
 return saved(_that);case CoreEvent_Thread():
 return thread(_that);case CoreEvent_Activity():
 return activity(_that);case CoreEvent_Drafts():
-return drafts(_that);case CoreEvent_People():
+return drafts(_that);case CoreEvent_Scheduled():
+return scheduled(_that);case CoreEvent_NotScheduled():
+return notScheduled(_that);case CoreEvent_People():
 return people(_that);case CoreEvent_Directory():
 return directory(_that);case CoreEvent_Members():
 return members(_that);case CoreEvent_Addable():
@@ -186,7 +192,7 @@ return download(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( CoreEvent_About value)?  about,TResult? Function( CoreEvent_Pinned value)?  pinned,TResult? Function( CoreEvent_Versions value)?  versions,TResult? Function( CoreEvent_Files value)?  files,TResult? Function( CoreEvent_Devices value)?  devices,TResult? Function( CoreEvent_PasswordChanged value)?  passwordChanged,TResult? Function( CoreEvent_MfaKey value)?  mfaKey,TResult? Function( CoreEvent_MfaChanged value)?  mfaChanged,TResult? Function( CoreEvent_Tokens value)?  tokens,TResult? Function( CoreEvent_Home value)?  home,TResult? Function( CoreEvent_Connection value)?  connection,TResult? Function( CoreEvent_SignedOut value)?  signedOut,TResult? Function( CoreEvent_Channel value)?  channel,TResult? Function( CoreEvent_NotLoaded value)?  notLoaded,TResult? Function( CoreEvent_NotShown value)?  notShown,TResult? Function( CoreEvent_InThread value)?  inThread,TResult? Function( CoreEvent_Linked value)?  linked,TResult? Function( CoreEvent_ActionDone value)?  actionDone,TResult? Function( CoreEvent_Form value)?  form,TResult? Function( CoreEvent_FormAnswered value)?  formAnswered,TResult? Function( CoreEvent_FormChoices value)?  formChoices,TResult? Function( CoreEvent_Commands value)?  commands,TResult? Function( CoreEvent_Suggestions value)?  suggestions,TResult? Function( CoreEvent_CommandRan value)?  commandRan,TResult? Function( CoreEvent_Found value)?  found,TResult? Function( CoreEvent_Saved value)?  saved,TResult? Function( CoreEvent_Thread value)?  thread,TResult? Function( CoreEvent_Activity value)?  activity,TResult? Function( CoreEvent_Drafts value)?  drafts,TResult? Function( CoreEvent_People value)?  people,TResult? Function( CoreEvent_Directory value)?  directory,TResult? Function( CoreEvent_Members value)?  members,TResult? Function( CoreEvent_Addable value)?  addable,TResult? Function( CoreEvent_Groups value)?  groups,TResult? Function( CoreEvent_JoinableTeams value)?  joinableTeams,TResult? Function( CoreEvent_TeamJoined value)?  teamJoined,TResult? Function( CoreEvent_Invitable value)?  invitable,TResult? Function( CoreEvent_Invited value)?  invited,TResult? Function( CoreEvent_Opened value)?  opened,TResult? Function( CoreEvent_Typing value)?  typing,TResult? Function( CoreEvent_Failed value)?  failed,TResult? Function( CoreEvent_Avatar value)?  avatar,TResult? Function( CoreEvent_CustomEmoji value)?  customEmoji,TResult? Function( CoreEvent_Image value)?  image,TResult? Function( CoreEvent_Upload value)?  upload,TResult? Function( CoreEvent_Download value)?  download,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( CoreEvent_About value)?  about,TResult? Function( CoreEvent_Pinned value)?  pinned,TResult? Function( CoreEvent_Versions value)?  versions,TResult? Function( CoreEvent_Files value)?  files,TResult? Function( CoreEvent_Devices value)?  devices,TResult? Function( CoreEvent_PasswordChanged value)?  passwordChanged,TResult? Function( CoreEvent_MfaKey value)?  mfaKey,TResult? Function( CoreEvent_MfaChanged value)?  mfaChanged,TResult? Function( CoreEvent_Tokens value)?  tokens,TResult? Function( CoreEvent_Apps value)?  apps,TResult? Function( CoreEvent_Home value)?  home,TResult? Function( CoreEvent_Connection value)?  connection,TResult? Function( CoreEvent_SignedOut value)?  signedOut,TResult? Function( CoreEvent_Channel value)?  channel,TResult? Function( CoreEvent_NotLoaded value)?  notLoaded,TResult? Function( CoreEvent_NotShown value)?  notShown,TResult? Function( CoreEvent_InThread value)?  inThread,TResult? Function( CoreEvent_Linked value)?  linked,TResult? Function( CoreEvent_ActionDone value)?  actionDone,TResult? Function( CoreEvent_Form value)?  form,TResult? Function( CoreEvent_FormAnswered value)?  formAnswered,TResult? Function( CoreEvent_FormChoices value)?  formChoices,TResult? Function( CoreEvent_Commands value)?  commands,TResult? Function( CoreEvent_Suggestions value)?  suggestions,TResult? Function( CoreEvent_CommandRan value)?  commandRan,TResult? Function( CoreEvent_Found value)?  found,TResult? Function( CoreEvent_Saved value)?  saved,TResult? Function( CoreEvent_Thread value)?  thread,TResult? Function( CoreEvent_Activity value)?  activity,TResult? Function( CoreEvent_Drafts value)?  drafts,TResult? Function( CoreEvent_Scheduled value)?  scheduled,TResult? Function( CoreEvent_NotScheduled value)?  notScheduled,TResult? Function( CoreEvent_People value)?  people,TResult? Function( CoreEvent_Directory value)?  directory,TResult? Function( CoreEvent_Members value)?  members,TResult? Function( CoreEvent_Addable value)?  addable,TResult? Function( CoreEvent_Groups value)?  groups,TResult? Function( CoreEvent_JoinableTeams value)?  joinableTeams,TResult? Function( CoreEvent_TeamJoined value)?  teamJoined,TResult? Function( CoreEvent_Invitable value)?  invitable,TResult? Function( CoreEvent_Invited value)?  invited,TResult? Function( CoreEvent_Opened value)?  opened,TResult? Function( CoreEvent_Typing value)?  typing,TResult? Function( CoreEvent_Failed value)?  failed,TResult? Function( CoreEvent_Avatar value)?  avatar,TResult? Function( CoreEvent_CustomEmoji value)?  customEmoji,TResult? Function( CoreEvent_Image value)?  image,TResult? Function( CoreEvent_Upload value)?  upload,TResult? Function( CoreEvent_Download value)?  download,}){
 final _that = this;
 switch (_that) {
 case CoreEvent_About() when about != null:
@@ -198,7 +204,8 @@ return devices(_that);case CoreEvent_PasswordChanged() when passwordChanged != n
 return passwordChanged(_that);case CoreEvent_MfaKey() when mfaKey != null:
 return mfaKey(_that);case CoreEvent_MfaChanged() when mfaChanged != null:
 return mfaChanged(_that);case CoreEvent_Tokens() when tokens != null:
-return tokens(_that);case CoreEvent_Home() when home != null:
+return tokens(_that);case CoreEvent_Apps() when apps != null:
+return apps(_that);case CoreEvent_Home() when home != null:
 return home(_that);case CoreEvent_Connection() when connection != null:
 return connection(_that);case CoreEvent_SignedOut() when signedOut != null:
 return signedOut(_that);case CoreEvent_Channel() when channel != null:
@@ -218,7 +225,9 @@ return found(_that);case CoreEvent_Saved() when saved != null:
 return saved(_that);case CoreEvent_Thread() when thread != null:
 return thread(_that);case CoreEvent_Activity() when activity != null:
 return activity(_that);case CoreEvent_Drafts() when drafts != null:
-return drafts(_that);case CoreEvent_People() when people != null:
+return drafts(_that);case CoreEvent_Scheduled() when scheduled != null:
+return scheduled(_that);case CoreEvent_NotScheduled() when notScheduled != null:
+return notScheduled(_that);case CoreEvent_People() when people != null:
 return people(_that);case CoreEvent_Directory() when directory != null:
 return directory(_that);case CoreEvent_Members() when members != null:
 return members(_that);case CoreEvent_Addable() when addable != null:
@@ -252,7 +261,7 @@ return download(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String channelId,  ChannelAbout about)?  about,TResult Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult Function( String postId,  List<Version> rows)?  versions,TResult Function( String channelId,  List<FoundFile> rows)?  files,TResult Function( List<Device> rows)?  devices,TResult Function()?  passwordChanged,TResult Function( String key,  String link)?  mfaKey,TResult Function( bool on_)?  mfaChanged,TResult Function( List<AccessToken> rows,  String? created)?  tokens,TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult Function( bool expired)?  signedOut,TResult Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult Function( String channelId)?  notLoaded,TResult Function( String channelId)?  notShown,TResult Function( String postId,  String rootId)?  inThread,TResult Function( String url,  LinkPlace place)?  linked,TResult Function( String postId,  String actionId)?  actionDone,TResult Function( Form form)?  form,TResult Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult Function( String channelId,  String rootId,  String text,  List<CommandRow> rows)?  commands,TResult Function( String channelId,  String rootId,  String before,  List<Suggestion> rows)?  suggestions,TResult Function( String channelId,  String rootId,  String? problem,  String goto)?  commandRan,TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)?  found,TResult Function( List<ActivityRow> rows)?  saved,TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult Function( List<ActivityRow> rows,  int mentions,  int threads,  bool older,  bool olderFailed)?  activity,TResult Function( List<DraftRow> rows)?  drafts,TResult Function( List<PersonRow> rows)?  people,TResult Function( List<OpenChannel> rows)?  directory,TResult Function( String channelId,  List<PersonRow> rows)?  members,TResult Function( String channelId,  List<PersonRow> rows)?  addable,TResult Function( List<GroupRow> rows)?  groups,TResult Function( List<JoinableTeam> rows)?  joinableTeams,TResult Function( String teamId)?  teamJoined,TResult Function( String teamId,  String? link,  bool byEmail,  List<PersonRow> rows)?  invitable,TResult Function( int sent,  List<String> refused)?  invited,TResult Function( ChannelRow channel)?  opened,TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult Function( String message)?  failed,TResult Function( String userId,  Uint8List bytes)?  avatar,TResult Function( String name,  Uint8List bytes)?  customEmoji,TResult Function( String fileId,  Uint8List? bytes)?  image,TResult Function( String id,  Transfer state)?  upload,TResult Function( String fileId,  Transfer state)?  download,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String channelId,  ChannelAbout about)?  about,TResult Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult Function( String postId,  List<Version> rows)?  versions,TResult Function( String channelId,  List<FoundFile> rows)?  files,TResult Function( List<Device> rows)?  devices,TResult Function()?  passwordChanged,TResult Function( String key,  String link)?  mfaKey,TResult Function( bool on_)?  mfaChanged,TResult Function( List<AccessToken> rows,  String? created)?  tokens,TResult Function( List<AuthorizedApp> rows)?  apps,TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult Function( bool expired)?  signedOut,TResult Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult Function( String channelId)?  notLoaded,TResult Function( String channelId)?  notShown,TResult Function( String postId,  String rootId)?  inThread,TResult Function( String url,  LinkPlace place)?  linked,TResult Function( String postId,  String actionId)?  actionDone,TResult Function( Form form)?  form,TResult Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult Function( String channelId,  String rootId,  String text,  List<CommandRow> rows)?  commands,TResult Function( String channelId,  String rootId,  String before,  List<Suggestion> rows)?  suggestions,TResult Function( String channelId,  String rootId,  String? problem,  String goto)?  commandRan,TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  int pages,  bool more,  bool moreFailed,  String? problem)?  found,TResult Function( List<ActivityRow> rows)?  saved,TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult Function( List<ActivityRow> rows,  int mentions,  PlatformInt64? mentionsFrom,  bool mentionsFailed,  PlatformInt64? allFrom,  int threads,  bool older,  bool olderFailed)?  activity,TResult Function( List<DraftRow> rows)?  drafts,TResult Function( List<ScheduledRow> rows)?  scheduled,TResult Function( String message)?  notScheduled,TResult Function( List<PersonRow> rows)?  people,TResult Function( List<OpenChannel> rows)?  directory,TResult Function( String channelId,  List<PersonRow> rows)?  members,TResult Function( String channelId,  List<PersonRow> rows)?  addable,TResult Function( List<GroupRow> rows)?  groups,TResult Function( List<JoinableTeam> rows)?  joinableTeams,TResult Function( String teamId)?  teamJoined,TResult Function( String teamId,  String? link,  bool byEmail,  List<PersonRow> rows)?  invitable,TResult Function( int sent,  List<String> refused)?  invited,TResult Function( ChannelRow channel)?  opened,TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult Function( String message)?  failed,TResult Function( String userId,  Uint8List bytes)?  avatar,TResult Function( String name,  Uint8List bytes)?  customEmoji,TResult Function( String fileId,  Uint8List? bytes)?  image,TResult Function( String id,  Transfer state)?  upload,TResult Function( String fileId,  Transfer state)?  download,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case CoreEvent_About() when about != null:
 return about(_that.channelId,_that.about);case CoreEvent_Pinned() when pinned != null:
@@ -263,7 +272,8 @@ return devices(_that.rows);case CoreEvent_PasswordChanged() when passwordChanged
 return passwordChanged();case CoreEvent_MfaKey() when mfaKey != null:
 return mfaKey(_that.key,_that.link);case CoreEvent_MfaChanged() when mfaChanged != null:
 return mfaChanged(_that.on_);case CoreEvent_Tokens() when tokens != null:
-return tokens(_that.rows,_that.created);case CoreEvent_Home() when home != null:
+return tokens(_that.rows,_that.created);case CoreEvent_Apps() when apps != null:
+return apps(_that.rows);case CoreEvent_Home() when home != null:
 return home(_that.me,_that.teams,_that.teamId,_that.sections,_that.messages,_that.rights);case CoreEvent_Connection() when connection != null:
 return connection(_that.online,_that.loaded,_that.needsMfa);case CoreEvent_SignedOut() when signedOut != null:
 return signedOut(_that.expired);case CoreEvent_Channel() when channel != null:
@@ -279,11 +289,13 @@ return formChoices(_that.number,_that.name,_that.typed,_that.choices);case CoreE
 return commands(_that.channelId,_that.rootId,_that.text,_that.rows);case CoreEvent_Suggestions() when suggestions != null:
 return suggestions(_that.channelId,_that.rootId,_that.before,_that.rows);case CoreEvent_CommandRan() when commandRan != null:
 return commandRan(_that.channelId,_that.rootId,_that.problem,_that.goto);case CoreEvent_Found() when found != null:
-return found(_that.terms,_that.rows,_that.files,_that.more,_that.problem);case CoreEvent_Saved() when saved != null:
+return found(_that.terms,_that.rows,_that.files,_that.pages,_that.more,_that.moreFailed,_that.problem);case CoreEvent_Saved() when saved != null:
 return saved(_that.rows);case CoreEvent_Thread() when thread != null:
 return thread(_that.rootId,_that.posts,_that.older,_that.olderFailed);case CoreEvent_Activity() when activity != null:
-return activity(_that.rows,_that.mentions,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
-return drafts(_that.rows);case CoreEvent_People() when people != null:
+return activity(_that.rows,_that.mentions,_that.mentionsFrom,_that.mentionsFailed,_that.allFrom,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
+return drafts(_that.rows);case CoreEvent_Scheduled() when scheduled != null:
+return scheduled(_that.rows);case CoreEvent_NotScheduled() when notScheduled != null:
+return notScheduled(_that.message);case CoreEvent_People() when people != null:
 return people(_that.rows);case CoreEvent_Directory() when directory != null:
 return directory(_that.rows);case CoreEvent_Members() when members != null:
 return members(_that.channelId,_that.rows);case CoreEvent_Addable() when addable != null:
@@ -318,7 +330,7 @@ return download(_that.fileId,_that.state);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String channelId,  ChannelAbout about)  about,required TResult Function( String channelId,  List<ActivityRow> rows)  pinned,required TResult Function( String postId,  List<Version> rows)  versions,required TResult Function( String channelId,  List<FoundFile> rows)  files,required TResult Function( List<Device> rows)  devices,required TResult Function()  passwordChanged,required TResult Function( String key,  String link)  mfaKey,required TResult Function( bool on_)  mfaChanged,required TResult Function( List<AccessToken> rows,  String? created)  tokens,required TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)  home,required TResult Function( bool online,  bool loaded,  bool needsMfa)  connection,required TResult Function( bool expired)  signedOut,required TResult Function( String id,  List<PostRow> posts,  bool atEnd)  channel,required TResult Function( String channelId)  notLoaded,required TResult Function( String channelId)  notShown,required TResult Function( String postId,  String rootId)  inThread,required TResult Function( String url,  LinkPlace place)  linked,required TResult Function( String postId,  String actionId)  actionDone,required TResult Function( Form form)  form,required TResult Function( int number,  bool done,  List<FormProblem> problems)  formAnswered,required TResult Function( int number,  String name,  String typed,  List<Choice> choices)  formChoices,required TResult Function( String channelId,  String rootId,  String text,  List<CommandRow> rows)  commands,required TResult Function( String channelId,  String rootId,  String before,  List<Suggestion> rows)  suggestions,required TResult Function( String channelId,  String rootId,  String? problem,  String goto)  commandRan,required TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)  found,required TResult Function( List<ActivityRow> rows)  saved,required TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)  thread,required TResult Function( List<ActivityRow> rows,  int mentions,  int threads,  bool older,  bool olderFailed)  activity,required TResult Function( List<DraftRow> rows)  drafts,required TResult Function( List<PersonRow> rows)  people,required TResult Function( List<OpenChannel> rows)  directory,required TResult Function( String channelId,  List<PersonRow> rows)  members,required TResult Function( String channelId,  List<PersonRow> rows)  addable,required TResult Function( List<GroupRow> rows)  groups,required TResult Function( List<JoinableTeam> rows)  joinableTeams,required TResult Function( String teamId)  teamJoined,required TResult Function( String teamId,  String? link,  bool byEmail,  List<PersonRow> rows)  invitable,required TResult Function( int sent,  List<String> refused)  invited,required TResult Function( ChannelRow channel)  opened,required TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)  typing,required TResult Function( String message)  failed,required TResult Function( String userId,  Uint8List bytes)  avatar,required TResult Function( String name,  Uint8List bytes)  customEmoji,required TResult Function( String fileId,  Uint8List? bytes)  image,required TResult Function( String id,  Transfer state)  upload,required TResult Function( String fileId,  Transfer state)  download,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String channelId,  ChannelAbout about)  about,required TResult Function( String channelId,  List<ActivityRow> rows)  pinned,required TResult Function( String postId,  List<Version> rows)  versions,required TResult Function( String channelId,  List<FoundFile> rows)  files,required TResult Function( List<Device> rows)  devices,required TResult Function()  passwordChanged,required TResult Function( String key,  String link)  mfaKey,required TResult Function( bool on_)  mfaChanged,required TResult Function( List<AccessToken> rows,  String? created)  tokens,required TResult Function( List<AuthorizedApp> rows)  apps,required TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)  home,required TResult Function( bool online,  bool loaded,  bool needsMfa)  connection,required TResult Function( bool expired)  signedOut,required TResult Function( String id,  List<PostRow> posts,  bool atEnd)  channel,required TResult Function( String channelId)  notLoaded,required TResult Function( String channelId)  notShown,required TResult Function( String postId,  String rootId)  inThread,required TResult Function( String url,  LinkPlace place)  linked,required TResult Function( String postId,  String actionId)  actionDone,required TResult Function( Form form)  form,required TResult Function( int number,  bool done,  List<FormProblem> problems)  formAnswered,required TResult Function( int number,  String name,  String typed,  List<Choice> choices)  formChoices,required TResult Function( String channelId,  String rootId,  String text,  List<CommandRow> rows)  commands,required TResult Function( String channelId,  String rootId,  String before,  List<Suggestion> rows)  suggestions,required TResult Function( String channelId,  String rootId,  String? problem,  String goto)  commandRan,required TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  int pages,  bool more,  bool moreFailed,  String? problem)  found,required TResult Function( List<ActivityRow> rows)  saved,required TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)  thread,required TResult Function( List<ActivityRow> rows,  int mentions,  PlatformInt64? mentionsFrom,  bool mentionsFailed,  PlatformInt64? allFrom,  int threads,  bool older,  bool olderFailed)  activity,required TResult Function( List<DraftRow> rows)  drafts,required TResult Function( List<ScheduledRow> rows)  scheduled,required TResult Function( String message)  notScheduled,required TResult Function( List<PersonRow> rows)  people,required TResult Function( List<OpenChannel> rows)  directory,required TResult Function( String channelId,  List<PersonRow> rows)  members,required TResult Function( String channelId,  List<PersonRow> rows)  addable,required TResult Function( List<GroupRow> rows)  groups,required TResult Function( List<JoinableTeam> rows)  joinableTeams,required TResult Function( String teamId)  teamJoined,required TResult Function( String teamId,  String? link,  bool byEmail,  List<PersonRow> rows)  invitable,required TResult Function( int sent,  List<String> refused)  invited,required TResult Function( ChannelRow channel)  opened,required TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)  typing,required TResult Function( String message)  failed,required TResult Function( String userId,  Uint8List bytes)  avatar,required TResult Function( String name,  Uint8List bytes)  customEmoji,required TResult Function( String fileId,  Uint8List? bytes)  image,required TResult Function( String id,  Transfer state)  upload,required TResult Function( String fileId,  Transfer state)  download,}) {final _that = this;
 switch (_that) {
 case CoreEvent_About():
 return about(_that.channelId,_that.about);case CoreEvent_Pinned():
@@ -329,7 +341,8 @@ return devices(_that.rows);case CoreEvent_PasswordChanged():
 return passwordChanged();case CoreEvent_MfaKey():
 return mfaKey(_that.key,_that.link);case CoreEvent_MfaChanged():
 return mfaChanged(_that.on_);case CoreEvent_Tokens():
-return tokens(_that.rows,_that.created);case CoreEvent_Home():
+return tokens(_that.rows,_that.created);case CoreEvent_Apps():
+return apps(_that.rows);case CoreEvent_Home():
 return home(_that.me,_that.teams,_that.teamId,_that.sections,_that.messages,_that.rights);case CoreEvent_Connection():
 return connection(_that.online,_that.loaded,_that.needsMfa);case CoreEvent_SignedOut():
 return signedOut(_that.expired);case CoreEvent_Channel():
@@ -345,11 +358,13 @@ return formChoices(_that.number,_that.name,_that.typed,_that.choices);case CoreE
 return commands(_that.channelId,_that.rootId,_that.text,_that.rows);case CoreEvent_Suggestions():
 return suggestions(_that.channelId,_that.rootId,_that.before,_that.rows);case CoreEvent_CommandRan():
 return commandRan(_that.channelId,_that.rootId,_that.problem,_that.goto);case CoreEvent_Found():
-return found(_that.terms,_that.rows,_that.files,_that.more,_that.problem);case CoreEvent_Saved():
+return found(_that.terms,_that.rows,_that.files,_that.pages,_that.more,_that.moreFailed,_that.problem);case CoreEvent_Saved():
 return saved(_that.rows);case CoreEvent_Thread():
 return thread(_that.rootId,_that.posts,_that.older,_that.olderFailed);case CoreEvent_Activity():
-return activity(_that.rows,_that.mentions,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts():
-return drafts(_that.rows);case CoreEvent_People():
+return activity(_that.rows,_that.mentions,_that.mentionsFrom,_that.mentionsFailed,_that.allFrom,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts():
+return drafts(_that.rows);case CoreEvent_Scheduled():
+return scheduled(_that.rows);case CoreEvent_NotScheduled():
+return notScheduled(_that.message);case CoreEvent_People():
 return people(_that.rows);case CoreEvent_Directory():
 return directory(_that.rows);case CoreEvent_Members():
 return members(_that.channelId,_that.rows);case CoreEvent_Addable():
@@ -380,7 +395,7 @@ return download(_that.fileId,_that.state);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String channelId,  ChannelAbout about)?  about,TResult? Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult? Function( String postId,  List<Version> rows)?  versions,TResult? Function( String channelId,  List<FoundFile> rows)?  files,TResult? Function( List<Device> rows)?  devices,TResult? Function()?  passwordChanged,TResult? Function( String key,  String link)?  mfaKey,TResult? Function( bool on_)?  mfaChanged,TResult? Function( List<AccessToken> rows,  String? created)?  tokens,TResult? Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult? Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult? Function( bool expired)?  signedOut,TResult? Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult? Function( String channelId)?  notLoaded,TResult? Function( String channelId)?  notShown,TResult? Function( String postId,  String rootId)?  inThread,TResult? Function( String url,  LinkPlace place)?  linked,TResult? Function( String postId,  String actionId)?  actionDone,TResult? Function( Form form)?  form,TResult? Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult? Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult? Function( String channelId,  String rootId,  String text,  List<CommandRow> rows)?  commands,TResult? Function( String channelId,  String rootId,  String before,  List<Suggestion> rows)?  suggestions,TResult? Function( String channelId,  String rootId,  String? problem,  String goto)?  commandRan,TResult? Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)?  found,TResult? Function( List<ActivityRow> rows)?  saved,TResult? Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult? Function( List<ActivityRow> rows,  int mentions,  int threads,  bool older,  bool olderFailed)?  activity,TResult? Function( List<DraftRow> rows)?  drafts,TResult? Function( List<PersonRow> rows)?  people,TResult? Function( List<OpenChannel> rows)?  directory,TResult? Function( String channelId,  List<PersonRow> rows)?  members,TResult? Function( String channelId,  List<PersonRow> rows)?  addable,TResult? Function( List<GroupRow> rows)?  groups,TResult? Function( List<JoinableTeam> rows)?  joinableTeams,TResult? Function( String teamId)?  teamJoined,TResult? Function( String teamId,  String? link,  bool byEmail,  List<PersonRow> rows)?  invitable,TResult? Function( int sent,  List<String> refused)?  invited,TResult? Function( ChannelRow channel)?  opened,TResult? Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult? Function( String message)?  failed,TResult? Function( String userId,  Uint8List bytes)?  avatar,TResult? Function( String name,  Uint8List bytes)?  customEmoji,TResult? Function( String fileId,  Uint8List? bytes)?  image,TResult? Function( String id,  Transfer state)?  upload,TResult? Function( String fileId,  Transfer state)?  download,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String channelId,  ChannelAbout about)?  about,TResult? Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult? Function( String postId,  List<Version> rows)?  versions,TResult? Function( String channelId,  List<FoundFile> rows)?  files,TResult? Function( List<Device> rows)?  devices,TResult? Function()?  passwordChanged,TResult? Function( String key,  String link)?  mfaKey,TResult? Function( bool on_)?  mfaChanged,TResult? Function( List<AccessToken> rows,  String? created)?  tokens,TResult? Function( List<AuthorizedApp> rows)?  apps,TResult? Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult? Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult? Function( bool expired)?  signedOut,TResult? Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult? Function( String channelId)?  notLoaded,TResult? Function( String channelId)?  notShown,TResult? Function( String postId,  String rootId)?  inThread,TResult? Function( String url,  LinkPlace place)?  linked,TResult? Function( String postId,  String actionId)?  actionDone,TResult? Function( Form form)?  form,TResult? Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult? Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult? Function( String channelId,  String rootId,  String text,  List<CommandRow> rows)?  commands,TResult? Function( String channelId,  String rootId,  String before,  List<Suggestion> rows)?  suggestions,TResult? Function( String channelId,  String rootId,  String? problem,  String goto)?  commandRan,TResult? Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  int pages,  bool more,  bool moreFailed,  String? problem)?  found,TResult? Function( List<ActivityRow> rows)?  saved,TResult? Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult? Function( List<ActivityRow> rows,  int mentions,  PlatformInt64? mentionsFrom,  bool mentionsFailed,  PlatformInt64? allFrom,  int threads,  bool older,  bool olderFailed)?  activity,TResult? Function( List<DraftRow> rows)?  drafts,TResult? Function( List<ScheduledRow> rows)?  scheduled,TResult? Function( String message)?  notScheduled,TResult? Function( List<PersonRow> rows)?  people,TResult? Function( List<OpenChannel> rows)?  directory,TResult? Function( String channelId,  List<PersonRow> rows)?  members,TResult? Function( String channelId,  List<PersonRow> rows)?  addable,TResult? Function( List<GroupRow> rows)?  groups,TResult? Function( List<JoinableTeam> rows)?  joinableTeams,TResult? Function( String teamId)?  teamJoined,TResult? Function( String teamId,  String? link,  bool byEmail,  List<PersonRow> rows)?  invitable,TResult? Function( int sent,  List<String> refused)?  invited,TResult? Function( ChannelRow channel)?  opened,TResult? Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult? Function( String message)?  failed,TResult? Function( String userId,  Uint8List bytes)?  avatar,TResult? Function( String name,  Uint8List bytes)?  customEmoji,TResult? Function( String fileId,  Uint8List? bytes)?  image,TResult? Function( String id,  Transfer state)?  upload,TResult? Function( String fileId,  Transfer state)?  download,}) {final _that = this;
 switch (_that) {
 case CoreEvent_About() when about != null:
 return about(_that.channelId,_that.about);case CoreEvent_Pinned() when pinned != null:
@@ -391,7 +406,8 @@ return devices(_that.rows);case CoreEvent_PasswordChanged() when passwordChanged
 return passwordChanged();case CoreEvent_MfaKey() when mfaKey != null:
 return mfaKey(_that.key,_that.link);case CoreEvent_MfaChanged() when mfaChanged != null:
 return mfaChanged(_that.on_);case CoreEvent_Tokens() when tokens != null:
-return tokens(_that.rows,_that.created);case CoreEvent_Home() when home != null:
+return tokens(_that.rows,_that.created);case CoreEvent_Apps() when apps != null:
+return apps(_that.rows);case CoreEvent_Home() when home != null:
 return home(_that.me,_that.teams,_that.teamId,_that.sections,_that.messages,_that.rights);case CoreEvent_Connection() when connection != null:
 return connection(_that.online,_that.loaded,_that.needsMfa);case CoreEvent_SignedOut() when signedOut != null:
 return signedOut(_that.expired);case CoreEvent_Channel() when channel != null:
@@ -407,11 +423,13 @@ return formChoices(_that.number,_that.name,_that.typed,_that.choices);case CoreE
 return commands(_that.channelId,_that.rootId,_that.text,_that.rows);case CoreEvent_Suggestions() when suggestions != null:
 return suggestions(_that.channelId,_that.rootId,_that.before,_that.rows);case CoreEvent_CommandRan() when commandRan != null:
 return commandRan(_that.channelId,_that.rootId,_that.problem,_that.goto);case CoreEvent_Found() when found != null:
-return found(_that.terms,_that.rows,_that.files,_that.more,_that.problem);case CoreEvent_Saved() when saved != null:
+return found(_that.terms,_that.rows,_that.files,_that.pages,_that.more,_that.moreFailed,_that.problem);case CoreEvent_Saved() when saved != null:
 return saved(_that.rows);case CoreEvent_Thread() when thread != null:
 return thread(_that.rootId,_that.posts,_that.older,_that.olderFailed);case CoreEvent_Activity() when activity != null:
-return activity(_that.rows,_that.mentions,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
-return drafts(_that.rows);case CoreEvent_People() when people != null:
+return activity(_that.rows,_that.mentions,_that.mentionsFrom,_that.mentionsFailed,_that.allFrom,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
+return drafts(_that.rows);case CoreEvent_Scheduled() when scheduled != null:
+return scheduled(_that.rows);case CoreEvent_NotScheduled() when notScheduled != null:
+return notScheduled(_that.message);case CoreEvent_People() when people != null:
 return people(_that.rows);case CoreEvent_Directory() when directory != null:
 return directory(_that.rows);case CoreEvent_Members() when members != null:
 return members(_that.channelId,_that.rows);case CoreEvent_Addable() when addable != null:
@@ -1067,6 +1085,82 @@ class _$CoreEvent_TokensCopyWithImpl<$Res>
 rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
 as List<AccessToken>,created: freezed == created ? _self.created : created // ignore: cast_nullable_to_non_nullable
 as String?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class CoreEvent_Apps extends CoreEvent {
+  const CoreEvent_Apps({required  List<AuthorizedApp> rows}): _rows = rows,super._();
+  
+
+/// The apps.
+ final  List<AuthorizedApp> _rows;
+/// The apps.
+ List<AuthorizedApp> get rows {
+  if (_rows is EqualUnmodifiableListView) return _rows;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_rows);
+}
+
+
+/// Create a copy of CoreEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$CoreEvent_AppsCopyWith<CoreEvent_Apps> get copyWith => _$CoreEvent_AppsCopyWithImpl<CoreEvent_Apps>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Apps&&const DeepCollectionEquality().equals(other.rows, _rows));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows));
+}
+
+@override
+String toString() {
+    return 'CoreEvent.apps(rows: $rows)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $CoreEvent_AppsCopyWith<$Res> implements $CoreEventCopyWith<$Res> {
+  factory $CoreEvent_AppsCopyWith(CoreEvent_Apps value, $Res Function(CoreEvent_Apps) _then) = _$CoreEvent_AppsCopyWithImpl;
+@useResult
+$Res call({
+ List<AuthorizedApp> rows
+});
+
+
+
+
+}
+/// @nodoc
+class _$CoreEvent_AppsCopyWithImpl<$Res>
+    implements $CoreEvent_AppsCopyWith<$Res> {
+  _$CoreEvent_AppsCopyWithImpl(this._self, this._then);
+
+  final CoreEvent_Apps _self;
+  final $Res Function(CoreEvent_Apps) _then;
+
+/// Create a copy of CoreEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? rows = null,}) {
+  return _then(CoreEvent_Apps(
+rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
+as List<AuthorizedApp>,
   ));
 }
 
@@ -2258,7 +2352,7 @@ as String,
 
 
 class CoreEvent_Found extends CoreEvent {
-  const CoreEvent_Found({required this.terms, required  List<ActivityRow> rows, required  List<FoundFile> files, required this.more, this.problem}): _rows = rows,_files = files,super._();
+  const CoreEvent_Found({required this.terms, required  List<ActivityRow> rows, required  List<FoundFile> files, required this.pages, required this.more, required this.moreFailed, this.problem}): _rows = rows,_files = files,super._();
   
 
 /// What was searched for.
@@ -2281,8 +2375,12 @@ class CoreEvent_Found extends CoreEvent {
   return EqualUnmodifiableListView(_files);
 }
 
+/// How many pages those are.
+ final  int pages;
 /// There are more pages.
  final  bool more;
+/// The next page could not be loaded.
+ final  bool moreFailed;
 /// Why there is nothing, when the search did not work.
  final  String? problem;
 
@@ -2296,18 +2394,18 @@ $CoreEvent_FoundCopyWith<CoreEvent_Found> get copyWith => _$CoreEvent_FoundCopyW
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Found&&(identical(other.terms, terms) || other.terms == terms)&&const DeepCollectionEquality().equals(other.rows, _rows)&&const DeepCollectionEquality().equals(other.files, _files)&&(identical(other.more, more) || other.more == more)&&(identical(other.problem, problem) || other.problem == problem));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Found&&(identical(other.terms, terms) || other.terms == terms)&&const DeepCollectionEquality().equals(other.rows, _rows)&&const DeepCollectionEquality().equals(other.files, _files)&&(identical(other.pages, pages) || other.pages == pages)&&(identical(other.more, more) || other.more == more)&&(identical(other.moreFailed, moreFailed) || other.moreFailed == moreFailed)&&(identical(other.problem, problem) || other.problem == problem));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,terms,const DeepCollectionEquality().hash(_rows),const DeepCollectionEquality().hash(_files),more,problem);
+    return Object.hash(runtimeType,terms,const DeepCollectionEquality().hash(_rows),const DeepCollectionEquality().hash(_files),pages,more,moreFailed,problem);
 }
 
 @override
 String toString() {
-    return 'CoreEvent.found(terms: $terms, rows: $rows, files: $files, more: $more, problem: $problem)';
+    return 'CoreEvent.found(terms: $terms, rows: $rows, files: $files, pages: $pages, more: $more, moreFailed: $moreFailed, problem: $problem)';
 }
 
 
@@ -2318,7 +2416,7 @@ abstract mixin class $CoreEvent_FoundCopyWith<$Res> implements $CoreEventCopyWit
   factory $CoreEvent_FoundCopyWith(CoreEvent_Found value, $Res Function(CoreEvent_Found) _then) = _$CoreEvent_FoundCopyWithImpl;
 @useResult
 $Res call({
- String terms, List<ActivityRow> rows, List<FoundFile> files, bool more, String? problem
+ String terms, List<ActivityRow> rows, List<FoundFile> files, int pages, bool more, bool moreFailed, String? problem
 });
 
 
@@ -2335,12 +2433,14 @@ class _$CoreEvent_FoundCopyWithImpl<$Res>
 
 /// Create a copy of CoreEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? terms = null,Object? rows = null,Object? files = null,Object? more = null,Object? problem = freezed,}) {
+@pragma('vm:prefer-inline') $Res call({Object? terms = null,Object? rows = null,Object? files = null,Object? pages = null,Object? more = null,Object? moreFailed = null,Object? problem = freezed,}) {
   return _then(CoreEvent_Found(
 terms: null == terms ? _self.terms : terms // ignore: cast_nullable_to_non_nullable
 as String,rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
 as List<ActivityRow>,files: null == files ? _self._files : files // ignore: cast_nullable_to_non_nullable
-as List<FoundFile>,more: null == more ? _self.more : more // ignore: cast_nullable_to_non_nullable
+as List<FoundFile>,pages: null == pages ? _self.pages : pages // ignore: cast_nullable_to_non_nullable
+as int,more: null == more ? _self.more : more // ignore: cast_nullable_to_non_nullable
+as bool,moreFailed: null == moreFailed ? _self.moreFailed : moreFailed // ignore: cast_nullable_to_non_nullable
 as bool,problem: freezed == problem ? _self.problem : problem // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
@@ -2514,7 +2614,7 @@ as bool,
 
 
 class CoreEvent_Activity extends CoreEvent {
-  const CoreEvent_Activity({required  List<ActivityRow> rows, required this.mentions, required this.threads, required this.older, required this.olderFailed}): _rows = rows,super._();
+  const CoreEvent_Activity({required  List<ActivityRow> rows, required this.mentions, this.mentionsFrom, required this.mentionsFailed, this.allFrom, required this.threads, required this.older, required this.olderFailed}): _rows = rows,super._();
   
 
 /// Mentions of the user and threads they follow, newest first.
@@ -2528,6 +2628,14 @@ class CoreEvent_Activity extends CoreEvent {
 
 /// How many unread messages in them mention the user.
  final  int mentions;
+/// There are mentions older than this moment, in milliseconds since
+/// 1970. `load_older_mentions` adds some.
+ final  PlatformInt64? mentionsFrom;
+/// They could not be loaded.
+ final  bool mentionsFailed;
+/// Between mentions and threads together, nothing is missing until
+/// this moment.
+ final  PlatformInt64? allFrom;
 /// How many followed threads have unread replies.
  final  int threads;
 /// The user follows older threads too. `load_older_threads` adds some.
@@ -2545,18 +2653,18 @@ $CoreEvent_ActivityCopyWith<CoreEvent_Activity> get copyWith => _$CoreEvent_Acti
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Activity&&const DeepCollectionEquality().equals(other.rows, _rows)&&(identical(other.mentions, mentions) || other.mentions == mentions)&&(identical(other.threads, threads) || other.threads == threads)&&(identical(other.older, older) || other.older == older)&&(identical(other.olderFailed, olderFailed) || other.olderFailed == olderFailed));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Activity&&const DeepCollectionEquality().equals(other.rows, _rows)&&(identical(other.mentions, mentions) || other.mentions == mentions)&&(identical(other.mentionsFrom, mentionsFrom) || other.mentionsFrom == mentionsFrom)&&(identical(other.mentionsFailed, mentionsFailed) || other.mentionsFailed == mentionsFailed)&&(identical(other.allFrom, allFrom) || other.allFrom == allFrom)&&(identical(other.threads, threads) || other.threads == threads)&&(identical(other.older, older) || other.older == older)&&(identical(other.olderFailed, olderFailed) || other.olderFailed == olderFailed));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows),mentions,threads,older,olderFailed);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows),mentions,mentionsFrom,mentionsFailed,allFrom,threads,older,olderFailed);
 }
 
 @override
 String toString() {
-    return 'CoreEvent.activity(rows: $rows, mentions: $mentions, threads: $threads, older: $older, olderFailed: $olderFailed)';
+    return 'CoreEvent.activity(rows: $rows, mentions: $mentions, mentionsFrom: $mentionsFrom, mentionsFailed: $mentionsFailed, allFrom: $allFrom, threads: $threads, older: $older, olderFailed: $olderFailed)';
 }
 
 
@@ -2567,7 +2675,7 @@ abstract mixin class $CoreEvent_ActivityCopyWith<$Res> implements $CoreEventCopy
   factory $CoreEvent_ActivityCopyWith(CoreEvent_Activity value, $Res Function(CoreEvent_Activity) _then) = _$CoreEvent_ActivityCopyWithImpl;
 @useResult
 $Res call({
- List<ActivityRow> rows, int mentions, int threads, bool older, bool olderFailed
+ List<ActivityRow> rows, int mentions, PlatformInt64? mentionsFrom, bool mentionsFailed, PlatformInt64? allFrom, int threads, bool older, bool olderFailed
 });
 
 
@@ -2584,11 +2692,14 @@ class _$CoreEvent_ActivityCopyWithImpl<$Res>
 
 /// Create a copy of CoreEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? rows = null,Object? mentions = null,Object? threads = null,Object? older = null,Object? olderFailed = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? rows = null,Object? mentions = null,Object? mentionsFrom = freezed,Object? mentionsFailed = null,Object? allFrom = freezed,Object? threads = null,Object? older = null,Object? olderFailed = null,}) {
   return _then(CoreEvent_Activity(
 rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
 as List<ActivityRow>,mentions: null == mentions ? _self.mentions : mentions // ignore: cast_nullable_to_non_nullable
-as int,threads: null == threads ? _self.threads : threads // ignore: cast_nullable_to_non_nullable
+as int,mentionsFrom: freezed == mentionsFrom ? _self.mentionsFrom : mentionsFrom // ignore: cast_nullable_to_non_nullable
+as PlatformInt64?,mentionsFailed: null == mentionsFailed ? _self.mentionsFailed : mentionsFailed // ignore: cast_nullable_to_non_nullable
+as bool,allFrom: freezed == allFrom ? _self.allFrom : allFrom // ignore: cast_nullable_to_non_nullable
+as PlatformInt64?,threads: null == threads ? _self.threads : threads // ignore: cast_nullable_to_non_nullable
 as int,older: null == older ? _self.older : older // ignore: cast_nullable_to_non_nullable
 as bool,olderFailed: null == olderFailed ? _self.olderFailed : olderFailed // ignore: cast_nullable_to_non_nullable
 as bool,
@@ -2668,6 +2779,151 @@ class _$CoreEvent_DraftsCopyWithImpl<$Res>
   return _then(CoreEvent_Drafts(
 rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
 as List<DraftRow>,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class CoreEvent_Scheduled extends CoreEvent {
+  const CoreEvent_Scheduled({required  List<ScheduledRow> rows}): _rows = rows,super._();
+  
+
+/// The messages.
+ final  List<ScheduledRow> _rows;
+/// The messages.
+ List<ScheduledRow> get rows {
+  if (_rows is EqualUnmodifiableListView) return _rows;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_rows);
+}
+
+
+/// Create a copy of CoreEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$CoreEvent_ScheduledCopyWith<CoreEvent_Scheduled> get copyWith => _$CoreEvent_ScheduledCopyWithImpl<CoreEvent_Scheduled>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Scheduled&&const DeepCollectionEquality().equals(other.rows, _rows));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows));
+}
+
+@override
+String toString() {
+    return 'CoreEvent.scheduled(rows: $rows)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $CoreEvent_ScheduledCopyWith<$Res> implements $CoreEventCopyWith<$Res> {
+  factory $CoreEvent_ScheduledCopyWith(CoreEvent_Scheduled value, $Res Function(CoreEvent_Scheduled) _then) = _$CoreEvent_ScheduledCopyWithImpl;
+@useResult
+$Res call({
+ List<ScheduledRow> rows
+});
+
+
+
+
+}
+/// @nodoc
+class _$CoreEvent_ScheduledCopyWithImpl<$Res>
+    implements $CoreEvent_ScheduledCopyWith<$Res> {
+  _$CoreEvent_ScheduledCopyWithImpl(this._self, this._then);
+
+  final CoreEvent_Scheduled _self;
+  final $Res Function(CoreEvent_Scheduled) _then;
+
+/// Create a copy of CoreEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? rows = null,}) {
+  return _then(CoreEvent_Scheduled(
+rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
+as List<ScheduledRow>,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class CoreEvent_NotScheduled extends CoreEvent {
+  const CoreEvent_NotScheduled({required this.message}): super._();
+  
+
+/// Why, in a sentence.
+ final  String message;
+
+/// Create a copy of CoreEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$CoreEvent_NotScheduledCopyWith<CoreEvent_NotScheduled> get copyWith => _$CoreEvent_NotScheduledCopyWithImpl<CoreEvent_NotScheduled>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_NotScheduled&&(identical(other.message, message) || other.message == message));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
+
+@override
+String toString() {
+    return 'CoreEvent.notScheduled(message: $message)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $CoreEvent_NotScheduledCopyWith<$Res> implements $CoreEventCopyWith<$Res> {
+  factory $CoreEvent_NotScheduledCopyWith(CoreEvent_NotScheduled value, $Res Function(CoreEvent_NotScheduled) _then) = _$CoreEvent_NotScheduledCopyWithImpl;
+@useResult
+$Res call({
+ String message
+});
+
+
+
+
+}
+/// @nodoc
+class _$CoreEvent_NotScheduledCopyWithImpl<$Res>
+    implements $CoreEvent_NotScheduledCopyWith<$Res> {
+  _$CoreEvent_NotScheduledCopyWithImpl(this._self, this._then);
+
+  final CoreEvent_NotScheduled _self;
+  final $Res Function(CoreEvent_NotScheduled) _then;
+
+/// Create a copy of CoreEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
+  return _then(CoreEvent_NotScheduled(
+message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

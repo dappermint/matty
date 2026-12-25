@@ -9,6 +9,7 @@ mod groups;
 pub mod sections;
 mod teams;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,7 +20,7 @@ use matty_api::capabilities::{SyncedProfile, service_name};
 use matty_api::models::{
     BookmarkKind, Channel, ChannelBookmark, ChannelMember, CommandResponse, CustomStatus, Draft,
     EmbedKind, FileInfo, FlagConfig, MessageAttachment, NameFormat, OpenDialogRequest, Post,
-    PostEmbed, PostPriority, Session as SignIn, User, display_name_as,
+    PostEmbed, PostPriority, ScheduledPost, Session as SignIn, User, display_name_as,
 };
 use matty_api::ws::ConnectionState;
 use matty_api::{Client, ProfilePatch};
@@ -42,13 +43,13 @@ use crate::account::{self, Account};
 use crate::api::commands::{CommandRow, SendStep};
 use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
-    AccessToken, Acknowledgements, ActivityKind, ActivityRow, Bookmark, Bookmarks, Card, CardField,
-    ChannelAbout, ChannelKind, ChannelNotify, ChannelRow, ClearAfter, CoreEvent, Device, Display,
-    DisplayChange, DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome,
-    FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange, NotifyChange,
-    NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem, PasswordRules, PersonRow, PostRow,
-    Presence, Preview, Priority, Profile, ProfileLocks, ReactionChip, ReplyTo, RichBlock,
-    StatusLine, TeamTab, Transfer, Version, Webhook,
+    AccessToken, Acknowledgements, ActivityKind, ActivityRow, AuthorizedApp, Bookmark, Bookmarks,
+    Card, CardField, ChannelAbout, ChannelKind, ChannelNotify, ChannelRow, ClearAfter, CoreEvent,
+    Device, Display, DisplayChange, DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FlagForm,
+    ForwardHome, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify, MyNotifyChange,
+    NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem, PasswordRules, PersonRow,
+    PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ReactionChip, ReplyTo, RichBlock,
+    ScheduledRow, SendPriority, StatusLine, TeamTab, Transfer, Version, Webhook,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
@@ -56,7 +57,13 @@ use crate::rights::{DEFAULT_CHANNEL, Roles};
 use crate::text;
 use crate::watch;
 
+mod channel_words;
+mod mentions;
+mod search;
 mod suggest;
+
+use mentions::Mentioned;
+use search::Found;
 
 /// The demo workspace the web demo also opens.
 const DEMO: &[u8] = include_bytes!("../../matty-web/demo/demo.sqlite");
@@ -165,6 +172,30 @@ pub fn send(command: impl Into<Command>) {
     }
 }
 
+/// How a new message is marked, as the server takes it: only what it allows,
+/// and not in a thread.
+pub fn priority(chosen: Option<SendPriority>, root_id: &str) -> Option<PostPriority> {
+    let chosen = chosen.filter(|_| root_id.is_empty())?;
+    let session = current()?;
+    let state = lock(&session.state);
+    allowed_priority(chosen, state.me.can_prioritize, state.me.can_ask_ack)
+}
+
+/// `None` for a message that is not marked at all.
+pub fn allowed_priority(chosen: SendPriority, labels: bool, acks: bool) -> Option<PostPriority> {
+    let priority = PostPriority {
+        priority: match chosen.level {
+            None => "",
+            Some(Priority::Important) => PostPriority::IMPORTANT,
+            Some(Priority::Urgent) => PostPriority::URGENT,
+        }
+        .to_owned(),
+        requested_ack: chosen.ack && acks,
+        persistent_notifications: false,
+    };
+    (labels && priority.is_set()).then_some(priority)
+}
+
 /// The open workspace, if there is one.
 pub fn current() -> Option<Arc<Session>> {
     lock(&SESSION).clone()
@@ -241,6 +272,8 @@ fn open(
             groups: groups::Groups::default(),
             me: Me {
                 has_statuses: true,
+                can_prioritize: files.is_none(),
+                can_ask_ack: files.is_none(),
                 server: account::host(&server).to_owned(),
                 display: display.last(),
                 ..me
@@ -262,7 +295,7 @@ fn open(
             threads: HashMap::new(),
             older_replies: HashMap::new(),
             read_until: HashMap::new(),
-            mentions: Arc::default(),
+            mentions: Mentioned::default(),
             followed: Followed::default(),
             custom_emoji: HashMap::new(),
             saved: HashSet::new(),
@@ -300,10 +333,9 @@ fn open(
             failed: HashMap::new(),
             edit_limit: None,
             most_reactions: u64::MAX,
-            priorities: files.is_none(),
-            acknowledgements: files.is_none(),
             is_admin: false,
             avatars_asked: HashMap::new(),
+            lost_pictures: HashMap::new(),
             synced_profile: SyncedProfile::default(),
             needs_mfa: false,
             offers_mfa: (false, false),
@@ -315,7 +347,10 @@ fn open(
             presence: HashMap::new(),
             previews: HashMap::new(),
             drafts: HashMap::new(),
+            scheduled: Arc::default(),
             members: HashMap::new(),
+            channel_words: HashMap::new(),
+            new_words: false,
             redraw: HashSet::new(),
         }),
         leaving: AtomicBool::new(false),
@@ -707,6 +742,24 @@ impl Session {
         self.send(Request::RevokeSession { session_id: id });
     }
 
+    /// Changes the text and time of a scheduled message. One that could not be
+    /// sent is tried again then.
+    pub fn change_scheduled(&self, id: &str, message: String, at: i64) {
+        let post = {
+            let state = lock(&self.state);
+            state.scheduled.iter().find(|post| post.id == id).cloned()
+        };
+        if let Some(post) = post {
+            self.send(Command::Schedule(Box::new(ScheduledPost {
+                message,
+                scheduled_at: at,
+                processed_at: 0,
+                error_code: String::new(),
+                ..post
+            })));
+        }
+    }
+
     /// Asks the server to change something about the user, which it answers
     /// with what they are now. The demo has no server, so it runs `demo`.
     fn change_me(&self, request: Request, demo: impl FnOnce(&mut State)) {
@@ -717,23 +770,6 @@ impl Session {
         } else {
             self.send(request);
         }
-    }
-
-    pub fn search(&self, terms: String, page: u32, time_zone_offset: i32) {
-        let mut state = lock(&self.state);
-        if page == 0 {
-            state.found = Found {
-                terms: terms.clone(),
-                ..Found::default()
-            };
-        }
-        self.send(Command::Search {
-            team_id: state.team.clone(),
-            terms,
-            time_zone_offset,
-            page,
-            all_teams: false,
-        });
     }
 
     pub fn load_files(&self, channel_id: String) {
@@ -841,6 +877,10 @@ impl Session {
         });
     }
 
+    pub fn load_older_mentions(&self) {
+        lock(&self.state).ask_older_mentions();
+    }
+
     pub fn load_older_threads(&self) {
         self.send(Command::LoadMoreThreads {
             team_id: lock(&self.state).team.clone(),
@@ -941,8 +981,6 @@ impl Session {
         lock(&self.state).link_to(post_id)
     }
 
-    /// Only a message in a public channel can go elsewhere, as in the official
-    /// client.
     pub fn flag_form(&self) -> Option<FlagForm> {
         let state = lock(&self.state);
         let config = state.flagging.get(&state.team)?;
@@ -952,6 +990,8 @@ impl Session {
         })
     }
 
+    /// Only a message in a public channel can go elsewhere, as in the official
+    /// client.
     pub fn forward_home(&self, post_id: &str) -> Option<ForwardHome> {
         let mut state = lock(&self.state);
         let here = state.shown_post(post_id)?.channel_id.clone();
@@ -1225,16 +1265,6 @@ struct FollowedLink {
     post_id: String,
 }
 
-/// What the user searches for and what came of it.
-#[derive(Default)]
-struct Found {
-    terms: String,
-    posts: Vec<Post>,
-    files: Arc<[FileInfo]>,
-    more: bool,
-    problem: Option<String>,
-}
-
 /// People being added to a channel or removed from it.
 struct Joining {
     channel_id: String,
@@ -1344,7 +1374,7 @@ struct State {
     /// Where each open channel's "New messages" line goes.
     read_until: HashMap<String, i64>,
     /// The open team's messages that mention the user, newest first.
-    mentions: Arc<[Post]>,
+    mentions: Mentioned,
     followed: Followed,
     /// Custom emoji names by id.
     custom_emoji: HashMap<String, String>,
@@ -1352,6 +1382,8 @@ struct State {
     saved: HashSet<String>,
     /// The version of each picture that was asked for, when known.
     avatars_asked: HashMap<String, Option<i64>>,
+    /// The version of each picture that did not come, to ask again.
+    lost_pictures: HashMap<(Picture, String), i64>,
     synced_profile: SyncedProfile,
     /// The server offers multi-factor authentication, and it asks for it.
     offers_mfa: (bool, bool),
@@ -1368,6 +1400,8 @@ struct State {
     previews: HashMap<String, Post>,
     /// By channel and the thread they reply to.
     drafts: HashMap<(String, String), Arc<Draft>>,
+    /// What the server sends for the user later, soonest first.
+    scheduled: Arc<[ScheduledPost]>,
     /// How many people are in each channel that was opened.
     members: HashMap<String, i64>,
     /// Why messages were not sent, by channel and the message's id.
@@ -1377,12 +1411,12 @@ struct State {
     /// How many different emoji a message can have, none where the server
     /// offers no emoji.
     most_reactions: u64,
-    /// The server has labels such as "Urgent".
-    priorities: bool,
-    /// The server lets messages ask for acknowledgements.
-    acknowledgements: bool,
     /// The user may delete what others wrote.
     is_admin: bool,
+    /// Words marked in one channel's messages, by channel id, and whether they
+    /// just changed.
+    channel_words: HashMap<String, Vec<String>>,
+    new_words: bool,
     /// Open channels to draw again though their messages did not change.
     redraw: HashSet<String>,
 }
@@ -1511,7 +1545,7 @@ impl State {
                 team_id: std::mem::take(&mut self.team),
             });
         }
-        self.mentions = Arc::default();
+        self.mentions = Mentioned::default();
         self.followed = Followed::default();
         self.team = team_id;
         self.sync.send(Command::OpenThreadList {
@@ -1530,24 +1564,17 @@ impl State {
         }
     }
 
-    /// Looks for the user's mentions, once it is known what those are: a
-    /// search for less would show too few first.
-    fn ask_mentions(&self) {
-        if !self.keys_known || self.team.is_empty() {
-            return;
-        }
-        self.sync.send(Command::LoadListing(Listing::Mentions {
-            team_id: self.team.clone(),
-            terms: self.keys.search_terms(),
-        }));
-    }
-
     /// Takes in what mentions the user, and looks for mentions again when that
     /// finds others.
     fn know_keys(&mut self, keys: MentionKeys) {
         let before = std::mem::replace(&mut self.keys, keys);
         let first = !std::mem::replace(&mut self.keys_known, true);
         if first || before.search_terms() != self.keys.search_terms() {
+            // The older ones are for what mentioned the user before.
+            self.mentions
+                .posts
+                .truncate(matty_sync::LISTING_PAGE as usize);
+            self.mentions.asked = false;
             self.ask_mentions();
         }
     }
@@ -1564,6 +1591,7 @@ impl State {
         let mut saved = false;
         let mut rows = false;
         let mut drafts = false;
+        let mut scheduled = false;
         let mut found = false;
         let mut saved_list = false;
         let mut pinned_list = false;
@@ -1571,6 +1599,10 @@ impl State {
         let mut about = HashSet::new();
         let mut channels = std::mem::take(&mut self.redraw);
         let mut threads = HashSet::new();
+        if std::mem::take(&mut self.new_words) {
+            rows = true;
+            about.extend(self.open.keys().cloned());
+        }
         for change in burst {
             match change {
                 ChangeSet::Sidebar { team_id, sections } => {
@@ -1656,7 +1688,15 @@ impl State {
                     match change {
                         Connection::Socket(ConnectionState::Connected { .. }) => {
                             self.online = true;
-                            self.ask_roles();
+                            // Before the first load the engine does not know
+                            // whose questions these are.
+                            if self.loaded {
+                                self.ask_again();
+                                // Others may have mentioned the user
+                                // meanwhile.
+                                self.ask_mentions();
+                                drafts = true;
+                            }
                         }
                         Connection::Socket(ConnectionState::Reconnecting { attempt, .. })
                             if attempt > OFFLINE_AFTER =>
@@ -1666,7 +1706,8 @@ impl State {
                         Connection::Loaded => {
                             self.online = true;
                             self.loaded = true;
-                            self.ask_roles();
+                            self.ask_again();
+                            drafts = true;
                         }
                         Connection::Failed { .. } => self.online = false,
                         Connection::ChannelLoaded { channel_id } => {
@@ -1728,6 +1769,10 @@ impl State {
                     };
                     self.me.server_version = format!("Mattermost {}, {edition}", server.version);
                     self.me.has_statuses = server.custom_statuses;
+                    self.me.has_apps = server.oauth_apps;
+                    self.me.can_schedule = server.scheduled_posts;
+                    self.me.can_prioritize = server.post_priority;
+                    self.me.can_ask_ack = server.post_acknowledgements;
                     self.asks_before_wide = server.confirm_notifications_to_channel;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
@@ -1747,8 +1792,6 @@ impl State {
                     self.edit_limit = server
                         .post_edit_time_limit
                         .and_then(|seconds| i64::try_from(seconds.saturating_mul(1000)).ok());
-                    self.priorities = server.post_priority;
-                    self.acknowledgements = server.post_acknowledgements;
                     self.most_reactions = match server.emoji_picker {
                         true => server.reaction_limit.unwrap_or(u64::MAX),
                         false => 0,
@@ -1786,6 +1829,14 @@ impl State {
                     };
                     drafts = true;
                 }
+                ChangeSet::Scheduled(posts) => {
+                    self.scheduled = posts;
+                    scheduled = true;
+                }
+                ChangeSet::Failed(error) if error.action() == Some("schedule message") => {
+                    let message = failure(&error);
+                    events.push(CoreEvent::NotScheduled { message });
+                }
                 ChangeSet::Stats(stats) => {
                     self.members
                         .insert(stats.channel_id.clone(), stats.member_count);
@@ -1809,6 +1860,11 @@ impl State {
                     } else if team_id == self.team {
                         // Some servers only let people of one team write to
                         // each other.
+                        for user in users.iter() {
+                            self.users
+                                .entry(user.id.clone())
+                                .or_insert_with(|| user.clone());
+                        }
                         let rows = self.people(&users, false);
                         events.push(CoreEvent::People { rows });
                     }
@@ -1874,27 +1930,25 @@ impl State {
                     events.extend(self.found_channels());
                 }
                 ChangeSet::ChannelReady { channel_id } => self.ready.push(channel_id),
-                ChangeSet::Failed(error) if error.action() == Some("search") => {
-                    self.found.problem = Some(failure(&error));
-                    found = true;
-                }
+                ChangeSet::SearchFailed {
+                    terms,
+                    page,
+                    all_teams,
+                    error,
+                } => found |= self.found.fail(&terms, page, all_teams, failure(&error)),
+                // `SearchFailed` said which.
+                ChangeSet::Failed(error) if error.action() == Some("search") => {}
                 ChangeSet::Search {
                     terms,
                     page,
+                    all_teams,
                     posts,
                     more,
                     files,
                     archived,
-                    ..
-                } if terms == self.found.terms => {
+                } if self.found.awaits(&terms, page, all_teams) => {
                     self.know_archived(&archived);
-                    if page == 0 {
-                        self.found.posts.clear();
-                        // Only the first page has them.
-                        self.found.files = files;
-                    }
-                    self.found.posts.extend(posts.iter().cloned());
-                    self.found.more = more;
+                    self.found.take(&posts, files, more);
                     found = true;
                 }
                 ChangeSet::Channel { channel, member } => {
@@ -2015,6 +2069,17 @@ impl State {
                     key: made.secret.clone(),
                 }),
                 ChangeSet::Mfa(on) => events.push(CoreEvent::MfaChanged { on }),
+                ChangeSet::AuthorizedApps(apps) => events.push(CoreEvent::Apps {
+                    rows: apps
+                        .iter()
+                        .map(|app| AuthorizedApp {
+                            id: app.id.clone(),
+                            name: app.name.clone(),
+                            description: app.description.clone(),
+                            homepage: is_web_page(&app.homepage).then(|| app.homepage.clone()),
+                        })
+                        .collect(),
+                }),
                 ChangeSet::AccessTokens { created, tokens } => events.push(CoreEvent::Tokens {
                     rows: tokens
                         .iter()
@@ -2060,7 +2125,7 @@ impl State {
                     });
                 }
                 ChangeSet::Failed(error) if error.action() == Some("load draft files") => {
-                    // The next connection asks again.
+                    // The rows of the next connection ask again.
                     self.files_asked.clear();
                 }
                 ChangeSet::Ephemeral(post) => {
@@ -2214,6 +2279,10 @@ impl State {
                     {
                         self.notify_props.clone_from(&me.notify_props);
                     }
+                    // The next "~" asks again.
+                    if error.action() == Some("browse channels") {
+                        self.other_channels.retain(|_, names| names.is_some());
+                    }
                     // Those before the one who was refused are in.
                     if error.action() == Some("add members")
                         && let Some(Joining { channel_id, .. }) = self.joining.take()
@@ -2234,10 +2303,26 @@ impl State {
                     }
                 }
                 ChangeSet::Listing {
-                    listing: Listing::Mentions { team_id, terms },
+                    listing:
+                        Listing::Mentions {
+                            team_id,
+                            terms,
+                            page,
+                        },
                     posts,
                 } if team_id == self.team && terms == self.keys.search_terms() => {
-                    self.mentions = posts;
+                    if page == 0 {
+                        self.mentions.refresh(&posts);
+                    } else {
+                        self.mentions.extend(&posts);
+                    }
+                    activity = true;
+                }
+                ChangeSet::Failed(error)
+                    if error.action() == Some("load recent mentions") && self.mentions.asked =>
+                {
+                    self.mentions.asked = false;
+                    self.mentions.failed = true;
                     activity = true;
                 }
                 ChangeSet::ThreadList {
@@ -2310,6 +2395,15 @@ impl State {
                         }
                         _ => {}
                     }
+                }
+                // It failed, or nobody could answer yet.
+                ChangeSet::Picture {
+                    picture,
+                    id,
+                    image: None,
+                    version,
+                } => {
+                    self.lost_pictures.insert((picture, id), version);
                 }
                 ChangeSet::Upload { upload_id, state } => events.push(CoreEvent::Upload {
                     state: match state {
@@ -2407,6 +2501,10 @@ impl State {
         if home || drafts {
             events.push(self.drafts());
         }
+        // Names of channels and files change these rows too.
+        if scheduled || ((home || drafts) && !self.scheduled.is_empty()) {
+            events.push(self.scheduled());
+        }
         // Reading a channel or learning a name changes these rows too.
         if home || activity {
             events.push(self.activity());
@@ -2430,7 +2528,9 @@ impl State {
                 terms: self.found.terms.clone(),
                 rows: self.listed(&self.found.posts.clone()),
                 files: self.found_files(&self.found.files.clone()),
+                pages: self.found.pages,
                 more: self.found.more,
+                more_failed: self.found.more_failed,
                 problem: self.found.problem.clone(),
             });
         }
@@ -2703,7 +2803,7 @@ impl State {
         } else {
             Arc::default()
         };
-        for post in self.mentions.clone().iter() {
+        for post in self.mentions.posts.clone().iter() {
             if self.wrote(post) || post.delete_at != 0 {
                 continue;
             }
@@ -2748,18 +2848,29 @@ impl State {
             rows.push(row);
         }
         rows.sort_by_key(|row| std::cmp::Reverse(row.at));
+        // Without channels there are no rows yet, and the end of an empty list
+        // would ask for older ones at once.
+        let listed = self.channels().next().is_some();
+        let mentions_from = self.mentions.from().filter(|_| listed);
+        let older = listed && threads && self.followed.more;
+        let threads_from = followed
+            .last()
+            .filter(|_| older)
+            .map(|thread| thread.last_reply_at);
         CoreEvent::Activity {
             rows,
             mentions,
+            mentions_from,
+            mentions_failed: self.mentions.failed,
+            all_from: mentions_from.max(threads_from),
             threads: followed.iter().filter(|t| t.unread_replies > 0).count() as i32,
-            older: threads && self.followed.more,
+            older,
             older_failed: self.followed.failed,
         }
     }
 
     fn drafts(&mut self) -> CoreEvent {
         let mut rows = Vec::new();
-        let mut unknown = Vec::new();
         for ((channel_id, root_id), draft) in self.drafts.clone() {
             let Some(channel) = self.channel(&channel_id).cloned() else {
                 continue;
@@ -2767,34 +2878,61 @@ impl State {
             if draft.message.trim().is_empty() && draft.file_ids.is_empty() {
                 continue;
             }
-            unknown.extend(
-                draft
-                    .file_ids
-                    .iter()
-                    .filter(|id| !self.uploaded.contains_key(*id))
-                    .filter(|id| self.files_asked.insert((*id).clone()))
-                    .cloned(),
-            );
-            let files = draft.file_ids.iter().map(|id| self.uploaded_file(id));
-            let files = files.map(|file| DraftFile {
-                image: is_picture(&file).then(|| image_tile(&file)),
-                id: file.id,
-                name: file.name,
-            });
-            let files = files.collect();
             rows.push(DraftRow {
                 channel: self.channel_row(&channel),
                 root_id,
                 text: draft.message.clone(),
-                files,
+                files: self.unsent_files(&draft.file_ids),
                 at: draft.update_at,
             });
         }
+        rows.sort_by_key(|row| std::cmp::Reverse(row.at));
+        CoreEvent::Drafts { rows }
+    }
+
+    fn scheduled(&mut self) -> CoreEvent {
+        let mut rows = Vec::new();
+        for post in self.scheduled.clone().iter() {
+            let channel = self.readable(&post.channel_id);
+            // Its channel can still be on its way.
+            if channel.is_none() && !self.loaded {
+                continue;
+            }
+            rows.push(ScheduledRow {
+                id: post.id.clone(),
+                channel_id: post.channel_id.clone(),
+                channel,
+                root_id: post.root_id.clone(),
+                text: post.message.clone(),
+                files: self.unsent_files(&post.file_ids),
+                priority: self.shown_marks(post.metadata.priority.as_ref()),
+                at: post.scheduled_at,
+                problem: not_posted(&post.error_code).map(str::to_owned),
+            });
+        }
+        CoreEvent::Scheduled { rows }
+    }
+
+    /// The files of a message that is not sent yet. The server is asked for
+    /// those the phone does not know.
+    fn unsent_files(&mut self, ids: &[String]) -> Vec<DraftFile> {
+        let unknown: Vec<String> = ids
+            .iter()
+            .filter(|id| !self.uploaded.contains_key(*id))
+            .filter(|id| self.files_asked.insert((*id).clone()))
+            .cloned()
+            .collect();
         if !unknown.is_empty() {
             self.sync.send(Request::FileInfos { file_ids: unknown });
         }
-        rows.sort_by_key(|row| std::cmp::Reverse(row.at));
-        CoreEvent::Drafts { rows }
+        let files = ids.iter().map(|id| self.uploaded_file(id));
+        files
+            .map(|file| DraftFile {
+                image: is_picture(&file).then(|| image_tile(&file)),
+                id: file.id,
+                name: file.name,
+            })
+            .collect()
     }
 
     fn know_archived(&mut self, channels: &[Channel]) {
@@ -2950,6 +3088,10 @@ impl State {
             presence: None,
             status: user.custom_status().as_ref().and_then(status_line),
             has_statuses: self.me.has_statuses,
+            has_apps: self.me.has_apps,
+            can_schedule: self.me.can_schedule,
+            can_prioritize: self.me.can_prioritize,
+            can_ask_ack: self.me.can_ask_ack,
             longest_message: self.me.longest_message,
             server: self.me.server.clone(),
         };
@@ -2980,8 +3122,12 @@ impl State {
         picture: &dyn Fn(&str, Option<&ImageDimensions>) -> Option<ImageTile>,
     ) -> Vec<RichBlock> {
         let is_custom = |name: &str| self.is_custom_emoji(name);
+        let keys = match post {
+            Some(post) => self.keys_in(&post.channel_id),
+            None => Cow::Borrowed(&self.keys),
+        };
         let known = text::Known {
-            keys: &self.keys,
+            keys: &keys,
             is_custom: &is_custom,
             channel: &|name| self.channel_called(name, post),
             emoticons: self.me.display.emoticons,
@@ -3205,6 +3351,9 @@ impl State {
             mine: self.wrote(post),
             at: post.create_at,
             unread,
+            has_files: !post.file_ids.is_empty(),
+            has_links: !matty_markdown::web_links(&matty_markdown::parse(&post.message)).is_empty(),
+            priority: self.shown_marks(post.metadata.priority.as_ref()),
             in_thread: !post.root_id.is_empty(),
             spans: text::one_line(blocks),
         }
@@ -3231,6 +3380,25 @@ impl State {
             *pinned = (*pinned + change).max(0);
         }
         change != 0
+    }
+
+    /// Asks again for what is asked for only once, now that the server answers.
+    /// What the phone has shows before that, and nobody answers then. A
+    /// question that is asked once belongs here too.
+    fn ask_again(&mut self) {
+        self.ask_roles();
+        if self.saved_asked {
+            self.sync.send(Command::LoadListing(Listing::Saved));
+        }
+        // Until now these were only the channels the phone knows.
+        self.other_channels.clear();
+        for ((picture, id), version) in std::mem::take(&mut self.lost_pictures) {
+            self.sync.send(Command::LoadPicture {
+                picture,
+                id,
+                version: Some(version),
+            });
+        }
     }
 
     /// Asks for what is not known about the user's roles in the open team and
@@ -3282,6 +3450,11 @@ impl State {
                     "convert_private_channel_to_public"
                 }),
             notify: self.notify(member.as_deref()),
+            words: self
+                .channel_words
+                .get(channel_id)
+                .cloned()
+                .unwrap_or_default(),
             bookmarks: self.bookmarks_of(channel_id, |what| {
                 if shared {
                     may(&format!("{what}_bookmark_{kind}_channel"))
@@ -3432,7 +3605,7 @@ impl State {
                 .get(&post.channel_id)
                 .and_then(|failed| failed.get(&post.id))
                 .cloned();
-            let priority = self.priority(post);
+            let priority = self.marks(post.metadata.priority.as_ref()).level;
             // The marks of saved and pinned messages are next to the name.
             let continues = !first_unread
                 && !system
@@ -3548,21 +3721,30 @@ impl State {
         rows
     }
 
-    fn priority(&self, post: &Post) -> Option<Priority> {
-        let label = post.metadata.priority.as_ref()?.priority.as_str();
-        match label {
-            PostPriority::IMPORTANT => Some(Priority::Important),
-            PostPriority::URGENT => Some(Priority::Urgent),
-            _ => None,
+    /// How a message is marked, as far as the server has that.
+    fn marks(&self, priority: Option<&PostPriority>) -> SendPriority {
+        let Some(priority) = priority.filter(|_| self.me.can_prioritize) else {
+            return SendPriority::default();
+        };
+        SendPriority {
+            level: match priority.priority.as_str() {
+                PostPriority::IMPORTANT => Some(Priority::Important),
+                PostPriority::URGENT => Some(Priority::Urgent),
+                _ => None,
+            },
+            ack: priority.requested_ack && self.me.can_ask_ack,
         }
-        .filter(|_| self.priorities)
+    }
+
+    /// The same, for a list. Nothing without any mark.
+    fn shown_marks(&self, priority: Option<&PostPriority>) -> Option<SendPriority> {
+        Some(self.marks(priority)).filter(|marks| *marks != SendPriority::default())
     }
 
     /// Who acknowledged a message that asks for it. `open` is whether that can
     /// change.
     fn acks(&self, post: &Post, open: bool) -> Option<Acknowledgements> {
-        let asked = post.metadata.priority.as_ref()?.requested_ack;
-        if !asked || !self.acknowledgements {
+        if !self.marks(post.metadata.priority.as_ref()).ack {
             return None;
         }
         let own = post.user_id == self.me.id;
@@ -3798,6 +3980,22 @@ fn bookmark(bookmark: &ChannelBookmark) -> Bookmark {
 /// What to tell the user when something they asked for did not happen.
 fn action_done((post_id, action_id): (String, String)) -> CoreEvent {
     CoreEvent::ActionDone { post_id, action_id }
+}
+
+/// Why the server could not send a scheduled message, from its name for it,
+/// in the words of Mattermost's own apps.
+pub fn not_posted(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "" => return None,
+        "channel_archived" => "The channel is archived.",
+        "channel_not_found" => "The channel was deleted.",
+        "user_missing" | "user_deleted" => "That account was deleted.",
+        "no_channel_permission" => "You don't have permission to post there.",
+        "no_channel_member" => "You're no longer in the channel.",
+        "thread_deleted" => "The thread was deleted.",
+        "unable_to_send" | "invalid_post" => "The server couldn't post it.",
+        _ => "Couldn't send",
+    })
 }
 
 fn failure(error: &CommandError) -> String {

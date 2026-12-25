@@ -437,6 +437,7 @@ class _InviteScreenState extends State<InviteScreen> with Waits {
             SettingRow(
               LucideIcons.link,
               'Copy invite link',
+              leads: false,
               onTap: () {
                 Clipboard.setData(ClipboardData(text: link));
                 _say(context, 'Invite link copied');

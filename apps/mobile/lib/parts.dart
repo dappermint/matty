@@ -337,6 +337,34 @@ class const ChoiceBar<T extends Object>(
   }
 }
 
+/// What a list is narrowed to, and the way to change it.
+class const Narrow(final String label, {super.key, required final VoidCallback onPressed})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: onPressed,
+    iconAlignment: .end,
+    icon: const Icon(LucideIcons.chevronDown, size: 16),
+    label: Text(label),
+  );
+}
+
+/// Every [Narrow] above a list, in one row that scrolls sideways. Nothing
+/// without any.
+class const NarrowBar(final List<Widget> children, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: .centerStart,
+    heightFactor: 1,
+    child: SingleChildScrollView(
+      scrollDirection: .horizontal,
+      // With the buttons' own, their words are 16 from the side.
+      padding: const .symmetric(horizontal: 6),
+      child: Row(children: children),
+    ),
+  );
+}
+
 /// A channel's name in a list from more than one channel.
 String listedName(ChannelRow channel) =>
     channel.archived ? '${channel.name} (Archived)' : channel.name;
@@ -511,6 +539,9 @@ class const SettingRow(
   final String label, {
   super.key,
   final String? value,
+
+  /// A tap leads to more, rather than doing something at once.
+  final bool leads = true,
   final VoidCallback? onTap,
 }) extends StatelessWidget {
   @override
@@ -542,7 +573,7 @@ class const SettingRow(
                   ],
                 ),
               ),
-              if (onTap != null) Icon(LucideIcons.chevronRight, size: 18, color: quiet),
+              if (leads && onTap != null) Icon(LucideIcons.chevronRight, size: 18, color: quiet),
             ],
           ),
         ),
@@ -582,6 +613,15 @@ class const OfflineNote({super.key}) extends StatelessWidget {
   }
 }
 
+/// What a sheet is about, at its top.
+class const SheetTitle(final String title, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const .fromLTRB(20, 20, 20, 8),
+    child: Semantics(header: true, child: Text(title, style: TextTheme.of(context).titleMedium)),
+  );
+}
+
 /// Asks for one of a few things, on a sheet from the bottom.
 Future<T?> pickOne<T>(
   BuildContext context, {
@@ -597,15 +637,11 @@ Future<T?> pickOne<T>(
     final text = TextTheme.of(context);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const .only(top: 20),
         child: Column(
           mainAxisSize: .min,
           crossAxisAlignment: .stretch,
           children: [
-            Padding(
-              padding: const .fromLTRB(20, 0, 20, 8),
-              child: Semantics(header: true, child: Text(title, style: text.titleMedium)),
-            ),
+            SheetTitle(title),
             for (final (choice, label) in choices)
               ListTile(
                 minTileHeight: 52,
@@ -622,11 +658,30 @@ Future<T?> pickOne<T>(
   },
 );
 
-/// Asks for a moment that has not passed yet, on a sheet from the bottom.
-Future<DateTime?> pickTime(BuildContext context, {required String title}) {
+/// Asks for one of a few moments, or another one with [pickTime].
+Future<DateTime?> pickMoment(
+  BuildContext context, {
+  required String title,
+  required List<(DateTime, String)> choices,
+  DateTime? start,
+}) async {
+  final another = DateTime(0);
+  final picked = await pickOne(
+    context,
+    title: title,
+    choices: [...choices, (another, 'Another time')],
+  );
+  if (picked != another || !context.mounted) return picked == another ? null : picked;
+  return pickTime(context, title: title, start: start);
+}
+
+/// Asks for a moment that has not passed yet, on a sheet from the bottom. It
+/// begins at [start], or else at the next full hour.
+Future<DateTime?> pickTime(BuildContext context, {required String title, DateTime? start}) {
   final now = DateTime.now();
-  // The next full hour.
-  var at = DateTime(now.year, now.month, now.day, now.hour + 1);
+  var at = start != null && start.isAfter(now)
+      ? start
+      : DateTime(now.year, now.month, now.day, now.hour + 1);
   return showModalBottomSheet<DateTime>(
     context: context,
     isScrollControlled: true,
@@ -642,6 +697,29 @@ Future<DateTime?> pickTime(BuildContext context, {required String title}) {
         onDateTimeChanged: (value) => at = value,
       ),
       onDone: () => Navigator.pop(context, at),
+    ),
+  );
+}
+
+/// Asks for a day up to today, on a sheet from the bottom.
+Future<DateTime?> pickDay(BuildContext context, {required String title, DateTime? from}) {
+  final now = DateTime.now();
+  var day = DateTime(now.year, now.month, now.day);
+  return showModalBottomSheet<DateTime>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
+    builder: (context) => PickerSheet(
+      title: title,
+      picker: CupertinoDatePicker(
+        mode: .date,
+        initialDateTime: day,
+        minimumDate: from,
+        maximumDate: now,
+        onDateTimeChanged: (value) => day = value,
+      ),
+      onDone: () => Navigator.pop(context, day),
     ),
   );
 }
@@ -682,6 +760,8 @@ Future<bool> confirm(
     await showAdaptiveDialog<bool>(
       context: context,
       builder: (context) => AlertDialog.adaptive(
+        // A long name in large text can be higher than the screen.
+        scrollable: true,
         title: Text(title),
         content: Text(text),
         actions: [

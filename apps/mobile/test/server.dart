@@ -187,6 +187,49 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// The message Ada is to be reminded of, and when, in seconds.
   (String, int)? reminder;
 
+  /// Whether the server sends messages later, which takes a license.
+  bool schedules = false;
+
+  /// Whether messages can be marked as important or urgent. To ask for an
+  /// acknowledgement takes a license too.
+  bool prioritizes = true;
+
+  /// How the last message was marked.
+  Object? priority;
+
+  /// What it sends later, by id.
+  final scheduled = <String, Map<String, Object?>>{};
+
+  /// Ada wrote messages for later: one for tomorrow morning in Town Square, a
+  /// reply for the week after, and one that could not be sent.
+  void planAhead() {
+    schedules = true;
+    final now = DateTime.now();
+    DateTime day(int days) => DateTime(now.year, now.month, now.day + days, 9);
+    for (final (channel, root, text, at, problem) in [
+      ('town', '', 'Good morning! The **demo** is at ten.', day(1), ''),
+      ('design', 'post3', 'Any news about the icons?', day(8), ''),
+      ('hiring', '', 'Notes from the interview', day(-1), 'no_channel_permission'),
+    ]) {
+      _schedule({
+        'channel_id': channel,
+        'root_id': root,
+        'message': text,
+        'scheduled_at': at.millisecondsSinceEpoch,
+        'error_code': problem,
+        if (channel == 'town')
+          'metadata': {
+            'priority': {'priority': 'urgent', 'requested_ack': true},
+          },
+      });
+    }
+  }
+
+  Map<String, Object?> _schedule(Map<String, Object?> sent) {
+    final id = sent['id'] as String? ?? 'later${++_made}';
+    return scheduled[id] = {'user_id': 'ada', 'create_at': 1, 'update_at': 1, ...sent, 'id': id};
+  }
+
   /// What Ada's roles do not let her do.
   final denied = <String>{};
 
@@ -202,6 +245,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// is for, and whether it works.
   bool hasTokens = false;
   final tokens = <String, (String, bool)>{};
+
+  /// The apps Ada let act for her: what each is called and does. Null when the
+  /// server has no such apps.
+  Map<String, (String, String)>? apps;
 
   /// The last sign-in was to go to the directory only.
   bool? ldapOnly;
@@ -225,6 +272,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     _tell('user_updated', {'user': jsonEncode(_user(user))}, '');
   }
 
+  /// Pictures of people do not load.
+  bool noPictures = false;
+
   /// Matty's plugin is there, which passes notifications on.
   bool notifies = false;
 
@@ -246,12 +296,33 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// The groups that can be mentioned. Ada is in the first.
   List<String> groups = const [];
 
-  /// Whether a search finds `message`.
-  static bool _matches(String message, Map<String, Object?> search) {
+  /// Whether a search finds `post`: by its words, who wrote it, its channel
+  /// and its day.
+  bool _matches(Map<String, Object?> post, Map<String, Object?> search) {
     final terms = (search['terms']! as String).toLowerCase();
-    final any = search['is_or_search'] == true ? terms.split(' ') : [terms];
-    return any.any(message.toLowerCase().contains);
+    final message = (post['message']! as String).toLowerCase();
+    if (search['is_or_search'] == true) return terms.split(' ').any(message.contains);
+    final words = <String>[];
+    final day = DateTime.fromMillisecondsSinceEpoch(post['create_at']! as int)
+        .toIso8601String()
+        .substring(0, 10);
+    for (final word in terms.split(' ')) {
+      final fits = switch (word.split(':')) {
+        ['from', final user] => post['user_id'] == user,
+        ['in', final channel] => post['channel_id'] == channel.replaceFirst('@cyd', 'dm'),
+        ['on', final on] => day == on,
+        ['after', final after] => day.compareTo(after) > 0,
+        ['before', final before] => day.compareTo(before) < 0,
+        _ => null,
+      };
+      if (fits == null) words.add(word);
+      if (fits == false) return false;
+    }
+    return message.contains(words.join(' '));
   }
+
+  /// How many searches were for every team.
+  int everywhere = 0;
 
   /// The same groups once someone asked for them, with who is in each.
   late final userGroups = <String, (Map<String, Object?>, Set<String>)>{
@@ -288,6 +359,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   /// A channel's messages wait for this when it opens.
   Future<void>? messages;
+
+  /// Held back until then: what is sent later.
+  Future<void>? planned;
 
   /// A channel whose messages the server cannot give.
   String broken = '';
@@ -527,6 +601,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   /// Messages in Design that matter, from Bea and from Ada.
   void prioritize() {
+    license = 'professional';
     Map<String, Object?> asking(String label) => {
       'priority': {'priority': label, 'requested_ack': true},
     };
@@ -596,9 +671,6 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     say('ada', 'design', 'I deleted them.', embeds: [quote(_hooked)]);
     hook('cyd', 'dm', 'Your report is ready.', name: 'Reports');
   }
-
-  /// Whether messages can be urgent and ask for acknowledgements.
-  bool takesPriorities = true;
 
   /// Whether the server offers emoji to choose from.
   bool offersEmoji = true;
@@ -974,7 +1046,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         ..write('<p>Signed in.</p><script>window.location.href = "$link"</script>');
       return request.response.close().ignore();
     }
-    if (path.startsWith('files')) return _file(request, path);
+    if (path.startsWith('files') && path != 'files/search') return _file(request, path);
     if (path == '/ci.png') {
       request.response
         ..headers.contentType = ContentType('image', 'png')
@@ -990,6 +1062,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         ? jsonDecode(sent)
         : int.tryParse(sent);
     if (path.endsWith('/posts/unread')) await messages;
+    if (path.startsWith('posts/scheduled/')) await planned;
     if (path.endsWith('commands/execute')) await running;
     if (path.endsWith('users/autocomplete')) await looking;
     final (status, answer) = _route(request, path, body);
@@ -1027,7 +1100,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       response
         ..headers.contentType = ContentType.json
         ..write('{"status":"OK"}');
-    } else if (_pictures[user] case (_, final bytes)) {
+    } else if (_pictures[user] case (_, final bytes) when !noPictures) {
       response
         ..headers.contentType = ContentType('image', 'png')
         ..add(bytes);
@@ -1128,6 +1201,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       phone = body! as Map<String, Object?>;
       return (200, done);
     }
+    if (path == '/oauth/deauthorize') {
+      apps!.remove((body! as Map<String, Object?>)['client_id']);
+      return (200, done);
+    }
     final parts = path.replaceFirst('users/ada/', 'users/me/').split('/');
     return switch ((request.method, parts)) {
       ('GET', ['system', 'ping']) => (200, done),
@@ -1144,11 +1221,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'EnableUserAccessTokens': '$hasTokens',
           'EnableEmailInvitations': 'true',
           'EnableCustomGroups': '${groups.isNotEmpty}',
+          'EnableOAuthServiceProvider': '${apps != null}',
           'EnableSignUpWithGitLab': 'true',
           'CollapsedThreads': threadsHere,
           'TeammateNameDisplay': namesHere,
-          'PostPriority': '$takesPriorities',
-          'PostAcknowledgements': '$takesPriorities',
           'EnableEmojiPicker': '$offersEmoji',
           'UniqueEmojiReactionLimitPerPost': '$mostReactions',
           'LockTeammateNameDisplay': '$namesLocked',
@@ -1157,6 +1233,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'PasswordMinimumLength': '10',
           'SendPushNotifications': 'true',
           'MaxPostSize': '4000',
+          'ScheduledPosts': '$schedules',
+          'PostPriority': '$prioritizes',
           'EnableConfirmNotificationsToChannel': '$asksFirst',
           'PasswordRequireNumber': 'true',
           for (final field in ['FirstName', 'LastName', 'Position', 'Picture'])
@@ -1166,7 +1244,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('GET', ['license', 'client']) => (
         200,
         {
-          'IsLicensed': '${groups.isNotEmpty || license.isNotEmpty}',
+          'IsLicensed': '${groups.isNotEmpty || license.isNotEmpty || schedules}',
           if (license.isNotEmpty) 'SkuShortName': license,
         },
       ),
@@ -1229,6 +1307,18 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         mfaOn = on;
         return (200, done);
       }(),
+      ('GET', ['users', 'me' || 'ada', 'oauth', 'apps', 'authorized']) => (
+        200,
+        [
+          for (final MapEntry(key: id, value: (name, description)) in apps!.entries)
+            {
+              'id': id,
+              'name': name,
+              'description': description,
+              'homepage': 'https://example.com/$id',
+            },
+        ],
+      ),
       ('GET', ['users', 'me' || 'ada', 'tokens']) => (
         200,
         [
@@ -1525,13 +1615,21 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         200,
         _posts.firstWhere((post) => post['id'] == id),
       ),
-      ('POST', ['teams', 'team' || 'lab', 'posts', 'search']) => (
+      ('POST', ['teams', 'team' || 'lab', 'posts', 'search']) => () {
+        final search = body! as Map<String, Object?>;
+        final page = search['page'] as int? ?? 0;
+        if (page > 0 && refusesOlder) return refused(503, 'none', 'Busy.');
+        final size = search['per_page'] as int? ?? 60;
+        final found = _byTime(_posts.where((post) => _matches(post, search))).toList().reversed;
+        return (200, _list(found.skip(page * size).take(size)));
+      }(),
+      ('POST', ['posts', 'search']) => () {
+        everywhere++;
+        return (200, _list(_posts.where((post) => _matches(post, body! as Map<String, Object?>))));
+      }(),
+      ('POST', ['files', 'search']) => (
         200,
-        _list(
-          _posts.where(
-            (post) => _matches(post['message']! as String, body! as Map<String, Object?>),
-          ),
-        ),
+        {'order': const <String>[], 'file_infos': const <String, Object>{}},
       ),
       ('POST', ['teams', 'team' || 'lab', 'files', 'search']) => () {
         final terms = ((body! as Map<String, Object?>)['terms']! as String).toLowerCase();
@@ -1771,6 +1869,20 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         200,
         _threads(request.uri.queryParameters),
       ),
+      ('GET', ['posts', 'scheduled', 'team', final team]) => (
+        200,
+        {
+          if (team == 'team') team: [...scheduled.values],
+        },
+      ),
+      ('POST' || 'PUT', ['posts', 'schedule', ...]) => () {
+        final message = body! as Map<String, Object?>;
+        if (message['message'] == 'Refused') {
+          return refused(400, 'none', 'The server does not take this.');
+        }
+        return (200, _schedule(message));
+      }(),
+      ('DELETE', ['posts', 'schedule', final id]) => (200, scheduled.remove(id)),
       // Refused once, to try again.
       ('POST', ['posts'])
           when (body! as Map<String, Object?>)['message'] == 'Refused' && !_refused =>
@@ -1844,7 +1956,19 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// server lists 25 at a time.
   int follows = 0;
 
-  /// Whether it refuses to list older threads.
+  /// Mentions Ada `times`, once a day, the last on 30 November.
+  void mentionOften(int times) => _posts.addAll([
+    for (var n = 0; n < times; n++)
+      _post(
+        'mention$n',
+        'bea',
+        'town',
+        'Question $n for @ada',
+        DateTime(2026, 11, 30, 12).subtract(Duration(days: n)),
+      ),
+  ]);
+
+  /// Whether it refuses to list older threads, mentions and messages found.
   bool refusesOlder = false;
 
   Map<String, Object?> _threads(Map<String, String> asked) {
@@ -1921,6 +2045,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   Map<String, Object?> _write(Map<String, Object?> sent) {
     final id = 'made${++_made}';
+    priority = (sent['metadata'] as Map?)?['priority'];
     final post = {
       ..._post(
         id,
@@ -1933,6 +2058,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ),
       'pending_post_id': sent['pending_post_id'],
       'metadata': {
+        'priority': ?priority,
         'files': [
           for (final file in sent['file_ids'] as List? ?? const []) _info(file as String, id),
         ],

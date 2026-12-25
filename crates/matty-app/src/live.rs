@@ -2991,6 +2991,7 @@ impl Live {
         self.show_listing(Listing::Mentions {
             team_id,
             terms: self.prefs.keys.search_terms(),
+            page: 0,
         });
     }
 
@@ -4899,6 +4900,7 @@ impl Live {
                 more,
                 files,
                 archived,
+                ..
             } => {
                 // Results from an archived channel open it to read, as
                 // Browse's do (#965).
@@ -6738,6 +6740,7 @@ pub(crate) mod tests {
             ChangeSet::Search {
                 terms: terms.into(),
                 page,
+                all_teams: false,
                 posts: posts.into(),
                 more,
                 files: Arc::default(),
@@ -10007,6 +10010,7 @@ pub(crate) mod tests {
             .apply(&ChangeSet::Search {
                 terms: "lunch".into(),
                 page: 0,
+                all_teams: false,
                 posts: Arc::from(vec![hit("p1"), hit("p2")]),
                 more: true,
                 files: Arc::from(vec![matty_api::models::FileInfo {
