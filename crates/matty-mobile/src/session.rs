@@ -274,6 +274,7 @@ fn open(
             files_asked: HashSet::new(),
             failed: HashMap::new(),
             edit_limit: None,
+            most_reactions: u64::MAX,
             is_admin: false,
             avatars_asked: HashMap::new(),
             synced_profile: SyncedProfile::default(),
@@ -1174,6 +1175,9 @@ struct State {
     failed: HashMap<String, HashMap<String, String>>,
     /// How long after sending a message its text can change, in milliseconds.
     edit_limit: Option<i64>,
+    /// How many different emoji a message can have, none where the server
+    /// offers no emoji.
+    most_reactions: u64,
     /// The user may delete what others wrote.
     is_admin: bool,
     /// Open channels to draw again though their messages did not change.
@@ -1398,6 +1402,10 @@ impl State {
                     self.edit_limit = server
                         .post_edit_time_limit
                         .and_then(|seconds| i64::try_from(seconds.saturating_mul(1000)).ok());
+                    self.most_reactions = match server.emoji_picker {
+                        true => server.reaction_limit.unwrap_or(u64::MAX),
+                        false => 0,
+                    };
                     home = true;
                     rows = true;
                 }
@@ -2837,6 +2845,7 @@ impl State {
                 });
             let files = self.files(post);
             let preview = self.preview_under(post);
+            let reactions = self.reactions(post);
             rows.push(PostRow {
                 id: post.id.clone(),
                 user_id: post.user_id.clone(),
@@ -2866,6 +2875,9 @@ impl State {
                     && !private
                     && (mine && (may_delete || unsent) || self.is_admin && can_pin),
                 can_react: can_react && !private,
+                can_react_anew: can_react
+                    && !private
+                    && (reactions.len() as u64) < self.most_reactions,
                 can_pin: can_pin && !private,
                 can_remove_preview: mine
                     && may_edit
@@ -2880,7 +2892,7 @@ impl State {
                 following: post.is_following.unwrap_or_default(),
                 source: post.message.clone(),
                 blocks: self.blocks_in(post, &post.message),
-                reactions: self.reactions(post),
+                reactions,
                 images: files
                     .iter()
                     .filter(|file| is_picture(file))

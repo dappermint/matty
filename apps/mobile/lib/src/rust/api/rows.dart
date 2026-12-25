@@ -1778,8 +1778,12 @@ class PostRow {
   /// The user may delete it.
   final bool canDelete;
 
-  /// The user may add and remove reactions.
+  /// The user may add to the reactions it has, and take theirs back.
   final bool canReact;
+
+  /// The user may also add an emoji it does not have yet: the server offers
+  /// emoji, and takes more different ones on a message.
+  final bool canReactAnew;
 
   /// It can be pinned: its channel is not archived.
   final bool canPin;
@@ -1846,6 +1850,7 @@ class PostRow {
     required this.canEdit,
     required this.canDelete,
     required this.canReact,
+    required this.canReactAnew,
     required this.canPin,
     required this.canRemovePreview,
     required this.system,
@@ -1882,6 +1887,7 @@ class PostRow {
       canEdit.hashCode ^
       canDelete.hashCode ^
       canReact.hashCode ^
+      canReactAnew.hashCode ^
       canPin.hashCode ^
       canRemovePreview.hashCode ^
       system.hashCode ^
@@ -1920,6 +1926,7 @@ class PostRow {
           canEdit == other.canEdit &&
           canDelete == other.canDelete &&
           canReact == other.canReact &&
+          canReactAnew == other.canReactAnew &&
           canPin == other.canPin &&
           canRemovePreview == other.canRemovePreview &&
           system == other.system &&

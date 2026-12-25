@@ -595,7 +595,7 @@ Future<void> showMessageMenu(
           mainAxisSize: .min,
           children: [
             const SheetHandle(),
-            if (sent && post.canReact)
+            if (sent && post.canReactAnew)
               Padding(
                 padding: const .fromLTRB(16, 6, 16, 12),
                 child: Row(
@@ -634,7 +634,7 @@ Future<void> showMessageMenu(
                   ],
                 ),
               ),
-            if (sent && post.canReact) const Divider(),
+            if (sent && post.canReactAnew) const Divider(),
             for (final (icon, label, act) in [
               if (post.failed != null)
                 (LucideIcons.rotateCw, 'Try again', () => rust.retryMessage(postId: post.id)),

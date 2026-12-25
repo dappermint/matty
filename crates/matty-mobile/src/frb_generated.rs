@@ -5993,6 +5993,7 @@ impl SseDecode for crate::api::rows::PostRow {
         let mut var_canEdit = <bool>::sse_decode(deserializer);
         let mut var_canDelete = <bool>::sse_decode(deserializer);
         let mut var_canReact = <bool>::sse_decode(deserializer);
+        let mut var_canReactAnew = <bool>::sse_decode(deserializer);
         let mut var_canPin = <bool>::sse_decode(deserializer);
         let mut var_canRemovePreview = <bool>::sse_decode(deserializer);
         let mut var_system = <bool>::sse_decode(deserializer);
@@ -6026,6 +6027,7 @@ impl SseDecode for crate::api::rows::PostRow {
             can_edit: var_canEdit,
             can_delete: var_canDelete,
             can_react: var_canReact,
+            can_react_anew: var_canReactAnew,
             can_pin: var_canPin,
             can_remove_preview: var_canRemovePreview,
             system: var_system,
@@ -8064,6 +8066,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::PostRow {
             self.can_edit.into_into_dart().into_dart(),
             self.can_delete.into_into_dart().into_dart(),
             self.can_react.into_into_dart().into_dart(),
+            self.can_react_anew.into_into_dart().into_dart(),
             self.can_pin.into_into_dart().into_dart(),
             self.can_remove_preview.into_into_dart().into_dart(),
             self.system.into_into_dart().into_dart(),
@@ -10098,6 +10101,7 @@ impl SseEncode for crate::api::rows::PostRow {
         <bool>::sse_encode(self.can_edit, serializer);
         <bool>::sse_encode(self.can_delete, serializer);
         <bool>::sse_encode(self.can_react, serializer);
+        <bool>::sse_encode(self.can_react_anew, serializer);
         <bool>::sse_encode(self.can_pin, serializer);
         <bool>::sse_encode(self.can_remove_preview, serializer);
         <bool>::sse_encode(self.system, serializer);

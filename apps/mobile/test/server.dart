@@ -338,10 +338,11 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     List<String> mentions = const [],
     List<Map<String, Object?>> cards = const [],
     Map<String, Object?> props = const {},
+    Map<String, Object?> metadata = const {},
   }) {
     final id = 'said${_posts.length}';
     final post = _post(id, user, channel, text, at ?? DateTime.now(), root: root);
-    post['metadata'] = {'embeds': embeds, 'images': images};
+    post['metadata'] = {'embeds': embeds, 'images': images, ...metadata};
     post['props'] = {
       ...props,
       if (cards.isNotEmpty) 'attachments': cards,
@@ -416,6 +417,12 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     say('ada', 'design', 'I deleted them.', embeds: [quote(_hooked)]);
     hook('cyd', 'dm', 'Your report is ready.', name: 'Reports');
   }
+
+  /// Whether the server offers emoji to choose from.
+  bool offersEmoji = true;
+
+  /// How many different emoji a message can have.
+  int mostReactions = 50;
 
   /// How often someone asked for `/ci.png`, which is a white tick on green.
   int iconsAsked = 0;
@@ -859,6 +866,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'CollapsedThreads': 'default_on',
           'TeammateNameDisplay': namesHere,
           'EnableLinkPreviews': 'true',
+          'EnableEmojiPicker': '$offersEmoji',
+          'UniqueEmojiReactionLimitPerPost': '$mostReactions',
           'SiteName': 'Example',
           'PasswordMinimumLength': '10',
           'SendPushNotifications': 'true',
@@ -1293,6 +1302,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'edit_at': DateTime.now().millisecondsSinceEpoch,
         }),
       ),
+      ('POST', ['reactions']) => (201, body),
       ('DELETE', ['posts', final id]) => () {
         _change(id, 'post_deleted', {'delete_at': DateTime.now().millisecondsSinceEpoch});
         _posts.removeWhere((post) => post['id'] == id || post['root_id'] == id);

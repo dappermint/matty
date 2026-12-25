@@ -21,6 +21,7 @@ import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
 import 'package:matty/sign_in.dart';
+import 'package:matty/src/rust/api/rows.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
@@ -1567,6 +1568,82 @@ void main() {
     // The message and what else it has stay.
     expect(core.channels['design']!.last.source, 'https://example.com/Mine');
     expect(shows('Theirs'), isTrue);
+    core.dispose();
+  });
+
+  testWidgets('a message takes as many different reactions as the server allows', (tester) async {
+    await begin(tester);
+    List<Map<String, Object?>> from(String user, List<String> names) => [
+      for (final name in names) {'user_id': user, 'emoji_name': name, 'create_at': 1},
+    ];
+    server
+      ..mostReactions = 2
+      ..say(
+        'bea',
+        'design',
+        'Full',
+        metadata: {
+          'reactions': from('cyd', ['tada', 'eyes']),
+        },
+      )
+      ..say(
+        'bea',
+        'design',
+        'Room',
+        metadata: {
+          'reactions': from('cyd', ['tada']),
+        },
+      );
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    PostRow row(String text) => core.channels['design']!.lastWhere((post) => post.source == text);
+    await waitFor(
+      tester,
+      () =>
+          (core.channels['design']?.any((post) => post.source == 'Room') ?? false) &&
+          !row('Full').canReactAnew,
+    );
+    await tester.pumpAndSettle();
+    Finder message(String text) => find.ancestor(
+      of: find.textContaining(text, findRichText: true),
+      matching: find.byType(Message),
+    );
+
+    await tester.longPress(message('Full'));
+    await tester.pumpAndSettle();
+    expect(shows('Copy text'), isTrue);
+    expect(find.byTooltip('More emoji'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // Those it has can still be joined.
+    await tester.tap(
+      find.descendant(of: message('Full'), matching: find.bySemanticsLabel('tada, 1')),
+    );
+    await waitFor(tester, () => row('Full').reactions.any((chip) => chip.mine && chip.count == 2));
+
+    await tester.longPress(message('Room'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('More emoji'), findsOneWidget);
+    core.dispose();
+  });
+
+  testWidgets('a server without emoji offers none', (tester) async {
+    await begin(tester);
+    server.offersEmoji = false;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () {
+      final posts = core.channels['town'] ?? const [];
+      return shows('See you there.') && posts.every((post) => !post.canReactAnew);
+    });
+    await tester.longPress(find.byType(Message).first);
+    await tester.pumpAndSettle();
+    expect(shows('Copy text'), isTrue);
+    expect(find.byTooltip('More emoji'), findsNothing);
     core.dispose();
   });
 

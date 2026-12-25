@@ -835,8 +835,11 @@ pub struct PostRow {
     pub can_edit: bool,
     /// The user may delete it.
     pub can_delete: bool,
-    /// The user may add and remove reactions.
+    /// The user may add to the reactions it has, and take theirs back.
     pub can_react: bool,
+    /// The user may also add an emoji it does not have yet: the server offers
+    /// emoji, and takes more different ones on a message.
+    pub can_react_anew: bool,
     /// It can be pinned: its channel is not archived.
     pub can_pin: bool,
     /// The user may take the preview of its link off.

@@ -5297,8 +5297,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PostRow dco_decode_post_row(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 32)
-      throw Exception('unexpected arr length: expect 32 but see ${arr.length}');
+    if (arr.length != 33)
+      throw Exception('unexpected arr length: expect 33 but see ${arr.length}');
     return PostRow(
       id: dco_decode_String(arr[0]),
       userId: dco_decode_String(arr[1]),
@@ -5316,22 +5316,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       canEdit: dco_decode_bool(arr[13]),
       canDelete: dco_decode_bool(arr[14]),
       canReact: dco_decode_bool(arr[15]),
-      canPin: dco_decode_bool(arr[16]),
-      canRemovePreview: dco_decode_bool(arr[17]),
-      system: dco_decode_bool(arr[18]),
-      private: dco_decode_bool(arr[19]),
-      saved: dco_decode_bool(arr[20]),
-      pinned: dco_decode_bool(arr[21]),
-      following: dco_decode_bool(arr[22]),
-      blocks: dco_decode_list_rich_block(arr[23]),
-      source: dco_decode_String(arr[24]),
-      reactions: dco_decode_list_reaction_chip(arr[25]),
-      images: dco_decode_list_image_tile(arr[26]),
-      files: dco_decode_list_file_row(arr[27]),
-      cards: dco_decode_list_card(arr[28]),
-      preview: dco_decode_opt_box_autoadd_preview(arr[29]),
-      replies: dco_decode_i_32(arr[30]),
-      lastReplyAt: dco_decode_i_64(arr[31]),
+      canReactAnew: dco_decode_bool(arr[16]),
+      canPin: dco_decode_bool(arr[17]),
+      canRemovePreview: dco_decode_bool(arr[18]),
+      system: dco_decode_bool(arr[19]),
+      private: dco_decode_bool(arr[20]),
+      saved: dco_decode_bool(arr[21]),
+      pinned: dco_decode_bool(arr[22]),
+      following: dco_decode_bool(arr[23]),
+      blocks: dco_decode_list_rich_block(arr[24]),
+      source: dco_decode_String(arr[25]),
+      reactions: dco_decode_list_reaction_chip(arr[26]),
+      images: dco_decode_list_image_tile(arr[27]),
+      files: dco_decode_list_file_row(arr[28]),
+      cards: dco_decode_list_card(arr[29]),
+      preview: dco_decode_opt_box_autoadd_preview(arr[30]),
+      replies: dco_decode_i_32(arr[31]),
+      lastReplyAt: dco_decode_i_64(arr[32]),
     );
   }
 
@@ -7442,6 +7443,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_canEdit = sse_decode_bool(deserializer);
     var var_canDelete = sse_decode_bool(deserializer);
     var var_canReact = sse_decode_bool(deserializer);
+    var var_canReactAnew = sse_decode_bool(deserializer);
     var var_canPin = sse_decode_bool(deserializer);
     var var_canRemovePreview = sse_decode_bool(deserializer);
     var var_system = sse_decode_bool(deserializer);
@@ -7475,6 +7477,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       canEdit: var_canEdit,
       canDelete: var_canDelete,
       canReact: var_canReact,
+      canReactAnew: var_canReactAnew,
       canPin: var_canPin,
       canRemovePreview: var_canRemovePreview,
       system: var_system,
@@ -9464,6 +9467,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.canEdit, serializer);
     sse_encode_bool(self.canDelete, serializer);
     sse_encode_bool(self.canReact, serializer);
+    sse_encode_bool(self.canReactAnew, serializer);
     sse_encode_bool(self.canPin, serializer);
     sse_encode_bool(self.canRemovePreview, serializer);
     sse_encode_bool(self.system, serializer);
