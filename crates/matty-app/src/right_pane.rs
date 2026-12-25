@@ -2743,6 +2743,7 @@ impl RightPaneView {
             self.picking = None;
             self.link = Default::default();
             self._link_task = None;
+            self.keep_edit(cx);
             self.editing = None;
             self.permalink = None;
             self._permalink_task = None;

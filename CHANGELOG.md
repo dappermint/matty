@@ -28,6 +28,8 @@ Fixed, Removed.
 - Custom emoji are sharp again with a larger text size and when you point at them.
 - Attaching a file from a network folder that doesn't say how long its files are no longer sends an empty file.
 - A misspelled @mention in a thread reply now asks **Did you mean @…?** before it goes, as in the channel. Threads and channels in their own window ask too.
+- Starting to edit another message, or going to another channel, no longer loses what you typed in the edit you left. Editing that message again goes on from there, until you quit Matty.
+- A saved settings file no longer includes choices about one server's channels, teams and threads, such as muted threads, which mean nothing on another server.
 
 ## [1.3.1] - 2026-12-25
 
