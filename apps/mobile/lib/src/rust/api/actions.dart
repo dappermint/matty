@@ -263,6 +263,10 @@ Future<void> setPinned({required String postId, required bool pinned}) =>
       pinned: pinned,
     );
 
+/// Takes the preview of a link off the user's own message, for everyone.
+Future<void> removeLinkPreview({required String postId}) =>
+    RustLib.instance.api.crateApiActionsRemoveLinkPreview(postId: postId);
+
 /// Marks a channel, or a reply's thread, unread from this message on.
 Future<void> markUnread({required String postId}) =>
     RustLib.instance.api.crateApiActionsMarkUnread(postId: postId);

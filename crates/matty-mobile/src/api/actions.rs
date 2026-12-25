@@ -278,6 +278,11 @@ pub fn set_pinned(post_id: String, pinned: bool) {
     session::send(Request::SetPinned { post_id, pinned });
 }
 
+/// Takes the preview of a link off the user's own message, for everyone.
+pub fn remove_link_preview(post_id: String) {
+    session::send(Request::RemoveLinkPreview { post_id });
+}
+
 /// Marks a channel, or a reply's thread, unread from this message on.
 pub fn mark_unread(post_id: String) {
     session().mark_unread(post_id);

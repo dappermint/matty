@@ -2836,6 +2836,7 @@ impl State {
                         && post.create_at - above.created_at < SAME_GROUP_MS
                 });
             let files = self.files(post);
+            let preview = self.preview_under(post);
             rows.push(PostRow {
                 id: post.id.clone(),
                 user_id: post.user_id.clone(),
@@ -2866,6 +2867,11 @@ impl State {
                     && (mine && (may_delete || unsent) || self.is_admin && can_pin),
                 can_react: can_react && !private,
                 can_pin: can_pin && !private,
+                can_remove_preview: mine
+                    && may_edit
+                    && !unsent
+                    && !private
+                    && matches!(preview, Some(Preview::Page { .. })),
                 failed,
                 system,
                 private,
@@ -2894,7 +2900,7 @@ impl State {
                     .iter()
                     .map(|card| self.card(card, post))
                     .collect(),
-                preview: self.preview_under(post),
+                preview,
                 replies: post.reply_count as i32,
                 last_reply_at: post.last_reply_at,
             });

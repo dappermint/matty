@@ -1784,6 +1784,9 @@ class PostRow {
   /// It can be pinned: its channel is not archived.
   final bool canPin;
 
+  /// The user may take the preview of its link off.
+  final bool canRemovePreview;
+
   /// Mattermost wrote it, such as "Ada joined the channel".
   final bool system;
 
@@ -1844,6 +1847,7 @@ class PostRow {
     required this.canDelete,
     required this.canReact,
     required this.canPin,
+    required this.canRemovePreview,
     required this.system,
     required this.private,
     required this.saved,
@@ -1879,6 +1883,7 @@ class PostRow {
       canDelete.hashCode ^
       canReact.hashCode ^
       canPin.hashCode ^
+      canRemovePreview.hashCode ^
       system.hashCode ^
       private.hashCode ^
       saved.hashCode ^
@@ -1916,6 +1921,7 @@ class PostRow {
           canDelete == other.canDelete &&
           canReact == other.canReact &&
           canPin == other.canPin &&
+          canRemovePreview == other.canRemovePreview &&
           system == other.system &&
           private == other.private &&
           saved == other.saved &&

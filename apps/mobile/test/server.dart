@@ -1289,7 +1289,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('PUT', ['posts', final id, 'patch']) => (
         200,
         _change(id, 'post_edited', {
-          'message': (body! as Map<String, Object?>)['message'],
+          for (final field in ['message', 'props']) field: ?(body! as Map<String, Object?>)[field],
           'edit_at': DateTime.now().millisecondsSinceEpoch,
         }),
       ),

@@ -666,6 +666,12 @@ Future<void> showMessageMenu(
                   post.pinned ? 'Unpin from channel' : 'Pin to channel',
                   () => rust.setPinned(postId: post.id, pinned: !post.pinned),
                 ),
+              if (post.canRemovePreview)
+                (
+                  LucideIcons.unlink,
+                  'Remove link preview',
+                  () => rust.removeLinkPreview(postId: post.id),
+                ),
               if (post.webhook != null)
                 (LucideIcons.webhook, 'About this integration', () => showWebhook(screen, post)),
               if (post.private)

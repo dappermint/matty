@@ -839,6 +839,8 @@ pub struct PostRow {
     pub can_react: bool,
     /// It can be pinned: its channel is not archived.
     pub can_pin: bool,
+    /// The user may take the preview of its link off.
+    pub can_remove_preview: bool,
     /// Mattermost wrote it, such as "Ada joined the channel".
     pub system: bool,
     /// Only the user can see it, until they dismiss it.

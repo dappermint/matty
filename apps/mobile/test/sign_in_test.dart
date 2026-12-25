@@ -1523,6 +1523,53 @@ void main() {
     expect(server.notify('design')['push'], 'default');
   });
 
+  testWidgets('the preview of a link comes off the user\'s own message', (tester) async {
+    await begin(tester);
+    List<Map<String, Object?>> preview(String title) => [
+      {
+        'type': 'opengraph',
+        'url': 'https://example.com/$title',
+        'data': {'title': title, 'site_name': 'Example'},
+      },
+    ];
+    server
+      ..say('bea', 'design', 'https://example.com/Theirs', embeds: preview('Theirs'))
+      ..say('ada', 'design', 'https://example.com/Mine', embeds: preview('Mine'));
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Theirs') && shows('Mine'));
+
+    Future<void> menu(String title) async {
+      await tester.longPress(
+        find
+            .descendant(
+              of: find.ancestor(of: find.text(title), matching: find.byType(Message)),
+              matching: find.byType(Blocks),
+            )
+            .first,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(shows('Copy text'), isTrue);
+    }
+
+    await menu('Theirs');
+    expect(shows('Remove link preview'), isFalse);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await menu('Mine');
+    await tester.ensureVisible(find.text('Remove link preview'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove link preview'));
+    await waitFor(tester, () => !shows('Mine'));
+    // The message and what else it has stay.
+    expect(core.channels['design']!.last.source, 'https://example.com/Mine');
+    expect(shows('Theirs'), isTrue);
+    core.dispose();
+  });
+
   testWidgets('what the user may not do is not offered', (tester) async {
     await begin(tester);
     server.denied.addAll(['add_reaction', 'edit_post', 'create_public_channel']);
