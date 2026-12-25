@@ -385,7 +385,7 @@ fn display_post(
         webhook: crate::webhooks::Webhook::of(post),
         tag: if post.kind == "system_auto_responder" {
             Some(crate::profile::AuthorTag::AutoReply)
-        } else if webhook_name(post).is_some() {
+        } else if authors::from_webhook(post) {
             Some(crate::profile::AuthorTag::Bot)
         } else if from_system {
             None
@@ -1666,6 +1666,16 @@ mod tests {
             Some("https://ci.example.com/bot.png")
         );
         assert_eq!(model.posts[3].webhook, None);
+    }
+
+    /// One that chose no name shows its creator's, and is no person either.
+    #[test]
+    fn a_webhook_without_a_name_is_marked_too() {
+        let mut hooked = post("hook", "ada", NOON, "Deploy finished");
+        hooked.props.insert("from_webhook".into(), "true".into());
+        let model = town(&[hooked], &people());
+        assert_eq!(model.posts[0].author.as_ref(), "Ada");
+        assert_eq!(model.posts[0].tag, Some(crate::profile::AuthorTag::Bot));
     }
 
     #[test]
