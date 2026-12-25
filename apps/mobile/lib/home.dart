@@ -271,7 +271,7 @@ class const HomeRow({
     final weight = strong ? FontWeight.w600 : FontWeight.w400;
     return Semantics(
       button: true,
-      hint: strong ? 'Unread' : null,
+      label: strong ? 'Unread' : null,
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
@@ -487,7 +487,7 @@ class const MessageTile(final ChannelRow row, {super.key}) extends StatelessWidg
     return Semantics(
       button: true,
       value: presenceWord(row.presence),
-      hint: strong ? 'Unread' : null,
+      label: strong ? 'Unread' : null,
       child: InkWell(
         onTap: () => openConversation(context, row),
         onLongPress: () => showChannelMenu(context, row),
@@ -537,8 +537,13 @@ class const MessageTile(final ChannelRow row, {super.key}) extends StatelessWidg
                         spacing: 8,
                         children: [
                           Expanded(
-                            child: Text(
-                              row.preview,
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  if (row.previewBot) BotTag.span,
+                                  TextSpan(text: row.preview),
+                                ],
+                              ),
                               maxLines: 1,
                               overflow: .ellipsis,
                               style: text.bodyMedium!.copyWith(

@@ -64,6 +64,12 @@ impl Roles {
         requests
     }
 
+    /// A question did not get to the server, so `missing` asks again.
+    pub fn lost(&mut self) {
+        self.asked.clear();
+        self.asked_teams = self.teams.is_some();
+    }
+
     /// The user's roles that count in a team, and in a channel they are in.
     fn names(&self, team_id: &str, member: Option<&ChannelMember>) -> Vec<String> {
         let mut names = self.own.clone();
@@ -150,6 +156,8 @@ mod tests {
         let may = |roles: &Roles, what: &str| roles.allow(&channel, Some(&guest), what);
         assert_eq!(roles.missing(&channel, Some(&guest)).len(), 2);
         assert!(roles.missing(&channel, Some(&guest)).is_empty());
+        roles.lost();
+        assert_eq!(roles.missing(&channel, Some(&guest)).len(), 2);
         assert!(may(&roles, "create_post") && may(&roles, "delete_public_channel"));
 
         roles.know_teams(&[TeamMember {

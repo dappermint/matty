@@ -803,10 +803,7 @@ impl Arrival {
                 message: post.message.clone(),
                 preview: notification_preview(&post.message, post.file_ids.len()),
                 system: post.kind.starts_with("system_") && !added(post, me),
-                from_webhook: post
-                    .props
-                    .get("from_webhook")
-                    .is_some_and(|value| value.as_str() == Some("true")),
+                from_webhook: matty_sync::authors::from_webhook(post),
                 from_bot: post.props.get("from_bot").is_some_and(truthy),
                 silent: post
                     .props
@@ -4815,7 +4812,7 @@ impl Live {
                 self.my_groups = groups
                     .iter()
                     .filter(|group| {
-                        mine.contains(&group.id) && !group.name.is_empty() && group.delete_at == 0
+                        mine.contains(&group.id) && matty_sync::groups::is_mentionable(group)
                     })
                     .map(|group| group.name.clone())
                     .collect();
@@ -7903,6 +7900,22 @@ pub(crate) mod tests {
         let update = live.apply(&change::users([bare]));
         assert_eq!(update.notify_props, None);
         assert!(live.prefs.keys.mentioned("the deploy is out"));
+    }
+
+    #[test]
+    fn only_groups_that_can_be_mentioned_are_mention_keys() {
+        let mut live = live();
+        let group = |name: &str, allow_reference: bool| matty_api::models::Group {
+            id: name.into(),
+            name: name.into(),
+            allow_reference,
+            ..Default::default()
+        };
+        live.apply(&ChangeSet::Groups {
+            groups: vec![group("design-team", true), group("payroll", false)].into(),
+            mine: vec!["design-team".to_owned(), "payroll".to_owned()].into(),
+        });
+        assert_eq!(live.prefs.keys.groups, ["design-team"]);
     }
 
     #[test]
