@@ -3,6 +3,7 @@
 
 use super::commands::CommandRow;
 use super::integrations::{CardAction, Choice, Form, FormProblem};
+use super::suggestions::Suggestion;
 
 /// Something changed on screen. Each event replaces what the last one of its
 /// kind said.
@@ -166,6 +167,18 @@ pub enum CoreEvent {
         text: String,
         /// The commands.
         rows: Vec<CommandRow>,
+    },
+    /// The suggestions for the word being typed, now that the server has added
+    /// its own.
+    Suggestions {
+        /// The channel.
+        channel_id: String,
+        /// The thread, or empty.
+        root_id: String,
+        /// What was in the box up to the cursor.
+        before: String,
+        /// The suggestions.
+        rows: Vec<Suggestion>,
     },
     /// The server ran a command, or did not.
     CommandRan {
@@ -845,6 +858,9 @@ pub struct PostRow {
     pub system: bool,
     /// Only the user can see it, until they dismiss it.
     pub private: bool,
+    /// The people it mentions who are not in the channel, when the user may add
+    /// them.
+    pub to_add: Vec<String>,
     /// The user saved it.
     pub saved: bool,
     /// It is pinned to the channel.

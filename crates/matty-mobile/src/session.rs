@@ -48,6 +48,8 @@ use crate::rights::{DEFAULT_CHANNEL, Roles};
 use crate::text;
 use crate::watch;
 
+mod suggest;
+
 /// The demo workspace the web demo also opens.
 const DEMO: &[u8] = include_bytes!("../../matty-web/demo/demo.sqlite");
 
@@ -261,6 +263,10 @@ fn open(
             pinned_posts: None,
             interactive: Interactive::default(),
             commands: HashMap::new(),
+            typed: HashMap::new(),
+            other_channels: HashMap::new(),
+            user_groups: Vec::new(),
+            asks_before_wide: false,
             followed_link: None,
             link_previews: true,
             channel_files: None,
@@ -844,6 +850,19 @@ impl Session {
         });
     }
 
+    /// Adds the people the server says a mention did not reach.
+    pub fn add_mentioned(&self, post_id: &str) {
+        let state = lock(&self.state);
+        let private = &state.interactive.private;
+        let Some(post) = private.iter().find(|post| post.id == post_id) else {
+            return;
+        };
+        let channel_id = post.channel_id.clone();
+        let user_ids = matty_sync::mentions::not_in_channel(post);
+        drop(state);
+        self.add_members(channel_id, user_ids);
+    }
+
     pub fn remove_member(&self, channel_id: String, user_id: String) {
         lock(&self.state).joining = Some(Joining {
             channel_id: channel_id.clone(),
@@ -1155,6 +1174,15 @@ struct State {
     interactive: Interactive,
     /// The slash commands being typed, by channel and thread.
     commands: HashMap<(String, String), Slash>,
+    /// The boxes typed in, by channel and thread.
+    typed: HashMap<(String, String), suggest::Typed>,
+    /// Each team's public channels, by name and by name in web addresses, once
+    /// the server has said.
+    other_channels: HashMap<String, Option<Vec<(String, String)>>>,
+    /// The groups that can be mentioned.
+    user_groups: Vec<matty_api::models::Group>,
+    /// The server wants a question before a message notifies many people.
+    asks_before_wide: bool,
     /// The link the user tapped, while the engine looks for what it names.
     followed_link: Option<FollowedLink>,
     /// The server and the user want to see what links lead to.
@@ -1472,6 +1500,7 @@ impl State {
                         .clone()
                         .map(|group| group.name.to_lowercase())
                         .collect();
+                    self.user_groups = named.clone().cloned().collect();
                     self.know_keys(MentionKeys {
                         groups: named
                             .filter(|group| mine.contains(&group.id))
@@ -1557,6 +1586,7 @@ impl State {
                     self.names.locked = server.teammate_name_display_locked;
                     names |= self.names.settle();
                     self.me.has_statuses = server.custom_statuses;
+                    self.asks_before_wide = server.confirm_notifications_to_channel;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
                     self.synced_profile = server.synced_profile;
@@ -1662,6 +1692,12 @@ impl State {
                     self.know_archived(&channels);
                     let rows = self.directory(&channels, &members);
                     events.push(CoreEvent::Directory { rows });
+                    let open = channels
+                        .iter()
+                        .filter(|channel| channel.kind == "O" && channel.delete_at == 0)
+                        .map(|channel| (channel.display_name.clone(), channel.name.clone()));
+                    self.other_channels.insert(team_id, Some(open.collect()));
+                    events.extend(self.found_channels());
                 }
                 ChangeSet::ChannelReady { channel_id } => self.ready.push(channel_id),
                 ChangeSet::Failed(error) if error.action() == Some("search") => {
@@ -1844,6 +1880,12 @@ impl State {
                         });
                     }
                 }
+                ChangeSet::Suggested {
+                    channel_id: Some(channel_id),
+                    term,
+                    users,
+                    members,
+                } => events.extend(self.found_people(&channel_id, &term, &users, members)),
                 ref ran @ ChangeSet::CommandRan {
                     ref channel_id,
                     ref root_id,
@@ -2995,6 +3037,7 @@ impl State {
             .map(|permission| self.may(channel_id, permission));
         let can_pin = !self.is_archived(channel_id);
         let mut rows: Vec<PostRow> = Vec::new();
+        let may_add = self.about(channel_id).is_some_and(|about| about.can_add);
         let mut line_placed = false;
         let now = jiff::Timestamp::now().as_millisecond();
         for post in posts {
@@ -3053,6 +3096,11 @@ impl State {
                 failed,
                 system,
                 private,
+                to_add: if private && may_add {
+                    matty_sync::mentions::not_in_channel(post)
+                } else {
+                    Vec::new()
+                },
                 saved: self.saved.contains(&post.id),
                 pinned: post.is_pinned,
                 following: post.is_following.unwrap_or_default(),
