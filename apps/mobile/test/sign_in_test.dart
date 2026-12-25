@@ -2119,21 +2119,34 @@ void main() {
       () =>
           shows('Important') &&
           shows('Urgent') &&
-          shows('Acknowledged by 1 person') &&
+          shows('1 acknowledged') &&
           shows('Waiting for Bea Ortiz, Cyd Moreau'),
     );
+    final urgent = find.ancestor(of: find.text('Urgent'), matching: find.byType(Message));
+    final button = find.descendant(
+      of: urgent,
+      matching: find.widgetWithText(OutlinedButton, 'Acknowledge'),
+    );
+    final count = find.text('1 acknowledged');
+    // Beside the button, but below it where text is large.
+    tester.view.physicalSize = const Size(800, 1600);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(count).dy, tester.getCenter(button).dy);
+    tester.view.physicalSize = const Size(320, 1600);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(count).dy, greaterThan(tester.getBottomLeft(button).dy));
+    expect(tester.getTopLeft(count).dx, tester.getTopLeft(button).dx);
     // There is no button on Ada's own message.
     expect(find.text('Acknowledge'), findsNWidgets(2));
 
-    final urgent = find.ancestor(of: find.text('Urgent'), matching: find.byType(Message));
-    await tester.tap(find.descendant(of: urgent, matching: find.text('Acknowledge')));
+    await tester.tap(button);
     await waitFor(tester, () => shows('Acknowledged by you and 1 other'));
     expect(find.text('Acknowledge'), findsOneWidget);
     await tester.tap(find.text('Acknowledged by you and 1 other'));
     await tester.pumpAndSettle();
     expect(shows('@cyd') && shows('@ada'), isTrue);
     await tester.tap(find.text('Remove your acknowledgement'));
-    await waitFor(tester, () => shows('Acknowledged by 1 person'));
+    await waitFor(tester, () => shows('1 acknowledged'));
 
     // Someone answers what Ada asked.
     server.acknowledge('bea', core.channels['design']!.last.id);

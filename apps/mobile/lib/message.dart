@@ -276,8 +276,9 @@ class const _Acknowledgements(final Acknowledgements acks, {required final PostR
     return Column(
       crossAxisAlignment: .start,
       children: [
+        // The count goes below the button only when text is large.
         Wrap(
-          spacing: 8,
+          spacing: 12,
           crossAxisAlignment: .center,
           children: [
             if (acks.canAcknowledge)
@@ -305,7 +306,14 @@ class const _Acknowledgements(final Acknowledgements acks, {required final PostR
                       children: [
                         if (acks.mine)
                           Icon(LucideIcons.circleCheck, size: 20, color: colors.primary),
-                        Flexible(child: Text(done, style: quiet)),
+                        Flexible(
+                          child: Text(
+                            // There is no room for more beside the button.
+                            acks.canAcknowledge ? '$others acknowledged' : done,
+                            semanticsLabel: done,
+                            style: quiet,
+                          ),
+                        ),
                       ],
                     ),
                   ),
