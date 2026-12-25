@@ -1093,7 +1093,7 @@ impl MainWindow {
                     _ => "change a group", // i18n-ignore
                 };
                 if this.refused_offline(action, cx) {
-                    let handle = editor.read(cx).handle().clone();
+                    let handle = editor.read(cx).handle.clone();
                     return handle.open(window, cx);
                 }
                 this.send(request.clone());
@@ -8874,9 +8874,7 @@ impl MainWindow {
             .as_ref()
             .map(|name| name.to_string())
             .unwrap_or_else(|| t!("reacted-someone").to_string());
-        let emoji = crate::emoji::glyph(&reacted.emoji)
-            .map(|glyph| glyph.to_string())
-            .unwrap_or_else(|| format!(":{}:", reacted.emoji));
+        let emoji = crate::emoji::glyph_or_code(&reacted.emoji).to_string();
         let excerpt = excerpt(&reacted.message);
         let excerpt = if excerpt.is_empty() || !shows_text(cx) {
             t!("reacted-your-message").to_string()
@@ -9589,7 +9587,7 @@ impl MainWindow {
                 [$(ViewDialog {
                     id: $id,
                     label: || $label.into(),
-                    handle: self.$view.read(cx).handle().clone(),
+                    handle: self.$view.read(cx).handle.clone(),
                     view: self.$view.clone().into(),
                     width: $width,
                 }),+]

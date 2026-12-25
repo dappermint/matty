@@ -3241,7 +3241,7 @@ pub(crate) fn quick_reactions(cx: &App) -> Vec<SharedString> {
     let mut quick: Vec<SharedString> = Vec::new();
     let picked = crate::emoji::frequent(cx)
         .into_iter()
-        .map(|name| crate::emoji::glyph(&name).unwrap_or_else(|| format!(":{name}:").into()));
+        .map(|name| crate::emoji::glyph_or_code(&name));
     for emoji in picked.chain(DEFAULT_REACTIONS.map(SharedString::from)) {
         if quick.len() == QUICK_REACTION_COUNT {
             break;
@@ -7211,7 +7211,7 @@ impl ChannelView {
     }
 
     fn add_members_dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let handle = self.add_members.read(cx).handle().clone();
+        let handle = self.add_members.read(cx).handle.clone();
         let popup = dialog_popup("channel.add-members.popup", t!("chan-add-members"), cx)
             .child(self.add_members.clone());
         dialog("channel.add-members", &handle, popup, window, cx)
@@ -9257,7 +9257,7 @@ impl ChannelView {
             || self.banner_edit.read(cx).handle.is_open()
             || self.jump_date.read(cx).is_open()
             || self.notifications.read(cx).handle.is_open()
-            || self.add_members.read(cx).handle().is_open()
+            || self.add_members.read(cx).handle.is_open()
             || self.leave.is_open()
             || self.channel_wide.is_open()
             || self.mistyped_check.is_open()
@@ -11280,7 +11280,7 @@ mod tests {
         let mut show = |id: &str| {
             view.update_in(cx, |view, window, cx| {
                 view.set_model(Some(long_channel(id, 0)), window, cx);
-                view.add_members.read(cx).handle().is_open()
+                view.add_members.read(cx).handle.is_open()
             })
         };
         assert!(!show("general"));
@@ -11289,13 +11289,13 @@ mod tests {
             // The open channel changed while the other one loads.
             view.set_model(Some(long_channel("general", 0)), window, cx);
             view.set_model(Some(long_channel("random", 0)), window, cx);
-            assert!(view.add_members.read(cx).handle().is_open());
-            view.add_members.read(cx).handle().clone().close(window, cx);
+            assert!(view.add_members.read(cx).handle.is_open());
+            view.add_members.read(cx).handle.clone().close(window, cx);
 
             view.add_members_to("general".into(), window, cx);
             view.set_model(Some(long_channel("design", 0)), window, cx);
             view.set_model(Some(long_channel("general", 0)), window, cx);
-            assert!(!view.add_members.read(cx).handle().is_open());
+            assert!(!view.add_members.read(cx).handle.is_open());
         });
     }
 
