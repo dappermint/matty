@@ -707,6 +707,9 @@ enum ClearAfter {
 
   /// At the end of Sunday.
   week,
+
+  /// At a moment of its own, such as when the status it changes ended.
+  moment,
 }
 
 /// How times read.

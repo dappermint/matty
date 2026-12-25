@@ -595,6 +595,7 @@ impl Session {
                 ClearAfter::FourHours => "four_hours",
                 ClearAfter::Today => "today",
                 ClearAfter::Week => "this_week",
+                ClearAfter::Moment => "date_and_time",
             }
             .into(),
             expires_at: until

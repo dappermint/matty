@@ -5038,6 +5038,7 @@ impl SseDecode for crate::api::rows::ClearAfter {
             3 => crate::api::rows::ClearAfter::FourHours,
             4 => crate::api::rows::ClearAfter::Today,
             5 => crate::api::rows::ClearAfter::Week,
+            6 => crate::api::rows::ClearAfter::Moment,
             _ => unreachable!("Invalid variant for ClearAfter: {}", inner),
         };
     }
@@ -8041,6 +8042,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::ClearAfter {
             Self::FourHours => 3.into_dart(),
             Self::Today => 4.into_dart(),
             Self::Week => 5.into_dart(),
+            Self::Moment => 6.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -10147,6 +10149,7 @@ impl SseEncode for crate::api::rows::ClearAfter {
                 crate::api::rows::ClearAfter::FourHours => 3,
                 crate::api::rows::ClearAfter::Today => 4,
                 crate::api::rows::ClearAfter::Week => 5,
+                crate::api::rows::ClearAfter::Moment => 6,
                 _ => {
                     unimplemented!("");
                 }

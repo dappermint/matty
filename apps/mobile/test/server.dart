@@ -177,6 +177,11 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   final _profile = <String, Object?>{};
   Map<String, Object?>? patched;
 
+  /// Ada's custom status as the app sent it, and whether the server refuses
+  /// what she changes about herself.
+  Map<String, Object?>? status;
+  bool refusesProfile = false;
+
   /// The message Ada is to be reminded of, and when, in seconds.
   (String, int)? reminder;
 
@@ -949,8 +954,15 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ('GET', ['groups']) => (200, groups.map(_group).toList()),
       ('GET', ['users', 'me', 'groups']) => (200, groups.take(1).map(_group).toList()),
       ('GET', ['users', 'me']) => (200, {..._user('ada'), 'notify_props': ?settings}),
+      ('PUT' || 'DELETE', ['users', 'me' || 'ada', 'status', 'custom']) => () {
+        if (refusesProfile) return refused(400, 'none', 'Not now, please.');
+        status = body as Map<String, Object?>?;
+        _profile['props'] = {if (status != null) 'customStatus': jsonEncode(status)};
+        return (200, done);
+      }(),
       ('PUT', ['users', 'me' || 'ada', 'patch']) => () {
         final change = body! as Map<String, Object?>;
+        if (refusesProfile) return refused(400, 'none', 'Not now, please.');
         if (change['notify_props'] case final Map<String, Object?> chosen) {
           settings = chosen.cast();
         } else {

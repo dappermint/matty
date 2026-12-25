@@ -428,6 +428,75 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('a status and a profile stay open until the server takes them', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+
+    server.refusesProfile = true;
+    await tester.tap(find.text('Set a status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('In a meeting'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => find.byType(SnackBar).evaluate().isNotEmpty);
+    expect(find.widgetWithText(TextField, 'In a meeting'), findsOneWidget);
+    server.refusesProfile = false;
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.status != null);
+    await tester.pumpAndSettle();
+    expect(find.text('Clear after'), findsNothing);
+    expect(server.status!['duration'], 'one_hour');
+    final ends = core.me!.status!.until;
+
+    // Changing its words does not change when it ends.
+    await tester.tap(find.text('In a meeting'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsNothing);
+    expect(find.textContaining('Until '), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'In a long meeting');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.status!.text == 'In a long meeting');
+    await tester.pumpAndSettle();
+    expect(core.me!.status!.until, ends);
+    expect(server.status!['duration'], 'date_and_time');
+    // One that stays keeps staying.
+    await tester.tap(find.text('In a long meeting'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear after'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Don’t clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.status!.until == 0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('In a long meeting'));
+    await tester.pumpAndSettle();
+    expect(find.text('Don’t clear'), findsOneWidget);
+    // Nothing changed, so there is nothing to wait for.
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clear after'), findsNothing);
+
+    server.refusesProfile = true;
+    await tester.tap(find.text('Edit profile'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(2), 'Countess');
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => find.byType(SnackBar).evaluate().isNotEmpty);
+    expect(find.widgetWithText(TextField, 'Countess'), findsOneWidget);
+    server.refusesProfile = false;
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => core.me!.profile.nickname == 'Countess');
+    await tester.pumpAndSettle();
+    expect(find.text('Job title'), findsNothing);
+    core.dispose();
+  });
+
   testWidgets('the password is changed and other devices are signed out', (tester) async {
     await begin(tester);
     await findServer(tester);

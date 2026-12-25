@@ -512,6 +512,8 @@ pub enum ClearAfter {
     Today,
     /// At the end of Sunday.
     Week,
+    /// At a moment of its own, such as when the status it changes ended.
+    Moment,
 }
 
 /// A channel of the team, which the user may not be in.
