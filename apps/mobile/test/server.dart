@@ -144,6 +144,38 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// The message Ada is to be reminded of, and when, in seconds.
   (String, int)? reminder;
 
+  /// Whether the server sends messages later, which takes a license.
+  bool schedules = false;
+
+  /// What it sends later, by id.
+  final scheduled = <String, Map<String, Object?>>{};
+
+  /// Ada wrote messages for later: one for tomorrow morning in Town Square, a
+  /// reply for the week after, and one that could not be sent.
+  void planAhead() {
+    schedules = true;
+    final now = DateTime.now();
+    DateTime day(int days) => DateTime(now.year, now.month, now.day + days, 9);
+    for (final (channel, root, text, at, problem) in [
+      ('town', '', 'Good morning! The **demo** is at ten.', day(1), ''),
+      ('design', 'post3', 'Any news about the icons?', day(8), ''),
+      ('hiring', '', 'Notes from the interview', day(-1), 'no_channel_permission'),
+    ]) {
+      _schedule({
+        'channel_id': channel,
+        'root_id': root,
+        'message': text,
+        'scheduled_at': at.millisecondsSinceEpoch,
+        'error_code': problem,
+      });
+    }
+  }
+
+  Map<String, Object?> _schedule(Map<String, Object?> sent) {
+    final id = sent['id'] as String? ?? 'later${++_made}';
+    return scheduled[id] = {'user_id': 'ada', 'create_at': 1, 'update_at': 1, ...sent, 'id': id};
+  }
+
   /// What Ada's roles do not let her do.
   final denied = <String>{};
 
@@ -853,12 +885,13 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'PasswordMinimumLength': '10',
           'SendPushNotifications': 'true',
           'MaxPostSize': '4000',
+          'ScheduledPosts': '$schedules',
           'PasswordRequireNumber': 'true',
           for (final field in ['FirstName', 'LastName', 'Position', 'Picture'])
             'Ldap${field}AttributeSet': '$directory',
         },
       ),
-      ('GET', ['license', 'client']) => (200, {'IsLicensed': '${groups.isNotEmpty}'}),
+      ('GET', ['license', 'client']) => (200, {'IsLicensed': '${groups.isNotEmpty || schedules}'}),
       ('GET', ['groups']) => (200, groups.map(_group).toList()),
       ('GET', ['users', 'me', 'groups']) => (200, groups.take(1).map(_group).toList()),
       ('GET', ['users', 'me']) => (200, {..._user('ada'), 'notify_props': ?settings}),
@@ -1268,6 +1301,20 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         200,
         _threads(request.uri.queryParameters),
       ),
+      ('GET', ['posts', 'scheduled', 'team', final team]) => (
+        200,
+        {
+          if (team == 'team') team: [...scheduled.values],
+        },
+      ),
+      ('POST' || 'PUT', ['posts', 'schedule', ...]) => () {
+        final message = body! as Map<String, Object?>;
+        if (message['message'] == 'Refused') {
+          return refused(400, 'none', 'The server does not take this.');
+        }
+        return (200, _schedule(message));
+      }(),
+      ('DELETE', ['posts', 'schedule', final id]) => (200, scheduled.remove(id)),
       // Refused once, to try again.
       ('POST', ['posts'])
           when (body! as Map<String, Object?>)['message'] == 'Refused' && !_refused =>

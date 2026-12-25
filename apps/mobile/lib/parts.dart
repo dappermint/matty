@@ -517,11 +517,30 @@ Future<T?> pickOne<T>(
   },
 );
 
-/// Asks for a moment that has not passed yet, on a sheet from the bottom.
-Future<DateTime?> pickTime(BuildContext context, {required String title}) {
+/// Asks for one of a few moments, or another one with [pickTime].
+Future<DateTime?> pickMoment(
+  BuildContext context, {
+  required String title,
+  required List<(DateTime, String)> choices,
+  DateTime? start,
+}) async {
+  final another = DateTime(0);
+  final picked = await pickOne(
+    context,
+    title: title,
+    choices: [...choices, (another, 'Another time')],
+  );
+  if (picked != another || !context.mounted) return picked == another ? null : picked;
+  return pickTime(context, title: title, start: start);
+}
+
+/// Asks for a moment that has not passed yet, on a sheet from the bottom. It
+/// begins at [start], or else at the next full hour.
+Future<DateTime?> pickTime(BuildContext context, {required String title, DateTime? start}) {
   final now = DateTime.now();
-  // The next full hour.
-  var at = DateTime(now.year, now.month, now.day, now.hour + 1);
+  var at = start != null && start.isAfter(now)
+      ? start
+      : DateTime(now.year, now.month, now.day, now.hour + 1);
   return showModalBottomSheet<DateTime>(
     context: context,
     isScrollControlled: true,

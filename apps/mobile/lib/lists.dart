@@ -9,6 +9,7 @@ import 'conversation.dart';
 import 'core.dart';
 import 'dates.dart';
 import 'files.dart';
+import 'later.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
@@ -307,64 +308,125 @@ class const _SearchHelp(final void Function(String text, {bool whole}) onWrite)
   }
 }
 
-/// Messages the user began and has not sent.
-class const DraftsScreen({super.key}) extends StatelessWidget {
+/// Messages the user began and has not sent, and those the server sends later.
+/// It opens at those when [scheduled] is set.
+class const DraftsScreen({super.key, final bool scheduled = false}) extends StatefulWidget {
+  @override
+  State<DraftsScreen> createState() => _DraftsScreenState();
+}
+
+class _DraftsScreenState extends State<DraftsScreen> {
+  late bool _scheduled = widget.scheduled;
+
+  @override
+  Widget build(BuildContext context) {
+    final core = Core.of(context);
+    final waiting = core.scheduled.length;
+    final both = waiting > 0 || (core.me?.canSchedule ?? false);
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: const Text('Drafts'),
+        bottom: both ? null : const BarLine(),
+      ),
+      body: Column(
+        children: [
+          if (both) ...[
+            Padding(
+              padding: const .fromLTRB(16, 0, 16, 6),
+              child: ChoiceBar(
+                _scheduled,
+                choices: {
+                  false: 'Drafts',
+                  true: waiting == 0 ? 'Scheduled' : 'Scheduled ($waiting)',
+                },
+                onChanged: (scheduled) => setState(() => _scheduled = scheduled),
+              ),
+            ),
+            const Divider(),
+          ],
+          Expanded(child: both && _scheduled ? const ScheduledList() : const _Drafts()),
+        ],
+      ),
+    );
+  }
+}
+
+class const _Drafts() extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rows = Core.of(context).drafts;
-    final text = TextTheme.of(context);
-    final quiet = text.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant);
-    return Scaffold(
-      appBar: AppBar(titleSpacing: 0, title: const Text('Drafts'), bottom: const BarLine()),
-      body: rows.isEmpty
-          ? const EmptyNote('Messages you start and don’t send will be listed here.')
-          : ListView.separated(
-              itemCount: rows.length,
-              separatorBuilder: (_, _) => const Divider(),
-              itemBuilder: (context, index) {
-                final DraftRow(:channel, :rootId, text: draft, :files, :at) = rows[index];
-                return InkWell(
-                  onTap: () => openConversation(context, channel, rootId: rootId),
-                  child: Padding(
-                    padding: const .symmetric(horizontal: 16, vertical: 12),
-                    child: Column(
-                      crossAxisAlignment: .start,
-                      children: [
-                        Row(
-                          spacing: 8,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                rootId.isEmpty ? channel.name : 'Thread in ${channel.name}',
-                                overflow: .ellipsis,
-                                style: text.labelLarge,
-                              ),
-                            ),
-                            Text(Moment(at).short(context), style: quiet),
-                          ],
-                        ),
-                        if (draft.trim().isNotEmpty)
-                          Text(draft, maxLines: 3, overflow: .ellipsis, style: text.bodyLarge),
-                        if (files.isNotEmpty)
-                          Row(
-                            spacing: 6,
-                            children: [
-                              Icon(LucideIcons.paperclip, size: 16, color: quiet.color),
-                              Expanded(
-                                child: Text(
-                                  files.map((file) => file.name).join(', '),
-                                  overflow: .ellipsis,
-                                  style: quiet,
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
+    if (rows.isEmpty) {
+      return const EmptyNote('Messages you start and don’t send will be listed here.');
+    }
+    return ListView.separated(
+      itemCount: rows.length,
+      separatorBuilder: (_, _) => const Divider(),
+      itemBuilder: (context, index) {
+        final DraftRow(:channel, :rootId, :text, :files, :at) = rows[index];
+        return UnsentTile(
+          place: rootId.isEmpty ? channel.name : 'Thread in ${channel.name}',
+          at: Moment(at).short(context),
+          text: text,
+          files: files,
+          onTap: () => openConversation(context, channel, rootId: rootId),
+        );
+      },
+    );
+  }
+}
+
+/// A message that is not sent yet: where it goes, what it says and what goes
+/// with it, with a [note] below.
+class const UnsentTile({
+  super.key,
+  required final String place,
+  final String? at,
+  required final String text,
+  required final List<DraftFile> files,
+  final Widget? note,
+  required final VoidCallback onTap,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final style = TextTheme.of(context);
+    final quiet = style.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const .symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          crossAxisAlignment: .start,
+          children: [
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: Text(place, overflow: .ellipsis, style: style.labelLarge),
+                ),
+                if (at case final at?) Text(at, style: quiet),
+              ],
+            ),
+            if (text.trim().isNotEmpty)
+              Text(text, maxLines: 3, overflow: .ellipsis, style: style.bodyLarge),
+            if (files.isNotEmpty)
+              Row(
+                spacing: 6,
+                children: [
+                  Icon(LucideIcons.paperclip, size: 16, color: quiet.color),
+                  Expanded(
+                    child: Text(
+                      files.map((file) => file.name).join(', '),
+                      overflow: .ellipsis,
+                      style: quiet,
                     ),
                   ),
-                );
-              },
-            ),
+                ],
+              ),
+            ?note,
+          ],
+        ),
+      ),
     );
   }
 }

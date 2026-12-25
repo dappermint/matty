@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use flutter_rust_bridge::frb;
+use matty_api::models::ScheduledPost;
 use matty_sync::{Command, ImageSize, Listing, Request};
 
 use super::rows::{ChannelRow, CoreEvent, EmojiChoice, LinkStep, NotifyChange};
@@ -236,6 +237,41 @@ pub fn send_message(channel_id: String, root_id: String, message: String, file_i
         priority: None,
         kind: String::new(),
     });
+}
+
+/// Has the server send a message at a time in milliseconds since 1970.
+/// `CoreEvent::Scheduled` lists it then, or `CoreEvent::NotScheduled` says why
+/// not.
+pub fn schedule_message(
+    channel_id: String,
+    root_id: String,
+    message: String,
+    file_ids: Vec<String>,
+    at: i64,
+) {
+    session::send(Command::Schedule(Box::new(ScheduledPost {
+        channel_id,
+        root_id,
+        message,
+        file_ids,
+        scheduled_at: at,
+        ..ScheduledPost::default()
+    })));
+}
+
+/// Changes a scheduled message's text and time.
+pub fn change_scheduled(id: String, message: String, at: i64) {
+    session().change_scheduled(&id, message, at);
+}
+
+/// Sends a scheduled message now instead.
+pub fn send_scheduled_now(id: String) {
+    session::send(Command::SendScheduledNow { id });
+}
+
+/// Deletes a scheduled message, so that it is never sent.
+pub fn delete_scheduled(id: String) {
+    session::send(Command::DeleteScheduled { id });
 }
 
 /// Changes a message's text. The row changes once the server has it.

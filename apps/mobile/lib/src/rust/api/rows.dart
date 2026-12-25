@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -871,6 +871,18 @@ sealed class CoreEvent with _$CoreEvent {
     required List<DraftRow> rows,
   }) = CoreEvent_Drafts;
 
+  /// What the server sends for the user later, soonest first.
+  const factory CoreEvent.scheduled({
+    /// The messages.
+    required List<ScheduledRow> rows,
+  }) = CoreEvent_Scheduled;
+
+  /// The server did not take what `schedule_message` gave it.
+  const factory CoreEvent.notScheduled({
+    /// Why, in a sentence.
+    required String message,
+  }) = CoreEvent_NotScheduled;
+
   /// The people `load_people` asked for, by name.
   const factory CoreEvent.people({
     /// Everyone but the signed-in user.
@@ -1027,7 +1039,7 @@ class Disguise {
           real == other.real;
 }
 
-/// A file that goes with a draft.
+/// A file that goes with a draft or a scheduled message.
 class DraftFile {
   /// Its id on the server, for `send_message` and `save_draft`.
   final String id;
@@ -1393,6 +1405,9 @@ class Me {
   /// The server lets people set custom statuses.
   final bool hasStatuses;
 
+  /// The server sends messages later for them.
+  final bool canSchedule;
+
   /// The most characters the server takes in a message.
   final int longestMessage;
 
@@ -1413,6 +1428,7 @@ class Me {
     this.presence,
     this.status,
     required this.hasStatuses,
+    required this.canSchedule,
     required this.longestMessage,
     required this.server,
   });
@@ -1434,6 +1450,7 @@ class Me {
       presence.hashCode ^
       status.hashCode ^
       hasStatuses.hashCode ^
+      canSchedule.hashCode ^
       longestMessage.hashCode ^
       server.hashCode;
 
@@ -1455,6 +1472,7 @@ class Me {
           presence == other.presence &&
           status == other.status &&
           hasStatuses == other.hasStatuses &&
+          canSchedule == other.canSchedule &&
           longestMessage == other.longestMessage &&
           server == other.server;
 }
@@ -2182,6 +2200,69 @@ sealed class RichBlock with _$RichBlock {
 
   /// A horizontal line.
   const factory RichBlock.rule() = RichBlock_Rule;
+}
+
+/// A message the server sends for the user later.
+class ScheduledRow {
+  /// Which one, for `change_scheduled` and the like.
+  final String id;
+
+  /// The channel it goes to.
+  final String channelId;
+
+  /// The same, unless the user can no longer open it.
+  final ChannelRow? channel;
+
+  /// The thread it replies to, or empty.
+  final String rootId;
+
+  /// What it says, as written.
+  final String text;
+
+  /// What goes with it.
+  final List<DraftFile> files;
+
+  /// When it is sent, in milliseconds since 1970.
+  final PlatformInt64 at;
+
+  /// Why it could not be sent then.
+  final String? problem;
+
+  const ScheduledRow({
+    required this.id,
+    required this.channelId,
+    this.channel,
+    required this.rootId,
+    required this.text,
+    required this.files,
+    required this.at,
+    this.problem,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      channelId.hashCode ^
+      channel.hashCode ^
+      rootId.hashCode ^
+      text.hashCode ^
+      files.hashCode ^
+      at.hashCode ^
+      problem.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScheduledRow &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          channelId == other.channelId &&
+          channel == other.channel &&
+          rootId == other.rootId &&
+          text == other.text &&
+          files == other.files &&
+          at == other.at &&
+          problem == other.problem;
 }
 
 /// A run of text in one style.

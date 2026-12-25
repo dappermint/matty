@@ -112,6 +112,10 @@ class MattyCore extends ChangeNotifier {
   /// Messages begun and not sent, newest first.
   List<DraftRow> drafts = const [];
 
+  /// What the server sends for the user later, soonest first.
+  List<ScheduledRow> scheduled = const [];
+  final _notScheduled = StreamController<void>.broadcast();
+
   /// What the last search found, and what the user saved. Null until it is
   /// known.
   CoreEvent_Found? found;
@@ -428,6 +432,7 @@ class MattyCore extends ChangeNotifier {
     olderThreads = false;
     olderThreadsFailed = false;
     drafts = const [];
+    scheduled = const [];
     people = const [];
     found = null;
     saved = null;
@@ -589,6 +594,11 @@ class MattyCore extends ChangeNotifier {
         olderThreadsFailed = event.olderFailed;
       case CoreEvent_Drafts():
         _takeDrafts(event.rows);
+      case CoreEvent_Scheduled():
+        scheduled = event.rows;
+      case CoreEvent_NotScheduled():
+        failures.add(event.message);
+        _notScheduled.add(null);
       case CoreEvent_People():
         people = event.rows;
       case CoreEvent_Directory():
@@ -896,6 +906,46 @@ class MattyCore extends ChangeNotifier {
       if (file.state case Transfer_Done(:final result)) result,
   ];
 
+  /// What the server sends later in a channel, or in the thread [rootId]
+  /// starts there.
+  List<ScheduledRow> scheduledIn(String channelId, String rootId) => [
+    for (final row in scheduled)
+      if (row.channelId == channelId && row.rootId == rootId) row,
+  ];
+
+  /// Has the server send a message [at] a time, with what is attached. False
+  /// when it did not take it: then the draft and the files stay.
+  Future<bool> schedule(String channelId, String rootId, String text, DateTime at) async {
+    final here = workspace;
+    final before = {for (final row in scheduled) row.id};
+    var refused = false;
+    final refusals = _notScheduled.stream.listen((_) {
+      refused = true;
+      look();
+    });
+    unawaited(
+      rust.scheduleMessage(
+        channelId: channelId,
+        rootId: rootId,
+        message: text,
+        fileIds: [
+          for (final file in attached(channelId, rootId))
+            if (file.state case Transfer_Done(:final result)) result,
+        ],
+        at: at.millisecondsSinceEpoch,
+      ),
+    );
+    bool taken() => scheduledIn(channelId, rootId).any((row) => !before.contains(row.id));
+    await until(() => refused || workspace != here || taken(), const Duration(seconds: 40));
+    unawaited(refusals.cancel());
+    if (_disposed || workspace != here || !taken()) return false;
+    takeAttached(channelId, rootId);
+    // Also what was kept when the user left meanwhile.
+    unawaited(rust.saveDraft(channelId: channelId, rootId: rootId, text: '', fileIds: const []));
+    notifyListeners();
+    return true;
+  }
+
   /// Where files the user opened are, by file id.
   final downloads = <String, Transfer>{};
 
@@ -928,6 +978,7 @@ class MattyCore extends ChangeNotifier {
     leaving.close();
     opened.close();
     failures.close();
+    _notScheduled.close();
     passwordChanged.close();
     mfaChanged.close();
     tokenCreated.close();

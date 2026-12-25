@@ -336,6 +336,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RichBlock> dco_decode_list_rich_block(dynamic raw);
 
   @protected
+  List<ScheduledRow> dco_decode_list_scheduled_row(dynamic raw);
+
+  @protected
   List<Span> dco_decode_list_span(dynamic raw);
 
   @protected
@@ -445,6 +448,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RichBlock dco_decode_rich_block(dynamic raw);
+
+  @protected
+  ScheduledRow dco_decode_scheduled_row(dynamic raw);
 
   @protected
   SendStep dco_decode_send_step(dynamic raw);
@@ -818,6 +824,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RichBlock> sse_decode_list_rich_block(SseDeserializer deserializer);
 
   @protected
+  List<ScheduledRow> sse_decode_list_scheduled_row(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<Span> sse_decode_list_span(SseDeserializer deserializer);
 
   @protected
@@ -943,6 +954,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RichBlock sse_decode_rich_block(SseDeserializer deserializer);
+
+  @protected
+  ScheduledRow sse_decode_scheduled_row(SseDeserializer deserializer);
 
   @protected
   SendStep sse_decode_send_step(SseDeserializer deserializer);
@@ -1416,6 +1430,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_scheduled_row(
+    List<ScheduledRow> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_span(List<Span> self, SseSerializer serializer);
 
   @protected
@@ -1570,6 +1590,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rich_block(RichBlock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_scheduled_row(ScheduledRow self, SseSerializer serializer);
 
   @protected
   void sse_encode_send_step(SendStep self, SseSerializer serializer);

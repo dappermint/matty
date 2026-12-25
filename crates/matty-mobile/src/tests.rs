@@ -13,7 +13,7 @@ use crate::api::rows::{
     Me, PostRow, Presence, Profile, RichBlock, Span, Transfer, WrittenPicture,
 };
 use crate::api::{actions, you};
-use crate::session::written_image;
+use crate::session::{not_posted, written_image};
 use crate::{session, text};
 
 /// There is one open workspace per process, so these tests take turns.
@@ -513,6 +513,33 @@ fn a_draft_is_kept_until_it_is_emptied() {
     );
     actions::save_draft(channel.id, String::new(), String::new(), Vec::new());
     drafts(0);
+}
+
+#[test]
+fn a_message_that_cannot_be_scheduled_says_so() {
+    let app = App::open();
+    let channel = app.channels().remove(0);
+    let tomorrow = jiff::Timestamp::now().as_millisecond() + 24 * 60 * 60_000;
+    actions::schedule_message(
+        channel.id,
+        String::new(),
+        "Good morning".into(),
+        Vec::new(),
+        tomorrow,
+    );
+    // The demo has no server to keep it.
+    let why = app.until(|event| match event {
+        CoreEvent::NotScheduled { message } => Some(message),
+        _ => None,
+    });
+    assert_eq!(why, "You need to be connected to do that.");
+
+    assert_eq!(not_posted(""), None);
+    assert_eq!(
+        not_posted("channel_archived"),
+        Some("The channel is archived.")
+    );
+    assert_eq!(not_posted("something_new"), Some("Couldn't send"));
 }
 
 #[test]

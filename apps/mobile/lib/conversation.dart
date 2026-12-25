@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/rendering.dart' show RenderSliver;
+import 'package:flutter/rendering.dart' show CustomSemanticsAction, RenderSliver;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,10 +11,12 @@ import 'core.dart';
 import 'dates.dart';
 import 'files.dart';
 import 'form.dart';
+import 'later.dart';
 import 'links.dart';
 import 'message.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
+import 'src/rust/api/commands.dart' show isCommand;
 import 'src/rust/api/rows.dart';
 import 'transitions.dart';
 
@@ -449,6 +451,7 @@ class _ConversationState extends State<Conversation> {
             ),
           ),
           const OfflineNote(),
+          ScheduledLine(core.scheduledIn(channel.id, widget.rootId), isThread: _isThread),
           if (archived)
             ArchivedNote(channel)
           else if (!(about?.canPost ?? true))
@@ -482,6 +485,9 @@ class _ConversationState extends State<Conversation> {
                 onChanged: _commands.typed,
                 busy: _commands.running,
                 problem: _commands.problem,
+                onSendLater: core.me?.canSchedule ?? false
+                    ? (text, at) => core.schedule(channel.id, widget.rootId, text, at)
+                    : null,
                 onSend: (text) => _isOpen && _commands.send(context, text, _post),
               ),
         ],
@@ -671,6 +677,10 @@ class const Composer({
   /// Why the server refused what is written.
   final String? problem,
 
+  /// Has the server send it at a time, and says whether it will. Null where
+  /// it cannot.
+  final Future<bool> Function(String text, DateTime at)? onSendLater,
+
   /// What goes with it, and what to do with each.
   final List<Attachment> files = const [],
   final VoidCallback? onAttach,
@@ -690,8 +700,38 @@ class const Composer({
   State<Composer> createState() => _ComposerState();
 }
 
+/// Sends what is written, or saves it. Holding it down sends it later.
+class const _SendButton({
+  required final bool saves,
+  required final bool busy,
+  required final VoidCallback? onSend,
+  required final VoidCallback? onLater,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      customSemanticsActions: {const CustomSemanticsAction(label: 'Send later'): ?onLater},
+      // Its words show when it is held, unless that does something.
+      child: TooltipTheme(
+        data: TooltipThemeData(triggerMode: onLater == null ? null : .manual),
+        child: IconButton(
+          tooltip: saves ? 'Save' : 'Send',
+          onPressed: onSend,
+          onLongPress: onLater,
+          icon: busy
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator.adaptive(semanticsLabel: 'Sending'),
+                )
+              : Icon(saves ? LucideIcons.check : LucideIcons.arrowUp),
+        ),
+      ),
+    ),
+  );
+}
+
 /// How long a message is, once it is close to all that the server takes.
-class const _Counter({required final int length, required final int longest})
+class const LengthCounter({super.key, required final int length, required final int longest})
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -715,7 +755,14 @@ class const _Counter({required final int length, required final int longest})
   }
 }
 
+/// How long a message is as the server counts, for which an emoji is one.
+int messageLength(String text) => text.trim().runes.length;
+
 class _ComposerState extends State<Composer> {
+  /// It is on its way to the server, to be sent later.
+  bool _scheduling = false;
+  bool get _busy => widget.busy || _scheduling;
+
   late final TextEditingController _text = TextEditingController(text: widget.draft)
     ..addListener(() => widget.onChanged?.call(_text.text));
 
@@ -755,15 +802,25 @@ class _ComposerState extends State<Composer> {
     return true;
   }
 
+  Future<void> _sendLater() async {
+    final schedule = widget.onSendLater!;
+    final at = await pickSendTime(context);
+    if (at == null || !mounted) return;
+    // What was wrong the last time.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    setState(() => _scheduling = true);
+    final taken = await schedule(_text.text, at);
+    if (!mounted) return;
+    if (taken) _text.clear();
+    setState(() => _scheduling = false);
+  }
+
   /// Something is written or attached, the server takes that much, and all that
   /// is attached is there.
   bool _ready(String text) =>
       (text.trim().isNotEmpty || widget.files.isNotEmpty) &&
-      _length(text) <= widget.longest &&
+      messageLength(text) <= widget.longest &&
       widget.files.every((file) => file.state is Transfer_Done);
-
-  /// As the server counts, for which an emoji is one.
-  int _length(String text) => text.trim().runes.length;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -796,7 +853,7 @@ class _ComposerState extends State<Composer> {
             ValueListenableBuilder(
               valueListenable: _text,
               builder: (context, value, _) =>
-                  _Counter(length: _length(value.text), longest: widget.longest),
+                  LengthCounter(length: messageLength(value.text), longest: widget.longest),
             ),
             if (widget.problem case final problem?)
               Container(
@@ -828,8 +885,8 @@ class _ComposerState extends State<Composer> {
                       minLines: 1,
                       maxLines: 6,
                       autofocus: widget.onCancelEdit != null,
-                      // Only while a changed message is saved: this closes the keyboard.
-                      readOnly: widget.busy && widget.onCancelEdit != null,
+                      // Not while a command runs: this closes the keyboard.
+                      readOnly: _scheduling || widget.busy && widget.onCancelEdit != null,
                       textCapitalization: .sentences,
                       enableInlinePrediction: true,
                       decoration: InputDecoration(hintText: widget.hint),
@@ -838,18 +895,17 @@ class _ComposerState extends State<Composer> {
                 ),
                 ValueListenableBuilder(
                   valueListenable: _text,
-                  builder: (context, value, _) => IconButton(
-                    tooltip: widget.onCancelEdit == null ? 'Send' : 'Save',
-                    onPressed: widget.busy || !_ready(value.text) ? null : _send,
-                    icon: widget.busy
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator.adaptive(semanticsLabel: 'Sending'),
-                          )
-                        : Icon(
-                            widget.onCancelEdit == null ? LucideIcons.arrowUp : LucideIcons.check,
-                          ),
-                  ),
+                  builder: (context, value, _) {
+                    final ready = !_busy && _ready(value.text);
+                    return _SendButton(
+                      saves: widget.onCancelEdit != null,
+                      busy: _busy,
+                      onSend: ready ? _send : null,
+                      onLater: ready && widget.onSendLater != null && !isCommand(text: value.text)
+                          ? _sendLater
+                          : null,
+                    );
+                  },
                 ),
               ],
             ),

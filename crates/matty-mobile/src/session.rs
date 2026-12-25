@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use matty_api::capabilities::{SyncedProfile, service_name};
 use matty_api::models::{
     Channel, ChannelMember, CommandResponse, CustomStatus, Draft, EmbedKind, FileInfo,
-    MessageAttachment, NameFormat, OpenDialogRequest, Post, PostEmbed, Session as SignIn, User,
-    display_name_as,
+    MessageAttachment, NameFormat, OpenDialogRequest, Post, PostEmbed, ScheduledPost,
+    Session as SignIn, User, display_name_as,
 };
 use matty_api::ws::ConnectionState;
 use matty_api::{Client, ProfilePatch};
@@ -41,7 +41,7 @@ use crate::api::rows::{
     EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
     MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
     PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
-    RichBlock, StatusLine, TeamRights, TeamTab, Transfer,
+    RichBlock, ScheduledRow, StatusLine, TeamRights, TeamTab, Transfer,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -288,6 +288,7 @@ fn open(
             presence: HashMap::new(),
             previews: HashMap::new(),
             drafts: HashMap::new(),
+            scheduled: Arc::default(),
             members: HashMap::new(),
             redraw: HashSet::new(),
         }),
@@ -667,6 +668,24 @@ impl Session {
 
     pub fn sign_out_device(&self, id: String) {
         self.send(Request::RevokeSession { session_id: id });
+    }
+
+    /// Changes the text and time of a scheduled message. One that could not be
+    /// sent is tried again then.
+    pub fn change_scheduled(&self, id: &str, message: String, at: i64) {
+        let post = {
+            let state = lock(&self.state);
+            state.scheduled.iter().find(|post| post.id == id).cloned()
+        };
+        if let Some(post) = post {
+            self.send(Command::Schedule(Box::new(ScheduledPost {
+                message,
+                scheduled_at: at,
+                processed_at: 0,
+                error_code: String::new(),
+                ..post
+            })));
+        }
     }
 
     /// Asks the server to change something about the user, which it answers
@@ -1239,6 +1258,8 @@ struct State {
     previews: HashMap<String, Post>,
     /// By channel and the thread they reply to.
     drafts: HashMap<(String, String), Arc<Draft>>,
+    /// What the server sends for the user later, soonest first.
+    scheduled: Arc<[ScheduledPost]>,
     /// How many people are in each channel that was opened.
     members: HashMap<String, i64>,
     /// Why messages were not sent, by channel and the message's id.
@@ -1415,6 +1436,7 @@ impl State {
         let mut saved = false;
         let mut rows = false;
         let mut drafts = false;
+        let mut scheduled = false;
         let mut found = false;
         let mut saved_list = false;
         let mut pinned_list = false;
@@ -1557,6 +1579,7 @@ impl State {
                     self.names.locked = server.teammate_name_display_locked;
                     names |= self.names.settle();
                     self.me.has_statuses = server.custom_statuses;
+                    self.me.can_schedule = server.scheduled_posts;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
                     self.synced_profile = server.synced_profile;
@@ -1603,6 +1626,14 @@ impl State {
                         None => self.drafts.remove(&(channel_id, root_id)),
                     };
                     drafts = true;
+                }
+                ChangeSet::Scheduled(posts) => {
+                    self.scheduled = posts;
+                    scheduled = true;
+                }
+                ChangeSet::Failed(error) if error.action() == Some("schedule message") => {
+                    let message = failure(&error);
+                    events.push(CoreEvent::NotScheduled { message });
                 }
                 ChangeSet::Stats(stats) => {
                     self.members
@@ -2139,6 +2170,10 @@ impl State {
         if home || drafts {
             events.push(self.drafts());
         }
+        // Names of channels and files change these rows too.
+        if scheduled || ((home || drafts) && !self.scheduled.is_empty()) {
+            events.push(self.scheduled());
+        }
         // Reading a channel or learning a name changes these rows too.
         if home || activity {
             events.push(self.activity());
@@ -2435,7 +2470,6 @@ impl State {
 
     fn drafts(&mut self) -> CoreEvent {
         let mut rows = Vec::new();
-        let mut unknown = Vec::new();
         for ((channel_id, root_id), draft) in self.drafts.clone() {
             let Some(channel) = self.channel(&channel_id).cloned() else {
                 continue;
@@ -2443,34 +2477,60 @@ impl State {
             if draft.message.trim().is_empty() && draft.file_ids.is_empty() {
                 continue;
             }
-            unknown.extend(
-                draft
-                    .file_ids
-                    .iter()
-                    .filter(|id| !self.uploaded.contains_key(*id))
-                    .filter(|id| self.files_asked.insert((*id).clone()))
-                    .cloned(),
-            );
-            let files = draft.file_ids.iter().map(|id| self.uploaded_file(id));
-            let files = files.map(|file| DraftFile {
-                image: is_picture(&file).then(|| image_tile(&file)),
-                id: file.id,
-                name: file.name,
-            });
-            let files = files.collect();
             rows.push(DraftRow {
                 channel: self.channel_row(&channel),
                 root_id,
                 text: draft.message.clone(),
-                files,
+                files: self.unsent_files(&draft.file_ids),
                 at: draft.update_at,
             });
         }
+        rows.sort_by_key(|row| std::cmp::Reverse(row.at));
+        CoreEvent::Drafts { rows }
+    }
+
+    fn scheduled(&mut self) -> CoreEvent {
+        let mut rows = Vec::new();
+        for post in self.scheduled.clone().iter() {
+            let channel = self.readable(&post.channel_id);
+            // Its channel can still be on its way.
+            if channel.is_none() && !self.loaded {
+                continue;
+            }
+            rows.push(ScheduledRow {
+                id: post.id.clone(),
+                channel_id: post.channel_id.clone(),
+                channel,
+                root_id: post.root_id.clone(),
+                text: post.message.clone(),
+                files: self.unsent_files(&post.file_ids),
+                at: post.scheduled_at,
+                problem: not_posted(&post.error_code).map(str::to_owned),
+            });
+        }
+        CoreEvent::Scheduled { rows }
+    }
+
+    /// The files of a message that is not sent yet. The server is asked for
+    /// those the phone does not know.
+    fn unsent_files(&mut self, ids: &[String]) -> Vec<DraftFile> {
+        let unknown: Vec<String> = ids
+            .iter()
+            .filter(|id| !self.uploaded.contains_key(*id))
+            .filter(|id| self.files_asked.insert((*id).clone()))
+            .cloned()
+            .collect();
         if !unknown.is_empty() {
             self.sync.send(Request::FileInfos { file_ids: unknown });
         }
-        rows.sort_by_key(|row| std::cmp::Reverse(row.at));
-        CoreEvent::Drafts { rows }
+        let files = ids.iter().map(|id| self.uploaded_file(id));
+        files
+            .map(|file| DraftFile {
+                image: is_picture(&file).then(|| image_tile(&file)),
+                id: file.id,
+                name: file.name,
+            })
+            .collect()
     }
 
     fn know_archived(&mut self, channels: &[Channel]) {
@@ -2607,6 +2667,7 @@ impl State {
             presence: None,
             status: user.custom_status().as_ref().and_then(status_line),
             has_statuses: self.me.has_statuses,
+            can_schedule: self.me.can_schedule,
             longest_message: self.me.longest_message,
             server: self.me.server.clone(),
         };
@@ -3278,6 +3339,22 @@ fn device(session: &SignIn) -> Device {
 /// What to tell the user when something they asked for did not happen.
 fn action_done((post_id, action_id): (String, String)) -> CoreEvent {
     CoreEvent::ActionDone { post_id, action_id }
+}
+
+/// Why the server could not send a scheduled message, from its name for it,
+/// in the words of Mattermost's own apps.
+pub fn not_posted(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "" => return None,
+        "channel_archived" => "The channel is archived.",
+        "channel_not_found" => "The channel was deleted.",
+        "user_missing" | "user_deleted" => "That account was deleted.",
+        "no_channel_permission" => "You don't have permission to post there.",
+        "no_channel_member" => "You're no longer in the channel.",
+        "thread_deleted" => "The thread was deleted.",
+        "unable_to_send" | "invalid_post" => "The server couldn't post it.",
+        _ => "Couldn't send",
+    })
 }
 
 fn failure(error: &CommandError) -> String {

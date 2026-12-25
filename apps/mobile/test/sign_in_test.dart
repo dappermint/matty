@@ -5,9 +5,11 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2_platform_interface/flutter_web_auth_2_platform_interface.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matty/commands.dart';
 import 'package:matty/conversation.dart';
@@ -16,10 +18,12 @@ import 'package:matty/core.dart';
 import 'package:matty/files.dart';
 import 'package:matty/home.dart';
 import 'package:matty/integrations.dart';
+import 'package:matty/later.dart';
 import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
 import 'package:matty/sign_in.dart';
+import 'package:matty/src/rust/api/rows.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
@@ -295,6 +299,201 @@ void main() {
     await waitFor(tester, () => core.draft('town', '') == null);
     expect(find.byType(AttachedFiles), findsNothing);
     core.dispose();
+  });
+
+  testWidgets('a message is sent later, changed, sent now and deleted', (tester) async {
+    await begin(tester);
+    server.schedules = true;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    final box = find.byType(TextField);
+    String written() => tester.widget<TextField>(box).controller!.text;
+    Future<void> later(String when) async {
+      await tester.longPress(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining(when));
+      // Not until all is still: Send turns while the server is asked.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    // There is nothing to send.
+    await tester.longPress(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(shows('Send later'), isFalse);
+
+    // A command runs now or not at all.
+    await tester.enterText(box, '/away');
+    await tester.pump();
+    await tester.longPress(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(shows('Send later'), isFalse);
+    expect(written(), '/away');
+
+    // What the server does not take stays.
+    await tester.enterText(box, 'Refused');
+    await tester.pump();
+    await later('Tomorrow at');
+    await waitFor(tester, () => shows('The server does not take this.'));
+    expect(written(), 'Refused');
+    expect(find.byIcon(LucideIcons.calendarClock), findsNothing);
+
+    final notes = File('${folder.path}/notes.txt');
+    await tester.runAsync(() => notes.writeAsString('Bring the plans.'));
+    core.attach('town', '', path: notes.path, name: 'notes.txt');
+    await waitFor(tester, () => core.attached('town', '').single.state is Transfer_Done);
+    await tester.enterText(box, 'Good morning');
+    await tester.pump();
+    await later('Tomorrow at');
+    await waitFor(tester, () => find.textContaining('Message scheduled').evaluate().isNotEmpty);
+    await waitFor(tester, () => written().isEmpty);
+    expect(find.byType(AttachedFiles), findsNothing);
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1, 9);
+    expect(server.scheduled.values.single, {
+      ...server.scheduled.values.single,
+      'channel_id': 'town',
+      'root_id': '',
+      'message': 'Good morning',
+      'scheduled_at': tomorrow.millisecondsSinceEpoch,
+      'file_ids': hasLength(1),
+    });
+    expect(find.textContaining('Message scheduled for tomorrow at 9:00'), findsOneWidget);
+    await tester.enterText(box, 'And lunch');
+    await tester.pump();
+    await later('In 1 hour');
+    await waitFor(tester, () => shows('2 scheduled messages in this channel.'));
+
+    await tester.tap(find.text('2 scheduled messages in this channel.'));
+    await tester.pumpAndSettle();
+    expect(shows('Scheduled (2)'), isTrue);
+    await waitFor(tester, () => shows('notes.txt'));
+    await tester.tap(find.text('Good morning'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Refused');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => shows('The server does not take this.'));
+    expect(shows('Edit message'), isTrue);
+    await tester.enterText(find.byType(TextField).last, 'Good morning, all');
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Another time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => shows('Good morning, all') && !shows('Edit message'));
+    final changed = server.scheduled.values.first;
+    expect(changed['message'], 'Good morning, all');
+    expect(changed['scheduled_at'], tomorrow.millisecondsSinceEpoch);
+
+    await tester.tap(find.text('Good morning, all'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send now'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send'));
+    await waitFor(tester, () => shows('Scheduled (1)') && server.scheduled.length == 1);
+    await waitFor(tester, () => core.channels['town']!.last.source == 'Good morning, all');
+
+    await tester.tap(find.text('And lunch'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await waitFor(tester, () => server.scheduled.isEmpty && !shows('And lunch'));
+    expect(find.textContaining('hold the send button'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(LucideIcons.calendarClock), findsNothing);
+    core.dispose();
+  });
+
+  testWidgets('scheduled messages say what is wrong, and fit large text', (tester) async {
+    await begin(tester);
+    server.planAhead();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Drafts') && core.loaded && core.scheduled.length == 3);
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    final semantics = tester.ensureSemantics();
+    await tester.pumpAndSettle();
+    Future<void> fits() async {
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      expect(tester.takeException(), isNull);
+    }
+
+    await tester.tap(find.text('Drafts'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text('Scheduled (3)')));
+    await tester.pumpAndSettle();
+    expect(shows("You don't have permission to post there."), isTrue);
+    await fits();
+    await tester.tap(find.text('Notes from the interview'));
+    await tester.pumpAndSettle();
+    await fits();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'Pick a time that is still ahead.');
+    await fits();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await _reveal(tester, 'Hiring');
+    await tester.tap(find.text('Hiring'));
+    await waitFor(tester, () => shows('A scheduled message was not sent.'));
+    await tester.enterText(find.byType(TextField), 'Hello');
+    await tester.pumpAndSettle();
+    await fits();
+    // As VoiceOver does it.
+    expect(
+      tester.getSemantics(find.byTooltip('Send')),
+      isSemantics(
+        tooltip: 'Send',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+        customActions: const [CustomSemanticsAction(label: 'Send later')],
+      ),
+    );
+    semantics.dispose();
+    core.dispose();
+  });
+
+  test('the times to send at are still ahead', () {
+    List<String> offered(DateTime now) => [
+      for (final (_, label) in sendTimes(now, (at) => '${at.hour}:${at.minute}')) label,
+    ];
+    // A Wednesday.
+    expect(offered(DateTime(2026, 11, 4, 9, 2)), [
+      'In 1 hour (10:5)',
+      'Today at 13:0',
+      'Today at 17:0',
+      'Tomorrow at 9:0',
+      'Monday at 9:0',
+    ]);
+    expect(offered(DateTime(2026, 11, 4, 16)), [
+      'In 1 hour (17:0)',
+      'Tomorrow at 9:0',
+      'Monday at 9:0',
+    ]);
+    // On a Sunday, Monday is tomorrow.
+    expect(offered(DateTime(2026, 11, 8, 18)), ['In 1 hour (19:0)', 'Tomorrow at 9:0']);
+    final monday = sendTimes(DateTime(2026, 11, 9, 18), (_) => '').last;
+    expect(monday, (DateTime(2026, 11, 16, 9), 'Next Monday at '));
   });
 
   testWidgets('a picture is changed and removed, and other people’s follow', (tester) async {
