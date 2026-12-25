@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'accounts.dart';
 import 'src/rust/api/account.dart' as rust;
 import 'src/rust/api/actions.dart' as rust;
+import 'src/rust/api/groups.dart' show GroupRow;
 import 'src/rust/api/integrations.dart' as rust;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/teams.dart' show JoinableTeam;
@@ -36,6 +37,7 @@ const _everything = TeamRights(
   manage: false,
   joinTeams: false,
   leave: false,
+  createGroups: false,
 );
 
 /// A channel on screen, or the thread that [root] starts there.
@@ -153,7 +155,11 @@ class MattyCore extends ChangeNotifier {
   final teamJoined = StreamController<String>.broadcast();
   final invited = StreamController<CoreEvent_Invited>.broadcast();
 
-  /// Who is in a channel or a team, and who can be added to a channel, by id.
+  /// The server's user groups, or null when it has none.
+  List<GroupRow>? groups;
+
+  /// Who is in a channel, a team or a user group, and who can be added to a
+  /// channel, by id.
   final members = <String, List<PersonRow>>{};
   final addable = <String, List<PersonRow>>{};
 
@@ -440,6 +446,7 @@ class MattyCore extends ChangeNotifier {
     rights = _everything;
     directory = null;
     joinable = null;
+    groups = null;
     invitable.clear();
     devices = null;
     away.clear();
@@ -601,6 +608,8 @@ class MattyCore extends ChangeNotifier {
         directory = event.rows;
       case CoreEvent_Members():
         members[event.channelId] = event.rows;
+      case CoreEvent_Groups():
+        groups = event.rows;
       case CoreEvent_JoinableTeams():
         joinable = event.rows;
       case CoreEvent_TeamJoined():

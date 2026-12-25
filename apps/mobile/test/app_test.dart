@@ -11,10 +11,12 @@ import 'package:matty/channels.dart';
 import 'package:matty/conversation.dart';
 import 'package:matty/core.dart';
 import 'package:matty/files.dart';
+import 'package:matty/groups.dart';
 import 'package:matty/home.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
 import 'package:matty/parts.dart';
+import 'package:matty/src/rust/api/groups.dart';
 import 'package:matty/src/rust/api/rows.dart';
 import 'package:matty/src/rust/api/you.dart';
 import 'package:matty/teams.dart';
@@ -466,6 +468,19 @@ void main() {
         const JoinByLinkScreen(),
         InviteScreen(core.teams.first),
         InviteByEmailScreen(core.teams.first),
+        const GroupsScreen(),
+        const GroupEditScreen(null),
+        const GroupScreen(
+          GroupRow(
+            id: 'group',
+            name: 'Everyone who reads books',
+            handle: 'everyone-who-reads-books',
+            people: 3,
+            custom: true,
+            mine: true,
+            archived: false,
+          ),
+        ),
       ]) {
         unawaited(
           Navigator.push(

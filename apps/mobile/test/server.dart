@@ -210,14 +210,26 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     return any.any(message.toLowerCase().contains);
   }
 
-  static Map<String, Object?> _group(String name) => {
-    'id': name,
-    'name': name,
-    'display_name': name,
-    'source': 'custom',
-    'allow_reference': true,
-    'delete_at': 0,
+  /// The same groups once someone asked for them, with who is in each.
+  late final userGroups = <String, (Map<String, Object?>, Set<String>)>{
+    for (final name in groups)
+      name: (
+        {
+          'id': name,
+          'name': name,
+          'display_name': name,
+          'source': 'custom',
+          'allow_reference': true,
+          'delete_at': 0,
+        },
+        {if (name == groups.first) 'ada', 'bea'},
+      ),
   };
+
+  List<Map<String, Object?>> _groupsWith([String? user]) => [
+    for (final (group, people) in userGroups.values)
+      if (user == null || people.contains(user)) {...group, 'member_count': people.length},
+  ];
 
   /// The channels Ada is in.
   final _channels = {
@@ -841,6 +853,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'EnforceMultifactorAuthentication': '$mfaRequired',
           'EnableUserAccessTokens': '$hasTokens',
           'EnableEmailInvitations': 'true',
+          'EnableCustomGroups': '${groups.isNotEmpty}',
           'EnableSignUpWithGitLab': 'true',
           'CollapsedThreads': 'default_on',
           'TeammateNameDisplay': namesHere,
@@ -855,8 +868,36 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         },
       ),
       ('GET', ['license', 'client']) => (200, {'IsLicensed': '${groups.isNotEmpty}'}),
-      ('GET', ['groups']) => (200, groups.map(_group).toList()),
-      ('GET', ['users', 'me', 'groups']) => (200, groups.take(1).map(_group).toList()),
+      ('GET', ['groups']) => (200, _groupsWith()),
+      ('GET', ['users', 'me', 'groups']) => (200, _groupsWith('ada')),
+      ('POST', ['groups']) => () {
+        final {'group': group as Map<String, Object?>, 'user_ids': people as List} =
+            body! as Map<String, Object?>;
+        final id = 'group${userGroups.length}';
+        userGroups[id] = ({...group, 'id': id, 'delete_at': 0}, {...people.cast<String>()});
+        return (201, userGroups[id]!.$1);
+      }(),
+      ('PUT', ['groups', final id, 'patch']) => () {
+        userGroups[id]!.$1.addAll(body! as Map<String, Object?>);
+        return (200, userGroups[id]!.$1);
+      }(),
+      ('GET', ['groups', final id, 'members']) => (
+        200,
+        {
+          'members': [for (final user in userGroups[id]!.$2) _user(user)],
+          'total_member_count': userGroups[id]!.$2.length,
+        },
+      ),
+      ('POST' || 'DELETE', ['groups', final id, 'members']) => () {
+        final ids = ((body! as Map<String, Object?>)['user_ids']! as List).cast<String>();
+        final people = userGroups[id]!.$2;
+        request.method == 'POST' ? people.addAll(ids) : people.removeAll(ids);
+        return (200, const <Object>[]);
+      }(),
+      ('DELETE', ['groups', final id]) || ('POST', ['groups', final id, 'restore']) => () {
+        userGroups[id]!.$1['delete_at'] = request.method == 'DELETE' ? 1 : 0;
+        return (200, done);
+      }(),
       ('GET', ['users', 'me']) => (200, {..._user('ada'), 'notify_props': ?settings}),
       ('PUT', ['users', 'me' || 'ada', 'patch']) => () {
         final change = body! as Map<String, Object?>;

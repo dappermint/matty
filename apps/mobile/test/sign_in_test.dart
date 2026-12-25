@@ -791,6 +791,100 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('user groups are opened, made, changed and archived', (tester) async {
+    await begin(tester);
+    server
+      ..groups = ['developers', 'sales']
+      ..say('cyd', 'design', 'Lunch for @developers is here.');
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded && core.groups != null);
+
+    // Its mention leads to who is in it.
+    await tester.tap(find.text('Design'));
+    await waitFor(
+      tester,
+      () => find.textContaining('Lunch for', findRichText: true).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    await tester.tapOnText(find.textRange.ofSubstring('@developers'));
+    await waitFor(tester, () => shows('Bea Ortiz') && shows('@developers'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Example'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('User groups'));
+    await tester.pumpAndSettle();
+    expect(shows('sales'), isTrue);
+    await tester.tap(find.text('Mine'));
+    await tester.pumpAndSettle();
+    expect(shows('sales'), isFalse);
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+
+    // Its mention follows its name, and has to be free.
+    await tester.tap(find.text('Create'));
+    await waitFor(tester, () => shows('Cyd Moreau'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Sales');
+    await tester.pump();
+    await tester.tap(find.text('Create'));
+    await tester.pump();
+    expect(shows('@sales is already taken.'), isTrue);
+    expect(shows('Pick at least one person.'), isTrue);
+    await tester.enterText(find.byType(TextField).first, 'Book club');
+    await tester.pump();
+    expect(shows('book-club'), isTrue);
+    expect(shows('Ada Lovelace'), isTrue);
+    await _reveal(tester, 'Cyd Moreau');
+    await tester.tap(find.text('Cyd Moreau'));
+    await tester.pump();
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    await waitFor(tester, () => shows('@book-club'));
+
+    await tester.tap(find.text('Book club'));
+    await waitFor(tester, () => shows('Cyd Moreau'));
+    await tester.pumpAndSettle();
+    Future<void> choose(String action) async {
+      await tester.tap(find.byTooltip('Group options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Join group');
+    await waitFor(tester, () => shows('Ada Lovelace'));
+    await choose('Edit group');
+    await waitFor(tester, () => core.people.isNotEmpty);
+    await tester.enterText(find.byType(TextField).first, 'Readers');
+    await _reveal(tester, 'Cyd Moreau');
+    await tester.tap(find.text('Cyd Moreau'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await waitFor(tester, () => shows('Readers') && !shows('Cyd Moreau'));
+    expect(server.userGroups['group2']!.$2, {'ada'});
+    expect(shows('@book-club'), isTrue);
+
+    await choose('Archive group');
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await waitFor(tester, () => shows('Archived') && !shows('Readers'));
+    await tester.tap(find.text('Archived'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Readers'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restore').last);
+    await tester.pumpAndSettle();
+    await waitFor(tester, () => !shows('Archived') && shows('Readers'));
+    core.dispose();
+  });
+
   testWidgets('pictures written into a message', (tester) async {
     final opened = <String>[];
     UrlLauncherPlatform.instance = _Launcher(opened.add);

@@ -1,6 +1,5 @@
 //! The bridge over the demo workspace, as Dart uses it but without Flutter.
 
-use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
@@ -543,10 +542,9 @@ fn a_thread_is_unfollowed() {
 }
 
 /// A server with one channel, `~launch`.
-fn known<'a>(keys: &'a MentionKeys, groups: &'a HashSet<String>) -> text::Known<'a> {
+fn known(keys: &MentionKeys) -> text::Known<'_> {
     text::Known {
         keys,
-        groups,
         is_custom: &|_| false,
         channel: &|name| (name == "launch").then(|| "Launch *2027*".to_owned()),
         emoticons: true,
@@ -558,7 +556,7 @@ fn messages_read_as_on_the_desktop() {
     let keys = MentionKeys::username("ada");
     // Each block on a line: bold in *stars*, each link in <angles>.
     let drawn = |message: &str| -> String {
-        let blocks = text::blocks(message, &known(&keys, &HashSet::new()), &|_, _| None);
+        let blocks = text::blocks(message, &known(&keys), &|_, _| None);
         let lines = blocks.iter().map(|block| match block {
             RichBlock::Paragraph { spans } => spans.iter().map(show).collect(),
             RichBlock::ListItem { marker, spans, .. } => {
@@ -596,10 +594,9 @@ fn what_mentions_the_user_is_marked() {
         groups: vec!["Developers".into()],
         ..Default::default()
     };
-    let groups = ["developers", "sales"].map(str::to_owned).into();
     // Each stretch marked for the user in [brackets], each link in <angles>.
     let drawn = |message: &str| -> String {
-        let blocks = text::blocks(message, &known(&keys, &groups), &|_, _| None);
+        let blocks = text::blocks(message, &known(&keys), &|_, _| None);
         let [RichBlock::Paragraph { spans }] = &blocks[..] else {
             panic!("one paragraph");
         };
@@ -624,7 +621,7 @@ fn what_mentions_the_user_is_marked() {
     );
     assert_eq!(
         drawn("@ada and @bea, @developers or @sales"),
-        "[<@ada>] and <@bea>, [@developers] or @sales"
+        "[<@ada>] and <@bea>, [<@developers>] or <@sales>"
     );
     assert_eq!(drawn("@channel"), "@channel", "turned off in the settings");
     // Words inside names, links and code stay part of them.
@@ -666,7 +663,7 @@ fn pictures_stand_between_the_lines() {
     let blocks = |message: &str| {
         let picture = |url: &str, asked: Option<&ImageDimensions>| written_image(url, asked, &post);
         let keys = MentionKeys::username("ada");
-        text::blocks(message, &known(&keys, &HashSet::new()), &picture)
+        text::blocks(message, &known(&keys), &picture)
     };
     let lines = |message: &str| drawn(&blocks(message));
     assert_eq!(

@@ -1,6 +1,7 @@
 //! What the app draws. Everything is ready to show: names are resolved,
 //! Markdown is parsed, and emoji are characters.
 
+use super::groups::GroupRow;
 use super::integrations::{CardAction, Choice, Form, FormProblem};
 use super::sections::SectionSort;
 use super::teams::JoinableTeam;
@@ -214,10 +215,10 @@ pub enum CoreEvent {
         /// The channels, with the archived ones the server lists.
         rows: Vec<OpenChannel>,
     },
-    /// Who is in a channel, after `load_members`, or in a team, after
-    /// `load_team_people`.
+    /// Who is in a channel, after `load_members`, in a team, after
+    /// `load_team_people`, or in a user group, after `load_group_people`.
     Members {
-        /// The channel or the team.
+        /// The channel, the team or the group.
         channel_id: String,
         /// Everyone in it, by name.
         rows: Vec<PersonRow>,
@@ -228,6 +229,11 @@ pub enum CoreEvent {
         channel_id: String,
         /// The people, by name.
         rows: Vec<PersonRow>,
+    },
+    /// The server's user groups, when it has any or can have them.
+    Groups {
+        /// The groups, by name.
+        rows: Vec<GroupRow>,
     },
     /// The teams the user can join, after `browse_teams`.
     JoinableTeams {
@@ -430,6 +436,8 @@ pub struct TeamRights {
     pub join_teams: bool,
     /// Leave it.
     pub leave: bool,
+    /// Make user groups, on the whole server.
+    pub create_groups: bool,
 }
 
 /// A device the user is signed in on.
@@ -1150,6 +1158,11 @@ pub enum LinkStep {
     Search {
         /// What to search for.
         terms: String,
+    },
+    /// Show who is in a user group.
+    Group {
+        /// The group.
+        group: GroupRow,
     },
     /// Wait for `CoreEvent::Linked`.
     Wait,

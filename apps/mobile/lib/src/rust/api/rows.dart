@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'groups.dart';
 import 'integrations.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -882,10 +883,10 @@ sealed class CoreEvent with _$CoreEvent {
     required List<OpenChannel> rows,
   }) = CoreEvent_Directory;
 
-  /// Who is in a channel, after `load_members`, or in a team, after
-  /// `load_team_people`.
+  /// Who is in a channel, after `load_members`, in a team, after
+  /// `load_team_people`, or in a user group, after `load_group_people`.
   const factory CoreEvent.members({
-    /// The channel or the team.
+    /// The channel, the team or the group.
     required String channelId,
 
     /// Everyone in it, by name.
@@ -900,6 +901,12 @@ sealed class CoreEvent with _$CoreEvent {
     /// The people, by name.
     required List<PersonRow> rows,
   }) = CoreEvent_Addable;
+
+  /// The server's user groups, when it has any or can have them.
+  const factory CoreEvent.groups({
+    /// The groups, by name.
+    required List<GroupRow> rows,
+  }) = CoreEvent_Groups;
 
   /// The teams the user can join, after `browse_teams`.
   const factory CoreEvent.joinableTeams({
@@ -1378,6 +1385,12 @@ sealed class LinkStep with _$LinkStep {
     /// What to search for.
     required String terms,
   }) = LinkStep_Search;
+
+  /// Show who is in a user group.
+  const factory LinkStep.group({
+    /// The group.
+    required GroupRow group,
+  }) = LinkStep_Group;
 
   /// Wait for `CoreEvent::Linked`.
   const factory LinkStep.wait() = LinkStep_Wait;
@@ -2359,6 +2372,9 @@ class TeamRights {
   /// Leave it.
   final bool leave;
 
+  /// Make user groups, on the whole server.
+  final bool createGroups;
+
   const TeamRights({
     required this.browse,
     required this.createPublic,
@@ -2367,6 +2383,7 @@ class TeamRights {
     required this.manage,
     required this.joinTeams,
     required this.leave,
+    required this.createGroups,
   });
 
   @override
@@ -2377,7 +2394,8 @@ class TeamRights {
       invite.hashCode ^
       manage.hashCode ^
       joinTeams.hashCode ^
-      leave.hashCode;
+      leave.hashCode ^
+      createGroups.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2390,7 +2408,8 @@ class TeamRights {
           invite == other.invite &&
           manage == other.manage &&
           joinTeams == other.joinTeams &&
-          leave == other.leave;
+          leave == other.leave &&
+          createGroups == other.createGroups;
 }
 
 /// A team the user can switch to.

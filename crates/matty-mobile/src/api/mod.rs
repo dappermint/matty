@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod actions;
+pub mod groups;
 pub mod integrations;
 pub mod rows;
 pub mod sections;

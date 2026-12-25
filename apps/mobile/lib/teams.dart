@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'channels.dart';
 import 'core.dart';
 import 'form.dart';
+import 'groups.dart';
 import 'lists.dart';
 import 'parts.dart';
 import 'src/rust/api/rows.dart';
@@ -24,11 +25,13 @@ void _say(BuildContext context, String text) => ScaffoldMessenger.of(context)
 
 /// What the user may do with the open team, for its menu.
 List<(IconData, String, VoidCallback)> teamActions(BuildContext context, TeamTab team) {
-  final rights = Core.of(context).rights;
+  final MattyCore(:rights, :groups) = Core.of(context);
   return [
     (LucideIcons.checkCheck, 'Mark all as read', () => _readAll(context, team)),
     (LucideIcons.users, 'People', () => _openPeople(context, team)),
     if (rights.invite) (LucideIcons.userPlus, 'Invite people', () => _openInvite(context, team)),
+    if (groups != null)
+      (LucideIcons.atSign, 'User groups', () => _push(context, const GroupsScreen())),
     if (rights.joinTeams) (LucideIcons.plus, 'Join another team', () => openJoinTeam(context)),
     if (rights.leave) (LucideIcons.logOut, 'Leave team', () => _leave(context, team)),
   ];
@@ -355,7 +358,10 @@ class _InviteScreenState extends State<InviteScreen> with Waits {
       if (!mounted || !_adding) return;
       final added = done.sent == 1 ? '1 person added' : '${done.sent} people added';
       _say(context, [if (done.sent > 0) added, ...done.refused].join('\n'));
-      Navigator.pop(context);
+      // Also closes the screen for emails, if it was opened meanwhile.
+      Navigator.of(context)
+        ..popUntil((route) => route == ModalRoute.of(context))
+        ..pop();
     });
   }
 

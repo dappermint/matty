@@ -116,6 +116,7 @@ impl State {
             manage: self.roles.is_known_in_team(&self.team) && allow("manage_team"),
             join_teams: !self.demo && rules.primary.is_none(),
             leave: !self.demo && !is_primary,
+            create_groups: self.groups.can_create,
         }
     }
 

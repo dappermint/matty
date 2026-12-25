@@ -5,6 +5,7 @@
 //! app's (`matty-app/src/live.rs`). They move to a crate both apps share; see
 //! `docs/mobile.md`.
 
+mod groups;
 pub mod sections;
 mod teams;
 
@@ -224,7 +225,7 @@ fn open(
                 ..MentionKeys::username(&me.username)
             },
             keys_known: files.is_none(),
-            groups: HashSet::new(),
+            groups: groups::Groups::default(),
             me: Me {
                 has_statuses: true,
                 server: account::host(&server).to_owned(),
@@ -890,7 +891,12 @@ impl Session {
                     terms: format!("#{tag}"),
                 };
             }
-            LinkTarget::User(username) => LinkQuery::User { username },
+            LinkTarget::User(username) => {
+                if let Some(group) = state.groups.named(&username) {
+                    return LinkStep::Group { group };
+                }
+                LinkQuery::User { username }
+            }
             LinkTarget::Channel { team, name } => LinkQuery::Channel {
                 team_id: team
                     .and_then(|team| {
@@ -1119,8 +1125,7 @@ struct State {
     /// What mentions the user, and whether their settings said so.
     keys: MentionKeys,
     keys_known: bool,
-    /// The names of all groups that can be mentioned.
-    groups: HashSet<String>,
+    groups: groups::Groups,
     /// The server's address, for links to its messages.
     server: String,
     /// The made-up workspace, with no server behind it.
@@ -1300,10 +1305,6 @@ impl State {
                     let named = groups
                         .iter()
                         .filter(|group| !group.name.is_empty() && group.delete_at == 0);
-                    self.groups = named
-                        .clone()
-                        .map(|group| group.name.to_lowercase())
-                        .collect();
                     self.know_keys(MentionKeys {
                         groups: named
                             .filter(|group| mine.contains(&group.id))
@@ -1311,8 +1312,12 @@ impl State {
                             .collect(),
                         ..self.keys.clone()
                     });
+                    events.push(self.know_groups(groups, &mine));
                     names = true;
                 }
+                ChangeSet::GroupMembers {
+                    group_id, members, ..
+                } => events.push(self.group_people(group_id, &members)),
                 ChangeSet::Me(user) => {
                     self.know_me(&user);
                     about.extend(self.open.keys().cloned());
@@ -1393,6 +1398,7 @@ impl State {
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
                     self.synced_profile = server.synced_profile;
                     self.team_rules.know_server(&server);
+                    self.groups.can_create = server.custom_groups;
                     self.password_rules = server.password_rules;
                     self.offers_mfa = (server.mfa, server.mfa_required);
                     self.offers_tokens = server.access_tokens;
@@ -2413,7 +2419,6 @@ impl State {
         let is_custom = |name: &str| self.is_custom_emoji(name);
         let known = text::Known {
             keys: &self.keys,
-            groups: &self.groups,
             is_custom: &is_custom,
             channel: &|name| self.channel_called(name, post),
             emoticons: self.emoticons,
