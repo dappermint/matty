@@ -9,6 +9,10 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-25
+
+Matty no longer freezes on code made to be slow to color, small pictures are sharp again, and the web app comes back when the browser's graphics crash. It is also much faster when you are in many channels or a message holds a big table.
+
 ### Changed
 
 - The sidebar is much faster when you are in many channels: it draws the channels in view instead of all of them. With 300 channels, moving over it, scrolling it and Alt+Up and Alt+Down no longer lag.
@@ -21,6 +25,7 @@ Fixed, Removed.
 
 - On Linux with Wayland, Matty's window no longer freezes when the graphics driver resets.
 - A message's action bar no longer stays shown after you scroll with the pointer resting on it.
+- The web app comes back by itself when the browser's graphics crash. The page stayed blank until you reloaded it.
 - Copy in a text field takes that field's selection.
 - A message with code made to be slow to color can no longer freeze Matty for seconds. The part that takes too long stays plain.
 - Clicking a slider or radio button with the mouse no longer draws the keyboard focus ring.
@@ -28,6 +33,8 @@ Fixed, Removed.
 - Custom emoji are sharp again with a larger text size and when you point at them.
 - Attaching a file from a network folder that doesn't say how long its files are no longer sends an empty file.
 - A misspelled @mention in a thread reply now asks **Did you mean @…?** before it goes, as in the channel. Threads and channels in their own window ask too.
+- Starting to edit another message, or going to another channel, no longer loses what you typed in the edit you left. Editing that message again goes on from there, until you quit Matty.
+- A saved settings file no longer includes choices about one server's channels, teams and threads, such as muted threads, which mean nothing on another server.
 
 ## [1.3.1] - 2026-12-25
 
@@ -1529,7 +1536,8 @@ karyalabs organization.
 The beta 3 review fixes (#612). Earlier betas: see the
 [GitHub releases](https://github.com/karyalabs/matty/releases).
 
-[Unreleased]: https://github.com/karyalabs/matty/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/karyalabs/matty/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/karyalabs/matty/releases/tag/v1.3.2
 [1.3.1]: https://github.com/karyalabs/matty/releases/tag/v1.3.1
 [1.3.0]: https://github.com/karyalabs/matty/releases/tag/v1.3.0
 [1.2.0]: https://github.com/karyalabs/matty/releases/tag/v1.2.0

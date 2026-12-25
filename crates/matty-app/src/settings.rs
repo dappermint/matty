@@ -1013,27 +1013,27 @@ settings! {
     unguarded_channels: Vec<String>, local;
     /// Channels that stay unread when opened, until marked read, by
     /// channel id (#1852).
-    keep_unread: Vec<String>;
+    keep_unread: Vec<String>, local;
     /// Channels whose header changes notify, by channel id (#2032).
-    header_watch: Vec<String>;
+    header_watch: Vec<String>, local;
     /// Channels where someone joining notifies, by channel id (#2036).
-    join_watch: Vec<String>;
+    join_watch: Vec<String>, local;
     /// Teams muted for the user, by id (#1855): no unread mark, and only
     /// mentions notify.
-    muted_teams: Vec<String>;
+    muted_teams: Vec<String>, local;
     /// For a while only this channel notifies (#1898): its id, its name,
     /// and when that ends, in Unix milliseconds.
-    notify_only: Option<(String, String, i64)>;
+    notify_only: Option<(String, String, i64)>, local;
     /// Channels where the user's keywords don't notify, by channel id
     /// (#1672).
     keywords_ignored: Vec<String>, local;
     /// Channels that notify at most once every
     /// [`crate::main_window::NOTIFY_SPACING_MINUTES`], by channel id
     /// (#1711).
-    notify_spaced: Vec<String>;
+    notify_spaced: Vec<String>, local;
     /// Followed threads whose replies don't notify, by root post id,
     /// newest last, at most [`MUTED_THREADS`] (#1720).
-    muted_threads: Vec<String>;
+    muted_threads: Vec<String>, local;
     /// Channels whose bot and integration posts the user hid, by channel
     /// id (#1678).
     integrations_hidden: Vec<String>, local;
@@ -1075,7 +1075,7 @@ settings! {
     /// Channels whose link previews start collapsed, whatever
     /// [`collapse_previews`](Self::collapse_previews) says, by channel id
     /// (#1718).
-    previews_collapsed_in: Vec<String>;
+    previews_collapsed_in: Vec<String>, local;
     /// Saved replies pinned to a channel, first in its picker: channel id
     /// to the replies' slots, in the order pinned (#1681).
     reply_pins: std::collections::BTreeMap<String, Vec<i64>>, local;
@@ -2288,6 +2288,23 @@ mod tests {
         assert!(!taken.launch_at_login);
         assert!(taken.click_to_reply);
         assert!(taken.emoji_usage.is_empty());
+        // Nor do choices about one server's channels, teams and threads:
+        // the file leaves them out, and a file from an older Matty that
+        // has them doesn't replace this computer's.
+        let ids = |id: &str| Settings {
+            keep_unread: vec![id.into()],
+            header_watch: vec![id.into()],
+            join_watch: vec![id.into()],
+            muted_teams: vec![id.into()],
+            notify_only: Some((id.into(), "Incident".into(), 5_000)),
+            notify_spaced: vec![id.into()],
+            muted_threads: vec![id.into()],
+            previews_collapsed_in: vec![id.into()],
+            ..Settings::default()
+        };
+        assert_eq!(ids("theirs").portable(), Settings::default().portable());
+        assert!(!export_text(&ids("theirs")).contains("theirs"));
+        assert_eq!(ids("mine").with_imported(ids("theirs")), ids("mine"));
         // A style file, or any other JSON, is not an export.
         assert!(import_text("{}").is_none());
         assert!(import_text("{\"name\": \"Dusk\"}").is_none());

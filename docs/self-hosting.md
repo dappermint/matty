@@ -224,6 +224,7 @@ about them reaches the machine that serves Matty's files.
 | "Can't reach chat.example.com" at sign-in | At its own address: the two Mattermost settings, spelled exactly like the address in the browser, with `https://` and no slash at the end. Next to Mattermost: `MATTY_SERVER` must be the same address as the page's. |
 | Mattermost's own page, or a 404, at `/matty/` | The proxy still sends the folder to Mattermost. Reload its configuration, and check that the `location` is in the right `server` block. |
 | "Matty can't draw in this browser" | The browser has no WebGL 2: turn on hardware acceleration in its settings. |
+| "The browser's graphics stopped working" | The browser's graphics process crashed and Matty couldn't start drawing again. Reload the page with the browser's own reload button. Chrome keeps graphics from a page after two crashes in two minutes, until it is reloaded that way. |
 | Matty asks for a server address | `config.json` isn't there or isn't valid JSON. Open `https://chat.example.com/matty/config.json` to see what is served. |
 
 Still stuck? [Open an issue](https://github.com/karyalabs/matty/issues/new/choose)

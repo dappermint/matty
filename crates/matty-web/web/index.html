@@ -12,7 +12,7 @@
       html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #f4f5f7; }
       @media (prefers-color-scheme: dark) { html, body { background: #111214; } }
       canvas { display: block; width: 100%; height: 100%; outline: 0; touch-action: none; }
-      #loading { position: fixed; inset: 0; display: grid; place-items: center;
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; background: inherit;
         font: 14px/1.4 system-ui, sans-serif; color: #6b7280; padding: 24px; text-align: center; }
       #loading[hidden] { display: none; }
     </style>
@@ -115,10 +115,14 @@
         // renderer's error; say what to do instead, and keep the error for
         // the console.
         let graphicsFailed = false;
-        new MutationObserver((records, observer) => {
+        // Graphics the browser takes away later, as when its graphics process
+        // crashes, GPUI brings back by itself. Its <p> for that comes when it
+        // can't, and goes once it did.
+        const LOST = "Browser graphics were lost";
+        new MutationObserver((records) => {
           for (const node of records.flatMap((record) => [...record.addedNodes])) {
-            if (node.nodeName === "P" && node.textContent.startsWith("Failed to initialize browser graphics")) {
-              observer.disconnect();
+            if (node.nodeName !== "P") continue;
+            if (node.textContent.startsWith("Failed to initialize browser graphics")) {
               graphicsFailed = true;
               console.error(node.textContent);
               node.hidden = true;
@@ -126,7 +130,19 @@
                 "Matty can't draw in this browser: it needs WebGL 2 or WebGPU. " +
                 "Turn on hardware acceleration in the browser's settings, or try another browser.";
               loading.hidden = false;
+            } else if (node.textContent.startsWith(LOST)) {
+              node.hidden = true;
+              // Not a Reload button: after two crashes in two minutes Chrome
+              // keeps graphics from the page, and only its own reload ends that.
+              loading.textContent =
+                "The browser's graphics stopped working, so Matty can't draw. Reload the page " +
+                "with the browser's reload button or Ctrl+R (Cmd+R on a Mac). " +
+                "If that doesn't help, restart the browser.";
+              loading.hidden = false;
             }
+          }
+          for (const node of records.flatMap((record) => [...record.removedNodes])) {
+            if (node.nodeName === "P" && node.textContent.startsWith(LOST)) loading.hidden = true;
           }
         }).observe(document.body, { childList: true });
         // The app keeps its settings and session in localStorage, which

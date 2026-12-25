@@ -1,7 +1,7 @@
 {
   "upstream": "https://github.com/zed-industries/gpui.git",
   "commit": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
-  "tree": "aef50c2780a8c57d3885f3b74872f1eb6bf9d496",
+  "tree": "96290964ee14f3f45d9e910dff64e0e381ea68ec",
   "patches": [
     "01-apple-video.patch",
     "02-scoped-redraw.patch",
@@ -29,6 +29,7 @@
     "24-shrink-frame-buffers.patch",
     "25-bound-line-cache.patch",
     "26-focus-moved-while-drawing.patch",
-    "27-recover-lost-device-wayland.patch"
+    "27-recover-lost-device-wayland.patch",
+    "28-web-graphics-recovery.patch"
   ]
 }

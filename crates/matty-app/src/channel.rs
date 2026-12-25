@@ -4514,6 +4514,7 @@ impl ChannelView {
         self.day_hovered = false;
         self._day_hide = None;
         self.unseen = 0;
+        self.keep_edit(cx);
         self.editing = None;
         // Open at the "New messages" line when there is one, as Mattermost
         // does, so nothing unread scrolls past; the pill leads to the end.
@@ -5634,7 +5635,13 @@ impl ChannelView {
 
     /// Leaves the edit of a post that went, and draws without them.
     fn posts_gone(&mut self, ids: &[SharedString], cx: &mut Context<Self>) {
-        self.editing.take_if(|editing| ids.contains(&editing.post));
+        if let Some(editing) = &self.editing
+            && ids.contains(&editing.post)
+        {
+            // It may be back with its page.
+            self.keep_edit(cx);
+            self.editing = None;
+        }
         self.refresh_find();
         self.notify_posts(cx);
     }
@@ -12658,6 +12665,52 @@ mod tests {
             });
             assert_eq!(edit(cx), typed);
         }
+    }
+
+    /// An edit left for another message or channel goes on where it was;
+    /// Escape lets the text go, and a message changed since on another
+    /// device shows its new text.
+    #[gpui_kit::test]
+    fn an_edit_left_for_another_keeps_its_text(cx: &mut TestAppContext) {
+        use crate::fields::TextEntity as _;
+        let mine = |id: &str| Post {
+            mine: true,
+            ..post(id, "Today")
+        };
+        let (view, cx) = open(small(vec![mine("p1"), mine("p2")]), cx);
+        let edit = |id: &str, cx: &mut VisualTestContext| {
+            view.update_in(cx, |view, window, cx| {
+                view.start_edit(id.to_owned().into(), window, cx);
+                let editing = view.editing.as_ref().unwrap();
+                assert_eq!(editing.post, id);
+                editing.composer.read(cx).value(cx).to_string()
+            })
+        };
+        let type_text = |text: &str, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                let composer = view.read(cx).editing.as_ref().unwrap().composer.clone();
+                composer.set_text(text, window, cx);
+            });
+        };
+        assert_eq!(edit("p1", cx), "hi");
+        type_text("hi and more", cx);
+        assert_eq!(edit("p2", cx), "hi");
+        assert_eq!(edit("p1", cx), "hi and more");
+        // Another channel, and back.
+        view.update_in(cx, |view, window, cx| {
+            view.set_model(None, window, cx);
+            view.set_model(Some(small(vec![mine("p1"), mine("p2")])), window, cx);
+        });
+        assert_eq!(edit("p1", cx), "hi and more");
+        view.update_in(cx, |view, window, cx| view.cancel_edit(window, cx));
+        assert_eq!(edit("p1", cx), "hi");
+        // Changed elsewhere meanwhile.
+        type_text("hi and more", cx);
+        edit("p2", cx);
+        view.update(cx, |view, cx| {
+            view.mutate_post(&"p1".into(), |post| post.body = "hello".into(), cx)
+        });
+        assert_eq!(edit("p1", cx), "hello");
     }
 
     /// An edit that cannot be saved yet says why and stays open, and one
