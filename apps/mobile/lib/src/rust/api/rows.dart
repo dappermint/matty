@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'commands.dart';
 import 'integrations.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -775,6 +776,37 @@ sealed class CoreEvent with _$CoreEvent {
     /// The choices.
     required List<Choice> choices,
   }) = CoreEvent_FormChoices;
+
+  /// The commands for what is in a box, now that the server has added its
+  /// own.
+  const factory CoreEvent.commands({
+    /// The channel.
+    required String channelId,
+
+    /// The thread, or empty.
+    required String rootId,
+
+    /// What was in the box.
+    required String text,
+
+    /// The commands.
+    required List<CommandRow> rows,
+  }) = CoreEvent_Commands;
+
+  /// The server ran a command, or did not.
+  const factory CoreEvent.commandRan({
+    /// The channel.
+    required String channelId,
+
+    /// The thread, or empty.
+    required String rootId,
+
+    /// Why not, in the server's words.
+    String? problem,
+
+    /// A link to follow now, or empty.
+    required String goto,
+  }) = CoreEvent_CommandRan;
 
   /// What `search` found.
   const factory CoreEvent.found({

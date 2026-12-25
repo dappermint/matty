@@ -135,6 +135,11 @@ impl Interactive {
     pub fn press(&mut self, post_id: &str, action_id: &str, channel: &str, team: &str) {
         self.waiting
             .push((post_id.to_owned(), action_id.to_owned()));
+        self.at(channel, team);
+    }
+
+    /// Notes where the user is, for the form that opens next.
+    pub fn at(&mut self, channel: &str, team: &str) {
         self.place = (channel.to_owned(), team.to_owned());
     }
 
