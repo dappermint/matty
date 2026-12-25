@@ -91,15 +91,16 @@ Future<void> showNewest({required String channelId}) =>
 /// in seconds, for terms such as `on:2026-12-24`.
 Future<void> search({
   required String terms,
-  required int page,
   required int utcOffset,
   required bool allTeams,
 }) => RustLib.instance.api.crateApiActionsSearch(
   terms: terms,
-  page: page,
   utcOffset: utcOffset,
   allTeams: allTeams,
 );
+
+/// Asks for the next page of what `search` found, also after that failed.
+Future<void> searchMore() => RustLib.instance.api.crateApiActionsSearchMore();
 
 /// Loads the messages the user saved, which arrive as `CoreEvent::Saved`.
 Future<void> loadSaved() => RustLib.instance.api.crateApiActionsLoadSaved();

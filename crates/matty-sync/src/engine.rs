@@ -3729,6 +3729,7 @@ impl Engine {
             Loaded::Search {
                 terms,
                 page,
+                all_teams,
                 mut posts,
                 more,
                 files,
@@ -3756,6 +3757,7 @@ impl Engine {
                 dirty.direct.push(ChangeSet::Search {
                     terms,
                     page,
+                    all_teams,
                     posts: Arc::from(posts),
                     more,
                     files: Arc::from(files),
@@ -4164,6 +4166,27 @@ impl Engine {
                 react_locally(self.store.conn(), &reaction, !added, dirty)?;
                 let action = reaction_action(added);
                 dirty.refused(action, reaction.post_id, error);
+            }
+            Loaded::SearchFailed {
+                terms,
+                page,
+                all_teams,
+                error,
+            } => {
+                let action = "search";
+                dirty.direct.push(ChangeSet::SearchFailed {
+                    error: match error {
+                        None => CommandError::Offline { action },
+                        Some(error) => CommandError::Server {
+                            action,
+                            target: terms.clone(),
+                            error,
+                        },
+                    },
+                    terms,
+                    page,
+                    all_teams,
+                });
             }
             Loaded::WriteFailed {
                 action,
@@ -5039,6 +5062,7 @@ fn cached_search(
     Ok(ChangeSet::Search {
         terms,
         page,
+        all_teams: team_id.is_none(),
         more: found.len() == per_page,
         posts: Arc::from(found),
         files: Arc::default(),

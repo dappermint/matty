@@ -51,6 +51,7 @@ mod mentions;
 mod search;
 
 use mentions::Mentioned;
+use search::Found;
 
 /// The demo workspace the web demo also opens.
 const DEMO: &[u8] = include_bytes!("../../matty-web/demo/demo.sqlite");
@@ -684,23 +685,6 @@ impl Session {
         }
     }
 
-    pub fn search(&self, terms: String, page: u32, time_zone_offset: i32, all_teams: bool) {
-        let mut state = lock(&self.state);
-        if page == 0 {
-            state.found = Found {
-                terms: terms.clone(),
-                ..Found::default()
-            };
-        }
-        self.send(Command::Search {
-            team_id: state.team.clone(),
-            terms,
-            time_zone_offset,
-            page,
-            all_teams,
-        });
-    }
-
     pub fn load_files(&self, channel_id: String) {
         self.send(Request::ChannelFiles {
             team_id: lock(&self.state).team.clone(),
@@ -1055,16 +1039,6 @@ struct FollowedLink {
     query: LinkQuery,
     /// The message it names, or empty.
     post_id: String,
-}
-
-/// What the user searches for and what came of it.
-#[derive(Default)]
-struct Found {
-    terms: String,
-    posts: Vec<Post>,
-    files: Arc<[FileInfo]>,
-    more: bool,
-    problem: Option<String>,
 }
 
 /// People being added to a channel or removed from it.
@@ -1510,27 +1484,25 @@ impl State {
                     events.push(CoreEvent::Directory { rows });
                 }
                 ChangeSet::ChannelReady { channel_id } => self.ready.push(channel_id),
-                ChangeSet::Failed(error) if error.action() == Some("search") => {
-                    self.found.problem = Some(failure(&error));
-                    found = true;
-                }
+                ChangeSet::SearchFailed {
+                    terms,
+                    page,
+                    all_teams,
+                    error,
+                } => found |= self.found.fail(&terms, page, all_teams, failure(&error)),
+                // `SearchFailed` said which.
+                ChangeSet::Failed(error) if error.action() == Some("search") => {}
                 ChangeSet::Search {
                     terms,
                     page,
+                    all_teams,
                     posts,
                     more,
                     files,
                     archived,
-                    ..
-                } if terms == self.found.terms => {
+                } if self.found.awaits(&terms, page, all_teams) => {
                     self.know_archived(&archived);
-                    if page == 0 {
-                        self.found.posts.clear();
-                        // Only the first page has them.
-                        self.found.files = files;
-                    }
-                    self.found.posts.extend(posts.iter().cloned());
-                    self.found.more = more;
+                    self.found.take(&posts, files, more);
                     found = true;
                 }
                 ChangeSet::Channel { channel, member } => {
@@ -1977,7 +1949,9 @@ impl State {
                 terms: self.found.terms.clone(),
                 rows: self.listed(&self.found.posts.clone()),
                 files: self.found_files(&self.found.files.clone()),
+                pages: self.found.pages,
                 more: self.found.more,
+                more_failed: self.found.more_failed,
                 problem: self.found.problem.clone(),
             });
         }

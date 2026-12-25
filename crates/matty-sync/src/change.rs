@@ -423,6 +423,8 @@ pub enum ChangeSet {
         terms: String,
         /// Which page of results, from 0.
         page: u32,
+        /// Whether every team was searched.
+        all_teams: bool,
         /// The posts that matched on this page.
         posts: Arc<[Post]>,
         /// A full page came back, so another may follow.
@@ -432,6 +434,19 @@ pub enum ChangeSet {
         /// The archived channels among the results' channels: the sidebar
         /// no longer lists them, so this names them.
         archived: Arc<[matty_api::models::Channel]>,
+    },
+    /// A page of a [`Command::Search`](crate::Command::Search) that did not
+    /// load, for a view that asks for others meanwhile.
+    /// [`ChangeSet::Failed`] with the action `search` follows it.
+    SearchFailed {
+        /// What was searched for.
+        terms: String,
+        /// Which page, from 0.
+        page: u32,
+        /// Whether every team was searched.
+        all_teams: bool,
+        /// Why.
+        error: CommandError,
     },
     /// A channel's newest posts, oldest first: the answer to
     /// [`Command::Peek`](crate::Command::Peek). Their authors come ahead in

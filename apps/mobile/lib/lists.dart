@@ -160,9 +160,9 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _everywhere = false;
   final _only = <_Only>{};
 
-  /// The next page to ask for, and how many rows there were when it was.
-  int _page = 0;
-  int _askedAt = -1;
+  /// How many pages there were when the user asked for more, although what
+  /// they are narrowed to may not be in the next one.
+  int _askedAt = 0;
 
   static String get _today => _iso(DateTime.now());
   static String _iso(DateTime day) => day.toIso8601String().substring(0, 10);
@@ -191,9 +191,14 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// Asks for the first page.
   void _again() {
-    _page = 0;
-    _askedAt = -1;
-    _ask();
+    _askedAt = 0;
+    // The same words may have been looked for elsewhere.
+    Core.read(context).found = null;
+    rust.search(
+      terms: _terms,
+      utcOffset: DateTime.now().timeZoneOffset.inSeconds,
+      allTeams: _everywhere,
+    );
   }
 
   /// Puts [text] in the box, and searches for it when it is [whole].
@@ -221,19 +226,6 @@ class _SearchScreenState extends State<SearchScreen> {
     _box.dispose();
     _focus.dispose();
     super.dispose();
-  }
-
-  void _ask() => rust.search(
-    terms: _terms,
-    page: _page++,
-    utcOffset: DateTime.now().timeZoneOffset.inSeconds,
-    allTeams: _everywhere,
-  );
-
-  void _more(int rows) {
-    if (_askedAt == rows) return;
-    _askedAt = rows;
-    _ask();
   }
 
   Future<void> _pickDays(SearchDays chosen, int firstWeekday) async {
@@ -346,7 +338,8 @@ class _SearchScreenState extends State<SearchScreen> {
     return _only.contains(_Only.oldest) ? (left..sort((a, b) => a.at.compareTo(b.at))) : left;
   }
 
-  Widget _messages(List<ActivityRow> rows, {required bool more}) {
+  Widget _messages(CoreEvent_Found found) {
+    final CoreEvent_Found(:rows, :pages, :more, :moreFailed) = found;
     final shown = _narrow(rows);
     final narrowed = _channel != null || _only.isNotEmpty;
     if (rows.isEmpty) return EmptyNote('No message has “$_terms” in it.');
@@ -359,22 +352,18 @@ class _SearchScreenState extends State<SearchScreen> {
       itemBuilder: (context, index) {
         if (index < shown.length) return ActivityTile(shown[index]);
         // Few of the next ones may match, so they come one page at a time.
-        if (narrowed && _askedAt != rows.length) {
+        if (narrowed && _askedAt != pages && !moreFailed) {
           return ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 60),
             child: Center(
               child: TextButton(
-                onPressed: () => setState(() => _more(rows.length)),
+                onPressed: () => setState(() => _askedAt = pages),
                 child: const Text('Look through older messages'),
               ),
             ),
           );
         }
-        if (!narrowed) _more(rows.length);
-        return const SizedBox(
-          height: 60,
-          child: Center(child: CircularProgressIndicator.adaptive()),
-        );
+        return MoreRow(key: ValueKey(pages), failed: moreFailed, onMore: rust.searchMore);
       },
     );
   }
@@ -458,7 +447,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               narrowed: narrows,
                               none: 'No file has “$_terms” in it.',
                             ),
-                            CoreEvent_Found(:final more) => _messages(rows, more: more),
+                            final found => _messages(found),
                           },
                         ),
                       ],

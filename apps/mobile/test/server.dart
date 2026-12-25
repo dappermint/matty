@@ -1316,7 +1316,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ),
   ]);
 
-  /// Whether it refuses to list older threads and mentions.
+  /// Whether it refuses to list older threads, mentions and messages found.
   bool refusesOlder = false;
 
   Map<String, Object?> _threads(Map<String, String> asked) {

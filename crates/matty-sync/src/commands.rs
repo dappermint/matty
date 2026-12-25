@@ -259,6 +259,15 @@ pub(crate) async fn run(
 ) {
     let action = write.action();
     let target = write.target(&user_id);
+    let search = match &write {
+        Write::Search {
+            asked,
+            query,
+            all_teams,
+            ..
+        } => Some((asked.clone(), query.page, *all_teams)),
+        _ => None,
+    };
     let outcome: Result<Option<Loaded>, ApiError> = async {
         Ok(match write {
             Write::Edit {
@@ -596,6 +605,7 @@ pub(crate) async fn run(
                     posts,
                     terms: asked,
                     page: query.page,
+                    all_teams,
                     files,
                 })
             }
@@ -712,11 +722,22 @@ pub(crate) async fn run(
     let message = match outcome {
         Ok(Some(message)) => message,
         Ok(None) => return,
-        Err(error) => Loaded::WriteFailed {
-            action,
-            target,
-            error: told(action, &error),
-        },
+        Err(error) => {
+            let error = told(action, &error);
+            if let Some((terms, page, all_teams)) = search {
+                let _ = results.send(Loaded::SearchFailed {
+                    terms,
+                    page,
+                    all_teams,
+                    error: error.clone(),
+                });
+            }
+            Loaded::WriteFailed {
+                action,
+                target,
+                error,
+            }
+        }
     };
     let _ = results.send(message);
 }

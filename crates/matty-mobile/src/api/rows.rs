@@ -167,8 +167,12 @@ pub enum CoreEvent {
         rows: Vec<ActivityRow>,
         /// The files with it in their name or text, newest first.
         files: Vec<FoundFile>,
+        /// How many pages those are.
+        pages: u32,
         /// There are more pages.
         more: bool,
+        /// The next page could not be loaded.
+        more_failed: bool,
         /// Why there is nothing, when the search did not work.
         problem: Option<String>,
     },

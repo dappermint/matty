@@ -101,8 +101,13 @@ pub fn show_newest(channel_id: String) {
 /// Searches the open team's messages and the user's direct ones, or those of
 /// `all_teams`. The answer is `CoreEvent::Found`. `utc_offset` is the phone's,
 /// in seconds, for terms such as `on:2026-12-24`.
-pub fn search(terms: String, page: u32, utc_offset: i32, all_teams: bool) {
-    session().search(terms, page, utc_offset, all_teams);
+pub fn search(terms: String, utc_offset: i32, all_teams: bool) {
+    session().search(terms, utc_offset, all_teams);
+}
+
+/// Asks for the next page of what `search` found, also after that failed.
+pub fn search_more() {
+    session().search_more();
 }
 
 /// Loads the messages the user saved, which arrive as `CoreEvent::Saved`.

@@ -304,7 +304,7 @@ fn messages_are_searched_and_saved() {
     // Once the team is known.
     app.channels();
     let search = |terms: &str| {
-        actions::search(terms.to_owned(), 0, 0, false);
+        actions::search(terms.to_owned(), 0, false);
         app.until(|event| match event {
             CoreEvent::Found {
                 terms: asked, rows, ..

@@ -853,8 +853,14 @@ sealed class CoreEvent with _$CoreEvent {
     /// The files with it in their name or text, newest first.
     required List<FoundFile> files,
 
+    /// How many pages those are.
+    required int pages,
+
     /// There are more pages.
     required bool more,
+
+    /// The next page could not be loaded.
+    required bool moreFailed,
 
     /// Why there is nothing, when the search did not work.
     String? problem,

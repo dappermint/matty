@@ -658,7 +658,7 @@ void main() {
     await tester.tap(find.text('Any time'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Today'));
-    await waitFor(tester, () => core.found!.terms.startsWith('icons on:'));
+    await waitFor(tester, () => core.found?.terms.startsWith('icons on:') ?? false);
     expect(tiles(), findsOneWidget);
     await tester.pumpAndSettle();
     expect(written(), startsWith('icons on:'));
@@ -677,6 +677,39 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Filters (1)'));
     await tester.pumpAndSettle();
+    core.dispose();
+  });
+
+  testWidgets('what was found stays when the next page fails', (tester) async {
+    await begin(tester);
+    server
+      ..mentionOften(70)
+      ..refusesOlder = true;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    await tester.tap(find.byType(TextField));
+    await tester.testTextInput.receiveAction(.search);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'question');
+    await tester.testTextInput.receiveAction(.search);
+    await waitFor(tester, () => core.found?.rows.length == 60);
+    final more = find.byType(MoreRow);
+    await tester.scrollUntilVisible(
+      more,
+      500,
+      maxScrolls: 200,
+      scrollable: find
+          .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+          .last,
+    );
+    await waitFor(tester, () => shows('Couldn’t load more. Try again'));
+    expect(core.found!.rows, hasLength(60));
+    expect(find.byType(ActivityTile), findsWidgets);
+    server.refusesOlder = false;
+    await tester.tap(find.text('Couldn’t load more. Try again'));
+    await waitFor(tester, () => core.found!.rows.length == 70);
+    expect(more, findsNothing);
     core.dispose();
   });
 
