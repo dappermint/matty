@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'channels.dart';
 import 'core.dart';
 import 'dates.dart';
 import 'emoji.dart';
@@ -96,6 +97,7 @@ class const Message(
                         ],
                       ),
                     if (showsAuthor && post.bot && !roomy) const BotTag(),
+                    if (post.priority case final priority?) PriorityTag(priority),
                     if (post.aiGenerated case final by?)
                       Row(
                         spacing: 6,
@@ -130,6 +132,7 @@ class const Message(
                     for (final file in post.files) AttachedFile(file),
                     for (final card in post.cards) IntegrationCard(card, post: post),
                     if (post.preview case final preview?) LinkPreview(preview),
+                    if (post.acks case final acks?) _Acknowledgements(acks, post: post),
                     if (post.failed case final reason?)
                       Row(
                         spacing: 8,
@@ -207,6 +210,138 @@ class const Message(
           onTap: () => showWebhook(context, post),
           child: child,
         );
+}
+
+/// How much a message matters to its author.
+class const PriorityTag(final Priority priority, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final (icon, word) = switch (priority) {
+      .important => (LucideIcons.circleAlert, 'Important'),
+      .urgent => (LucideIcons.triangleAlert, 'Urgent'),
+    };
+    final colors = ColorScheme.of(context);
+    final color = priority == .urgent ? colors.error : colors.primary;
+    return Row(
+      mainAxisSize: .min,
+      spacing: 6,
+      children: [
+        Icon(icon, size: 14, color: color),
+        Text(
+          word,
+          style: TextTheme.of(context).bodySmall!.copyWith(fontWeight: .w600, color: color),
+        ),
+      ],
+    );
+  }
+}
+
+/// Under a message that asks for it: a button to acknowledge it, and who did.
+class const _Acknowledgements(final Acknowledgements acks, {required final PostRow post})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final quiet = TextTheme.of(context).bodySmall!.copyWith(color: colors.onSurfaceVariant);
+    final others = acks.by.length - (acks.mine ? 1 : 0);
+    final done = switch (acks.mine) {
+      true when others == 0 => 'Acknowledged by you',
+      true => 'Acknowledged by you and $others other${others == 1 ? '' : 's'}',
+      false => 'Acknowledged by $others ${others == 1 ? 'person' : 'people'}',
+    };
+    final Acknowledgements(:waiting) = acks;
+    final more = waiting.length - 3;
+    return Column(
+      crossAxisAlignment: .start,
+      children: [
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: .center,
+          children: [
+            if (acks.canAcknowledge)
+              Padding(
+                padding: const .symmetric(vertical: 4),
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    rust.acknowledge(postId: post.id, acknowledged: true);
+                  },
+                  icon: const Icon(LucideIcons.check, size: 20),
+                  label: const Text('Acknowledge'),
+                ),
+              ),
+            if (acks.by.isNotEmpty)
+              Semantics(
+                button: true,
+                child: InkWell(
+                  onTap: () => _showAcknowledgements(context, post.id, acks),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Row(
+                      mainAxisSize: .min,
+                      spacing: 6,
+                      children: [
+                        if (acks.mine)
+                          Icon(LucideIcons.circleCheck, size: 20, color: colors.primary),
+                        Flexible(child: Text(done, style: quiet)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        if (waiting.isNotEmpty)
+          Text(
+            'Waiting for ${waiting.take(3).join(', ')}${more > 0 ? ' and $more more' : ''}',
+            style: quiet,
+          )
+        else if (post.mine && acks.by.isEmpty)
+          Text('You asked for acknowledgements. There are none yet.', style: quiet),
+      ],
+    );
+  }
+}
+
+/// Who acknowledged a message. The user can take theirs back for a while.
+Future<void> _showAcknowledgements(BuildContext context, String postId, Acknowledgements acks) {
+  final people = rust.people(userIds: acks.by);
+  return showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: .min,
+        children: [
+          const SheetHandle(),
+          Semantics(
+            header: true,
+            child: Text('Acknowledged by', style: TextTheme.of(context).titleMedium),
+          ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: people.length,
+              itemBuilder: (_, index) => PersonTile(people[index]),
+            ),
+          ),
+          if (DateTime.now().millisecondsSinceEpoch < acks.undoUntil) ...[
+            const Divider(),
+            SheetAction(
+              LucideIcons.undo2,
+              'Remove your acknowledgement',
+              onTap: () {
+                Navigator.pop(context);
+                rust.acknowledge(postId: postId, acknowledged: false);
+              },
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 }
 
 /// Who made the integration that posted a message. Its maker did not write it,

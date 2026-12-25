@@ -376,6 +376,36 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   String get _hooked =>
       _posts.lastWhere((post) => '${post['message']}'.contains('db-2**'))['id']! as String;
 
+  /// Messages in Design that matter, from Bea and from Ada.
+  void prioritize() {
+    Map<String, Object?> asking(String label) => {
+      'priority': {'priority': label, 'requested_ack': true},
+    };
+    say('bea', 'design', 'The office is closed on Friday.', metadata: asking('important'));
+    say('bea', 'design', 'Do not deploy before noon.', metadata: asking('urgent'));
+    say('ada', 'design', 'Please read the new rules, @bea and @cyd.', metadata: asking(''));
+    acknowledge('cyd', _posts[_posts.length - 2]['id']! as String);
+  }
+
+  /// [user] acknowledges a message, or takes that back with 0 for [at].
+  Map<String, Object?> acknowledge(String user, String id, {int? at}) {
+    final ack = {
+      'user_id': user,
+      'post_id': id,
+      'acknowledged_at': at ?? DateTime.now().millisecondsSinceEpoch,
+    };
+    final post = _posts.firstWhere((post) => post['id'] == id);
+    final metadata = post['metadata']! as Map<String, Object?>;
+    final others = (metadata['acknowledgements'] as List? ?? const []).where(
+      (other) => (other as Map)['user_id'] != user,
+    );
+    metadata['acknowledgements'] = [...others, if (at != 0) ack];
+    _tell(at == 0 ? 'post_acknowledgement_removed' : 'post_acknowledgement_added', {
+      'acknowledgement': jsonEncode(ack),
+    }, post['channel_id']! as String);
+    return ack;
+  }
+
   /// A webhook that [maker] made posts as [name], with a picture at [icon].
   void hook(
     String maker,
@@ -417,6 +447,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     say('ada', 'design', 'I deleted them.', embeds: [quote(_hooked)]);
     hook('cyd', 'dm', 'Your report is ready.', name: 'Reports');
   }
+
+  /// Whether messages can be urgent and ask for acknowledgements.
+  bool takesPriorities = true;
 
   /// Whether the server offers emoji to choose from.
   bool offersEmoji = true;
@@ -866,6 +899,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'CollapsedThreads': 'default_on',
           'TeammateNameDisplay': namesHere,
           'EnableLinkPreviews': 'true',
+          'PostPriority': '$takesPriorities',
+          'PostAcknowledgements': '$takesPriorities',
           'EnableEmojiPicker': '$offersEmoji',
           'UniqueEmojiReactionLimitPerPost': '$mostReactions',
           'SiteName': 'Example',
@@ -1303,6 +1338,11 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         }),
       ),
       ('POST', ['reactions']) => (201, body),
+      ('POST', ['users', 'me', 'posts', final id, 'ack']) => (200, acknowledge('ada', id)),
+      ('DELETE', ['users', 'me', 'posts', final id, 'ack']) => () {
+        acknowledge('ada', id, at: 0);
+        return (200, done);
+      }(),
       ('DELETE', ['posts', final id]) => () {
         _change(id, 'post_deleted', {'delete_at': DateTime.now().millisecondsSinceEpoch});
         _posts.removeWhere((post) => post['id'] == id || post['root_id'] == id);

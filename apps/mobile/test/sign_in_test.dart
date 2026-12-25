@@ -1629,6 +1629,68 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('what matters is marked, and acknowledged when it asks for it', (tester) async {
+    await begin(tester);
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    server.prioritize();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(
+      tester,
+      () =>
+          shows('Important') &&
+          shows('Urgent') &&
+          shows('Acknowledged by 1 person') &&
+          shows('Waiting for Bea Ortiz, Cyd Moreau'),
+    );
+    // There is no button on Ada's own message.
+    expect(find.text('Acknowledge'), findsNWidgets(2));
+
+    final urgent = find.ancestor(of: find.text('Urgent'), matching: find.byType(Message));
+    await tester.tap(find.descendant(of: urgent, matching: find.text('Acknowledge')));
+    await waitFor(tester, () => shows('Acknowledged by you and 1 other'));
+    expect(find.text('Acknowledge'), findsOneWidget);
+    await tester.tap(find.text('Acknowledged by you and 1 other'));
+    await tester.pumpAndSettle();
+    expect(shows('@cyd') && shows('@ada'), isTrue);
+    await tester.tap(find.text('Remove your acknowledgement'));
+    await waitFor(tester, () => shows('Acknowledged by 1 person'));
+
+    // Someone answers what Ada asked.
+    server.acknowledge('bea', core.channels['design']!.last.id);
+    await waitFor(tester, () => shows('Waiting for Cyd Moreau'));
+
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    core.dispose();
+  });
+
+  testWidgets('a server without priorities shows none', (tester) async {
+    await begin(tester);
+    server
+      ..takesPriorities = false
+      ..prioritize();
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    await tester.tap(find.text('Design'));
+    await waitFor(
+      tester,
+      () => find.textContaining('Do not deploy', findRichText: true).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(shows('Urgent') || shows('Acknowledge'), isFalse);
+    core.dispose();
+  });
+
   testWidgets('a server without emoji offers none', (tester) async {
     await begin(tester);
     server.offersEmoji = false;

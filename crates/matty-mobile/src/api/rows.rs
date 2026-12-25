@@ -799,6 +799,32 @@ pub struct Webhook {
     pub made_by: String,
 }
 
+/// How much a message matters to its author.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Priority {
+    /// Read it soon.
+    Important,
+    /// Read it now.
+    Urgent,
+}
+
+/// Who acknowledged a message.
+#[derive(Clone, Debug)]
+pub struct Acknowledgements {
+    /// The user ids of who did, the signed-in user's too. `people` has more
+    /// about them.
+    pub by: Vec<String>,
+    /// The user did.
+    pub mine: bool,
+    /// The user may do so now.
+    pub can_acknowledge: bool,
+    /// Until when the user can take theirs back, in milliseconds since 1970,
+    /// or 0.
+    pub undo_until: i64,
+    /// The names of those the user's own message asks who have yet to.
+    pub waiting: Vec<String>,
+}
+
 /// One message.
 #[derive(Clone, Debug)]
 pub struct PostRow {
@@ -815,6 +841,10 @@ pub struct PostRow {
     /// An AI agent wrote it: the username of who posted it for the agent, or
     /// empty when the agent did.
     pub ai_generated: Option<String>,
+    /// The label its author gave it.
+    pub priority: Option<Priority>,
+    /// Its author asked for acknowledgements.
+    pub acks: Option<Acknowledgements>,
     /// The signed-in user wrote it.
     pub mine: bool,
     /// When, in milliseconds since 1970.

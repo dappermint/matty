@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -40,6 +40,53 @@ class AccessToken {
           id == other.id &&
           description == other.description &&
           active == other.active;
+}
+
+/// Who acknowledged a message.
+class Acknowledgements {
+  /// The user ids of who did, the signed-in user's too. `people` has more
+  /// about them.
+  final List<String> by;
+
+  /// The user did.
+  final bool mine;
+
+  /// The user may do so now.
+  final bool canAcknowledge;
+
+  /// Until when the user can take theirs back, in milliseconds since 1970,
+  /// or 0.
+  final PlatformInt64 undoUntil;
+
+  /// The names of those the user's own message asks who have yet to.
+  final List<String> waiting;
+
+  const Acknowledgements({
+    required this.by,
+    required this.mine,
+    required this.canAcknowledge,
+    required this.undoUntil,
+    required this.waiting,
+  });
+
+  @override
+  int get hashCode =>
+      by.hashCode ^
+      mine.hashCode ^
+      canAcknowledge.hashCode ^
+      undoUntil.hashCode ^
+      waiting.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Acknowledgements &&
+          runtimeType == other.runtimeType &&
+          by == other.by &&
+          mine == other.mine &&
+          canAcknowledge == other.canAcknowledge &&
+          undoUntil == other.undoUntil &&
+          waiting == other.waiting;
 }
 
 /// Why something is in Activity.
@@ -1749,6 +1796,12 @@ class PostRow {
   /// empty when the agent did.
   final String? aiGenerated;
 
+  /// The label its author gave it.
+  final Priority? priority;
+
+  /// Its author asked for acknowledgements.
+  final Acknowledgements? acks;
+
   /// The signed-in user wrote it.
   final bool mine;
 
@@ -1840,6 +1893,8 @@ class PostRow {
     required this.author,
     required this.bot,
     this.aiGenerated,
+    this.priority,
+    this.acks,
     required this.mine,
     required this.createdAt,
     required this.continues,
@@ -1877,6 +1932,8 @@ class PostRow {
       author.hashCode ^
       bot.hashCode ^
       aiGenerated.hashCode ^
+      priority.hashCode ^
+      acks.hashCode ^
       mine.hashCode ^
       createdAt.hashCode ^
       continues.hashCode ^
@@ -1916,6 +1973,8 @@ class PostRow {
           author == other.author &&
           bot == other.bot &&
           aiGenerated == other.aiGenerated &&
+          priority == other.priority &&
+          acks == other.acks &&
           mine == other.mine &&
           createdAt == other.createdAt &&
           continues == other.continues &&
@@ -2014,6 +2073,15 @@ sealed class Preview with _$Preview {
     /// How many files are with it.
     required int files,
   }) = Preview_Quote;
+}
+
+/// How much a message matters to its author.
+enum Priority {
+  /// Read it soon.
+  important,
+
+  /// Read it now.
+  urgent,
 }
 
 /// What users can change about themselves.

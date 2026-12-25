@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use matty_api::capabilities::{SyncedProfile, service_name};
 use matty_api::models::{
     Channel, ChannelMember, CustomStatus, Draft, EmbedKind, FileInfo, MessageAttachment,
-    NameFormat, OpenDialogRequest, Post, PostEmbed, Session as SignIn, User, display_name_as,
+    NameFormat, OpenDialogRequest, Post, PostEmbed, PostPriority, Session as SignIn, User,
+    display_name_as,
 };
 use matty_api::ws::ConnectionState;
 use matty_api::{Client, ProfilePatch};
@@ -23,6 +24,7 @@ use matty_notify::mention::{add_keywords, keywords, remove_keyword};
 use matty_notify::{KeywordList, Level, MentionKeys};
 use matty_store::posts::ThreadSummary;
 use matty_store::sidebar::{SidebarChannel, SidebarSection};
+use matty_sync::acknowledgements::{UNDO_WINDOW_MS, acknowledged, not_acknowledged};
 use matty_sync::authors::{AiGenerated, ai_generated, from_webhook, webhook_icon, webhook_name};
 use matty_sync::ephemeral::{is_ephemeral, take_ephemeral, with_ephemeral, with_thread_ephemeral};
 use matty_sync::links::{self, LinkTarget, Opening};
@@ -34,12 +36,12 @@ use matty_sync::{
 use crate::account::{self, Account};
 use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
-    AccessToken, ActivityKind, ActivityRow, Card, CardField, ChannelAbout, ChannelKind,
-    ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device, DraftFile, DraftRow,
-    EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
-    MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
-    PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
-    RichBlock, StatusLine, TeamRights, TeamTab, Transfer, Webhook,
+    AccessToken, Acknowledgements, ActivityKind, ActivityRow, Card, CardField, ChannelAbout,
+    ChannelKind, ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device,
+    DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep,
+    Me, Mfa, MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel,
+    PasswordProblem, PasswordRules, PersonRow, PostRow, Presence, Preview, Priority, Profile,
+    ProfileLocks, ReactionChip, RichBlock, StatusLine, TeamRights, TeamTab, Transfer, Webhook,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -275,6 +277,8 @@ fn open(
             failed: HashMap::new(),
             edit_limit: None,
             most_reactions: u64::MAX,
+            priorities: files.is_none(),
+            acknowledgements: files.is_none(),
             is_admin: false,
             avatars_asked: HashMap::new(),
             synced_profile: SyncedProfile::default(),
@@ -872,6 +876,16 @@ impl Session {
         None
     }
 
+    pub fn people(&self, user_ids: &[String]) -> Vec<PersonRow> {
+        let mut state = lock(&self.state);
+        let known = user_ids.iter().filter_map(|id| state.users.get(id));
+        let rows: Vec<PersonRow> = known.map(|user| state.person(user)).collect();
+        for row in &rows {
+            state.ask_avatar(&row.id);
+        }
+        rows
+    }
+
     pub fn link_to(&self, post_id: &str) -> String {
         lock(&self.state).link_to(post_id)
     }
@@ -1178,6 +1192,10 @@ struct State {
     /// How many different emoji a message can have, none where the server
     /// offers no emoji.
     most_reactions: u64,
+    /// The server has labels such as "Urgent".
+    priorities: bool,
+    /// The server lets messages ask for acknowledgements.
+    acknowledgements: bool,
     /// The user may delete what others wrote.
     is_admin: bool,
     /// Open channels to draw again though their messages did not change.
@@ -1402,6 +1420,8 @@ impl State {
                     self.edit_limit = server
                         .post_edit_time_limit
                         .and_then(|seconds| i64::try_from(seconds.saturating_mul(1000)).ok());
+                    self.priorities = server.post_priority;
+                    self.acknowledgements = server.post_acknowledgements;
                     self.most_reactions = match server.emoji_picker {
                         true => server.reaction_limit.unwrap_or(u64::MAX),
                         false => 0,
@@ -2323,17 +2343,21 @@ impl State {
         }
     }
 
+    fn person(&self, user: &User) -> PersonRow {
+        PersonRow {
+            id: user.id.clone(),
+            username: user.username.clone(),
+            name: self.names.of(user),
+            presence: self.presence(&user.id, &user.username),
+            admin: false,
+        }
+    }
+
     fn people(&mut self, users: &[User], with_me: bool) -> Vec<PersonRow> {
         let mut rows: Vec<PersonRow> = users
             .iter()
             .filter(|user| user.delete_at == 0 && (with_me || user.id != self.me.id))
-            .map(|user| PersonRow {
-                id: user.id.clone(),
-                username: user.username.clone(),
-                name: self.names.of(user),
-                presence: self.presence(&user.id, &user.username),
-                admin: false,
-            })
+            .map(|user| self.person(user))
             .collect();
         rows.sort_by_key(|row| row.name.to_lowercase());
         for row in &rows {
@@ -2827,11 +2851,13 @@ impl State {
                 .get(&post.channel_id)
                 .and_then(|failed| failed.get(&post.id))
                 .cloned();
+            let priority = self.priority(post);
             // The marks of saved and pinned messages are next to the name.
             let continues = !first_unread
                 && !system
                 && !private
                 && !post.is_pinned
+                && priority.is_none()
                 && !self.saved.contains(&post.id)
                 && !from_webhook(post)
                 && ai_generated(post).is_none()
@@ -2856,6 +2882,8 @@ impl State {
                     AiGenerated::PostedBy(username) => username.to_owned(),
                 }),
                 bot: !system && self.is_bot(post),
+                priority,
+                acks: self.acks(post, can_pin && !unsent && !private),
                 mine,
                 created_at: post.create_at,
                 continues,
@@ -2918,6 +2946,40 @@ impl State {
             });
         }
         rows
+    }
+
+    fn priority(&self, post: &Post) -> Option<Priority> {
+        let label = post.metadata.priority.as_ref()?.priority.as_str();
+        match label {
+            PostPriority::IMPORTANT => Some(Priority::Important),
+            PostPriority::URGENT => Some(Priority::Urgent),
+            _ => None,
+        }
+        .filter(|_| self.priorities)
+    }
+
+    /// Who acknowledged a message that asks for it. `open` is whether that can
+    /// change.
+    fn acks(&self, post: &Post, open: bool) -> Option<Acknowledgements> {
+        let asked = post.metadata.priority.as_ref()?.requested_ack;
+        if !asked || !self.acknowledgements {
+            return None;
+        }
+        let own = post.user_id == self.me.id;
+        let mine = acknowledged(post).find(|ack| ack.user_id == self.me.id);
+        let waiting = match own {
+            true => not_acknowledged(post, self.users.values()),
+            false => Vec::new(),
+        };
+        Some(Acknowledgements {
+            by: acknowledged(post).map(|ack| ack.user_id.clone()).collect(),
+            mine: mine.is_some(),
+            can_acknowledge: open && !own && mine.is_none(),
+            undo_until: mine
+                .filter(|_| open)
+                .map_or(0, |ack| ack.acknowledged_at + UNDO_WINDOW_MS),
+            waiting: waiting.iter().map(|user| self.names.of(user)).collect(),
+        })
     }
 
     /// A message's files. Until the server has the message it has only their

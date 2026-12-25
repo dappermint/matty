@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use flutter_rust_bridge::frb;
 use matty_sync::{Command, ImageSize, Listing, Request};
 
-use super::rows::{ChannelRow, CoreEvent, EmojiChoice, LinkStep, NotifyChange};
+use super::rows::{ChannelRow, CoreEvent, EmojiChoice, LinkStep, NotifyChange, PersonRow};
 use crate::frb_generated::StreamSink;
 use crate::session::{self, session};
 
@@ -324,6 +324,21 @@ pub fn load_people() {
 #[frb(sync)]
 pub fn message_person(user_id: String) -> Option<ChannelRow> {
     session().message_person(user_id)
+}
+
+/// Acknowledges a message that asks for it, or takes that back.
+pub fn acknowledge(post_id: String, acknowledged: bool) {
+    session::send(Command::Acknowledge {
+        post_id,
+        acknowledged,
+    });
+}
+
+/// The people with these ids, in the same order, but for those the phone does
+/// not know yet.
+#[frb(sync)]
+pub fn people(user_ids: Vec<String>) -> Vec<PersonRow> {
+    session().people(&user_ids)
 }
 
 /// The web address of a message.

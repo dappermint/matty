@@ -20,6 +20,7 @@ use rusqlite::Connection as Db;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::acknowledgements::acknowledged;
 use crate::change::{
     ChangeSet, CommandError, Connection, DownloadState, ImageSize, POSTS_WINDOW, Picture,
     UploadState,
@@ -4602,6 +4603,9 @@ impl Engine {
                     ids.extend(posts.iter().flat_map(quoted_authors));
                     // A reaction's tooltip names everyone who reacted.
                     ids.extend(posts.iter().flat_map(reactors));
+                    // So does who acknowledged one.
+                    let acks = posts.iter().flat_map(acknowledged);
+                    ids.extend(acks.map(|ack| ack.user_id.clone()));
                 }
                 // A channel's intro names who made it.
                 ChangeSet::Channel { channel, .. } if !channel.creator_id.is_empty() => {

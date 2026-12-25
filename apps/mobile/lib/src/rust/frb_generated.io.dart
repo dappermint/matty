@@ -44,6 +44,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccountInfo dco_decode_account_info(dynamic raw);
 
   @protected
+  Acknowledgements dco_decode_acknowledgements(dynamic raw);
+
+  @protected
   ActionLook dco_decode_action_look(dynamic raw);
 
   @protected
@@ -57,6 +60,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AccountInfo dco_decode_box_autoadd_account_info(dynamic raw);
+
+  @protected
+  Acknowledgements dco_decode_box_autoadd_acknowledgements(dynamic raw);
 
   @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
@@ -111,6 +117,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Preview dco_decode_box_autoadd_preview(dynamic raw);
+
+  @protected
+  Priority dco_decode_box_autoadd_priority(dynamic raw);
 
   @protected
   Profile dco_decode_box_autoadd_profile(dynamic raw);
@@ -371,6 +380,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccountInfo? dco_decode_opt_box_autoadd_account_info(dynamic raw);
 
   @protected
+  Acknowledgements? dco_decode_opt_box_autoadd_acknowledgements(dynamic raw);
+
+  @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
@@ -404,6 +416,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Preview? dco_decode_opt_box_autoadd_preview(dynamic raw);
 
   @protected
+  Priority? dco_decode_opt_box_autoadd_priority(dynamic raw);
+
+  @protected
   StatusLine? dco_decode_opt_box_autoadd_status_line(dynamic raw);
 
   @protected
@@ -432,6 +447,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Preview dco_decode_preview(dynamic raw);
+
+  @protected
+  Priority dco_decode_priority(dynamic raw);
 
   @protected
   Profile dco_decode_profile(dynamic raw);
@@ -510,6 +528,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccountInfo sse_decode_account_info(SseDeserializer deserializer);
 
   @protected
+  Acknowledgements sse_decode_acknowledgements(SseDeserializer deserializer);
+
+  @protected
   ActionLook sse_decode_action_look(SseDeserializer deserializer);
 
   @protected
@@ -523,6 +544,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AccountInfo sse_decode_box_autoadd_account_info(SseDeserializer deserializer);
+
+  @protected
+  Acknowledgements sse_decode_box_autoadd_acknowledgements(
+    SseDeserializer deserializer,
+  );
 
   @protected
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
@@ -587,6 +613,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Preview sse_decode_box_autoadd_preview(SseDeserializer deserializer);
+
+  @protected
+  Priority sse_decode_box_autoadd_priority(SseDeserializer deserializer);
 
   @protected
   Profile sse_decode_box_autoadd_profile(SseDeserializer deserializer);
@@ -857,6 +886,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Acknowledgements? sse_decode_opt_box_autoadd_acknowledgements(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
@@ -900,6 +934,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Preview? sse_decode_opt_box_autoadd_preview(SseDeserializer deserializer);
 
   @protected
+  Priority? sse_decode_opt_box_autoadd_priority(SseDeserializer deserializer);
+
+  @protected
   StatusLine? sse_decode_opt_box_autoadd_status_line(
     SseDeserializer deserializer,
   );
@@ -930,6 +967,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Preview sse_decode_preview(SseDeserializer deserializer);
+
+  @protected
+  Priority sse_decode_priority(SseDeserializer deserializer);
 
   @protected
   Profile sse_decode_profile(SseDeserializer deserializer);
@@ -1013,6 +1053,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_account_info(AccountInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_acknowledgements(
+    Acknowledgements self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_action_look(ActionLook self, SseSerializer serializer);
 
   @protected
@@ -1027,6 +1073,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_account_info(
     AccountInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_acknowledgements(
+    Acknowledgements self,
     SseSerializer serializer,
   );
 
@@ -1119,6 +1171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_preview(Preview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_priority(Priority self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_profile(Profile self, SseSerializer serializer);
@@ -1457,6 +1512,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_acknowledgements(
+    Acknowledgements? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
@@ -1517,6 +1578,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_priority(
+    Priority? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_status_line(
     StatusLine? self,
     SseSerializer serializer,
@@ -1557,6 +1624,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_preview(Preview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_priority(Priority self, SseSerializer serializer);
 
   @protected
   void sse_encode_profile(Profile self, SseSerializer serializer);

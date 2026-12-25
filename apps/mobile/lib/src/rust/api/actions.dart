@@ -306,6 +306,20 @@ Future<void> loadPeople() => RustLib.instance.api.crateApiActionsLoadPeople();
 ChannelRow? messagePerson({required String userId}) =>
     RustLib.instance.api.crateApiActionsMessagePerson(userId: userId);
 
+/// Acknowledges a message that asks for it, or takes that back.
+Future<void> acknowledge({
+  required String postId,
+  required bool acknowledged,
+}) => RustLib.instance.api.crateApiActionsAcknowledge(
+  postId: postId,
+  acknowledged: acknowledged,
+);
+
+/// The people with these ids, in the same order, but for those the phone does
+/// not know yet.
+List<PersonRow> people({required List<String> userIds}) =>
+    RustLib.instance.api.crateApiActionsPeople(userIds: userIds);
+
 /// The web address of a message.
 String linkTo({required String postId}) =>
     RustLib.instance.api.crateApiActionsLinkTo(postId: postId);
