@@ -16,6 +16,7 @@ import 'src/rust/api/account.dart' as rust;
 import 'src/rust/frb_generated.dart';
 import 'theme.dart';
 import 'transitions.dart';
+import 'welcome.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -161,13 +162,22 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
 }
 
 /// The first screen: the account that is open, or signing in to one.
-class const _Home() extends StatelessWidget {
+class const _Home() extends StatefulWidget {
+  @override
+  State<_Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<_Home> {
+  /// Nothing but the splash was shown so far.
+  bool _new = true;
+
   @override
   Widget build(BuildContext context) {
     final core = Core.of(context);
+    if (core.stage == .open) _new = false;
     return switch (core.stage) {
-      .starting => const Scaffold(),
-      .signedOut => ServerScreen(again: core.accounts.current),
+      .starting => const Splash(),
+      .signedOut => ServerScreen(again: core.accounts.current, arriving: _new),
       // Another account starts over on Home.
       .open => Shell(key: ValueKey(core.accounts.open)),
     };
