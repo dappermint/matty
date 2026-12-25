@@ -180,6 +180,11 @@ pub fn load_members(channel_id: String) {
     session().load_members(channel_id);
 }
 
+/// Loads older mentions of the user. `CoreEvent::Activity` brings them.
+pub fn load_older_mentions() {
+    session().load_older_mentions();
+}
+
 /// Loads older threads the user follows. `CoreEvent::Activity` brings them.
 pub fn load_older_threads() {
     session().load_older_threads();

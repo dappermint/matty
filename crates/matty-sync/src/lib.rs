@@ -44,6 +44,7 @@ pub use change::{
     Arrived, ChangeSet, CommandError, Connection, DownloadState, ImageSize, Integrations,
     LinkAnswer, LinkQuery, Listing, POSTS_WINDOW, Picture, Reacted, UploadState,
 };
+pub use commands::LISTING_PAGE;
 pub use engine::Command;
 /// Where an account's database lives.
 pub use matty_store::default_path as database_path;

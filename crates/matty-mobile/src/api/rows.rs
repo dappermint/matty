@@ -189,6 +189,14 @@ pub enum CoreEvent {
         rows: Vec<ActivityRow>,
         /// How many unread messages in them mention the user.
         mentions: i32,
+        /// There are mentions older than this moment, in milliseconds since
+        /// 1970. `load_older_mentions` adds some.
+        mentions_from: Option<i64>,
+        /// They could not be loaded.
+        mentions_failed: bool,
+        /// Between mentions and threads together, nothing is missing until
+        /// this moment.
+        all_from: Option<i64>,
         /// How many followed threads have unread replies.
         threads: i32,
         /// The user follows older threads too. `load_older_threads` adds some.

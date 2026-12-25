@@ -2024,6 +2024,10 @@ impl Engine {
                 Command::LoadListing(listing) => {
                     if connected(self.session.as_ref()) {
                         writes.push(Write::Listing(listing));
+                    } else if listing.is_later_page() && !self.demo {
+                        dirty.failed(CommandError::Offline {
+                            action: "load recent mentions",
+                        });
                     } else {
                         dirty.direct.push(cached_listing(&tx, listing)?);
                     }
@@ -4896,9 +4900,14 @@ fn cached_listing(conn: &Db, listing: Listing) -> Result<ChangeSet, StoreError> 
                 .collect()
         }
         Listing::Pinned { channel_id } => posts::pinned(conn, channel_id)?,
-        Listing::Mentions { team_id, terms } => {
+        Listing::Mentions {
+            team_id,
+            terms,
+            page,
+        } => {
             let terms: Vec<&str> = terms.split_whitespace().collect();
-            posts::mentioning(conn, team_id, &terms, CACHED_MENTIONS)?
+            let skip = *page as usize * CACHED_MENTIONS;
+            posts::mentioning(conn, team_id, &terms, skip, CACHED_MENTIONS)?
         }
         Listing::Unreads {
             channel_ids,
@@ -5039,7 +5048,7 @@ fn cached_search(
 
 /// How many recent mentions the cache lists, as a page of the server's
 /// search would.
-const CACHED_MENTIONS: usize = 60;
+const CACHED_MENTIONS: usize = crate::LISTING_PAGE as usize;
 
 /// The unread digest from the cache: channel by channel, in the digest's
 /// order, the first few posts after the user last viewed each one, oldest

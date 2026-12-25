@@ -1031,10 +1031,14 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         200,
         _posts.firstWhere((post) => post['id'] == id),
       ),
-      ('POST', ['teams', 'team' || 'lab', 'posts', 'search']) => (
-        200,
-        _list(_posts.where((post) => _matches(post, body! as Map<String, Object?>))),
-      ),
+      ('POST', ['teams', 'team' || 'lab', 'posts', 'search']) => () {
+        final search = body! as Map<String, Object?>;
+        final page = search['page'] as int? ?? 0;
+        if (page > 0 && refusesOlder) return refused(503, 'none', 'Busy.');
+        final size = search['per_page'] as int? ?? 60;
+        final found = _byTime(_posts.where((post) => _matches(post, search))).toList().reversed;
+        return (200, _list(found.skip(page * size).take(size)));
+      }(),
       ('POST', ['posts', 'search']) => () {
         everywhere++;
         return (200, _list(_posts.where((post) => _matches(post, body! as Map<String, Object?>))));
@@ -1279,7 +1283,19 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// server lists 25 at a time.
   int follows = 0;
 
-  /// Whether it refuses to list older threads.
+  /// Mentions Ada `times`, once a day, the last on 30 November.
+  void mentionOften(int times) => _posts.addAll([
+    for (var n = 0; n < times; n++)
+      _post(
+        'mention$n',
+        'bea',
+        'town',
+        'Question $n for @ada',
+        DateTime(2026, 11, 30, 12).subtract(Duration(days: n)),
+      ),
+  ]);
+
+  /// Whether it refuses to list older threads and mentions.
   bool refusesOlder = false;
 
   Map<String, Object?> _threads(Map<String, String> asked) {

@@ -20,22 +20,50 @@ enum const _Filter(final String label, final String none) {
   };
 }
 
-/// Mentions and threads, newest first. Its end asks for [older] ones.
-class const ActivityList(final List<ActivityRow> rows, {super.key, final bool older = false})
+/// Mentions and threads, newest first, with [more] at the end while there are
+/// older ones.
+class const ActivityList(final List<ActivityRow> rows, {super.key, final MoreRow? more})
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView.separated(
-    itemCount: rows.length + (older ? 1 : 0),
+    itemCount: rows.length + (more == null ? 0 : 1),
     separatorBuilder: (_, _) => const Divider(),
-    itemBuilder: (context, index) => index < rows.length
-        ? ActivityTile(rows[index])
-        : MoreRow(
-            key: ValueKey(rows.length),
-            failed: Core.of(context).olderThreadsFailed,
-            onMore: rust.loadOlderThreads,
-          ),
+    itemBuilder: (context, index) => index < rows.length ? ActivityTile(rows[index]) : more,
   );
 }
+
+/// Asks for older threads, while there are any.
+MoreRow? olderThreads(MattyCore core) => core.olderThreads
+    ? MoreRow(
+        key: ValueKey(core.activity.where((row) => row.inThread).length),
+        failed: core.olderThreadsFailed,
+        onMore: rust.loadOlderThreads,
+      )
+    : null;
+
+/// Asks for older mentions, while there are any. Not every message found is
+/// listed, so its key is the moment they end.
+MoreRow? _olderMentions(MattyCore core) => switch (core.mentionsFrom) {
+  null => null,
+  final from => MoreRow(
+    key: ValueKey(from),
+    failed: core.olderMentionsFailed,
+    onMore: rust.loadOlderMentions,
+  ),
+};
+
+/// Asks for both.
+MoreRow? _olderOfAll(MattyCore core) => switch (core.allFrom) {
+  null => null,
+  final from => MoreRow(
+    key: ValueKey(from),
+    failed: core.olderThreadsFailed || core.olderMentionsFailed,
+    onMore: () {
+      if (core.olderThreads) rust.loadOlderThreads();
+      if (core.mentionsFrom != null) rust.loadOlderMentions();
+    },
+  ),
+};
 
 /// Mentions of the user, and the threads they follow.
 class const ActivityTab({super.key}) extends StatefulWidget {
@@ -50,7 +78,18 @@ class _ActivityTabState extends State<ActivityTab> {
   Widget build(BuildContext context) {
     final text = TextTheme.of(context);
     final core = Core.of(context);
-    final rows = core.activity.where(_filter.shows).toList();
+    // Until both are loaded further back, a row from before that would have
+    // others come above it.
+    final from = _filter == .all ? core.allFrom ?? 0 : 0;
+    final rows = [
+      for (final row in core.activity)
+        if (_filter.shows(row) && row.at >= from) row,
+    ];
+    final more = switch (_filter) {
+      .all => _olderOfAll(core),
+      .mentions => _olderMentions(core),
+      .threads => olderThreads(core),
+    };
     return Scaffold(
       appBar: AppBar(title: Text('Activity', style: text.headlineMedium)),
       body: Column(
@@ -65,13 +104,13 @@ class _ActivityTabState extends State<ActivityTab> {
           ),
           const Divider(),
           Expanded(
-            child: rows.isEmpty
+            child: rows.isEmpty && more == null
                 ? EmptyNote(_filter.none)
                 : ActivityList(
                     rows,
                     // Each filter starts at its own top.
                     key: ValueKey(_filter),
-                    older: _filter != .mentions && core.olderThreads,
+                    more: more,
                   ),
           ),
         ],

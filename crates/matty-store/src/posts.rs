@@ -576,6 +576,7 @@ pub fn mentioning(
     conn: &Connection,
     team_id: &str,
     terms: &[&str],
+    skip: usize,
     limit: usize,
 ) -> Result<Vec<Post>> {
     let terms: Vec<String> = terms
@@ -586,7 +587,7 @@ pub fn mentioning(
     if terms.is_empty() {
         return Ok(Vec::new());
     }
-    find(conn, Some(team_id), 0, limit, |_, _, message| {
+    find(conn, Some(team_id), skip, limit, |_, _, message| {
         let text = message.to_lowercase();
         terms.iter().any(|term| mentions(&text, term))
     })

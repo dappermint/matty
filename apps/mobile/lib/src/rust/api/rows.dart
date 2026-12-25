@@ -841,6 +841,17 @@ sealed class CoreEvent with _$CoreEvent {
     /// How many unread messages in them mention the user.
     required int mentions,
 
+    /// There are mentions older than this moment, in milliseconds since
+    /// 1970. `load_older_mentions` adds some.
+    PlatformInt64? mentionsFrom,
+
+    /// They could not be loaded.
+    required bool mentionsFailed,
+
+    /// Between mentions and threads together, nothing is missing until
+    /// this moment.
+    PlatformInt64? allFrom,
+
     /// How many followed threads have unread replies.
     required int threads,
 

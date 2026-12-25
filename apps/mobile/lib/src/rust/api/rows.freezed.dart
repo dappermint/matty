@@ -225,7 +225,7 @@ return download(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String channelId,  ChannelAbout about)?  about,TResult Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult Function( String channelId,  List<FoundFile> rows)?  files,TResult Function( List<Device> rows)?  devices,TResult Function()?  passwordChanged,TResult Function( String key,  String link)?  mfaKey,TResult Function( bool on_)?  mfaChanged,TResult Function( List<AccessToken> rows,  String? created)?  tokens,TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult Function( bool expired)?  signedOut,TResult Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult Function( String channelId)?  notLoaded,TResult Function( String channelId)?  notShown,TResult Function( String postId,  String rootId)?  inThread,TResult Function( String url,  LinkPlace place)?  linked,TResult Function( String postId,  String actionId)?  actionDone,TResult Function( Form form)?  form,TResult Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)?  found,TResult Function( List<ActivityRow> rows)?  saved,TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult Function( List<ActivityRow> rows,  int mentions,  int threads,  bool older,  bool olderFailed)?  activity,TResult Function( List<DraftRow> rows)?  drafts,TResult Function( List<PersonRow> rows)?  people,TResult Function( List<OpenChannel> rows)?  directory,TResult Function( String channelId,  List<PersonRow> rows)?  members,TResult Function( String channelId,  List<PersonRow> rows)?  addable,TResult Function( ChannelRow channel)?  opened,TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult Function( String message)?  failed,TResult Function( String userId,  Uint8List bytes)?  avatar,TResult Function( String name,  Uint8List bytes)?  customEmoji,TResult Function( String fileId,  Uint8List? bytes)?  image,TResult Function( String id,  Transfer state)?  upload,TResult Function( String fileId,  Transfer state)?  download,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String channelId,  ChannelAbout about)?  about,TResult Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult Function( String channelId,  List<FoundFile> rows)?  files,TResult Function( List<Device> rows)?  devices,TResult Function()?  passwordChanged,TResult Function( String key,  String link)?  mfaKey,TResult Function( bool on_)?  mfaChanged,TResult Function( List<AccessToken> rows,  String? created)?  tokens,TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult Function( bool expired)?  signedOut,TResult Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult Function( String channelId)?  notLoaded,TResult Function( String channelId)?  notShown,TResult Function( String postId,  String rootId)?  inThread,TResult Function( String url,  LinkPlace place)?  linked,TResult Function( String postId,  String actionId)?  actionDone,TResult Function( Form form)?  form,TResult Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)?  found,TResult Function( List<ActivityRow> rows)?  saved,TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult Function( List<ActivityRow> rows,  int mentions,  PlatformInt64? mentionsFrom,  bool mentionsFailed,  PlatformInt64? allFrom,  int threads,  bool older,  bool olderFailed)?  activity,TResult Function( List<DraftRow> rows)?  drafts,TResult Function( List<PersonRow> rows)?  people,TResult Function( List<OpenChannel> rows)?  directory,TResult Function( String channelId,  List<PersonRow> rows)?  members,TResult Function( String channelId,  List<PersonRow> rows)?  addable,TResult Function( ChannelRow channel)?  opened,TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult Function( String message)?  failed,TResult Function( String userId,  Uint8List bytes)?  avatar,TResult Function( String name,  Uint8List bytes)?  customEmoji,TResult Function( String fileId,  Uint8List? bytes)?  image,TResult Function( String id,  Transfer state)?  upload,TResult Function( String fileId,  Transfer state)?  download,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case CoreEvent_About() when about != null:
 return about(_that.channelId,_that.about);case CoreEvent_Pinned() when pinned != null:
@@ -251,7 +251,7 @@ return formChoices(_that.number,_that.name,_that.typed,_that.choices);case CoreE
 return found(_that.terms,_that.rows,_that.files,_that.more,_that.problem);case CoreEvent_Saved() when saved != null:
 return saved(_that.rows);case CoreEvent_Thread() when thread != null:
 return thread(_that.rootId,_that.posts,_that.older,_that.olderFailed);case CoreEvent_Activity() when activity != null:
-return activity(_that.rows,_that.mentions,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
+return activity(_that.rows,_that.mentions,_that.mentionsFrom,_that.mentionsFailed,_that.allFrom,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
 return drafts(_that.rows);case CoreEvent_People() when people != null:
 return people(_that.rows);case CoreEvent_Directory() when directory != null:
 return directory(_that.rows);case CoreEvent_Members() when members != null:
@@ -282,7 +282,7 @@ return download(_that.fileId,_that.state);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String channelId,  ChannelAbout about)  about,required TResult Function( String channelId,  List<ActivityRow> rows)  pinned,required TResult Function( String channelId,  List<FoundFile> rows)  files,required TResult Function( List<Device> rows)  devices,required TResult Function()  passwordChanged,required TResult Function( String key,  String link)  mfaKey,required TResult Function( bool on_)  mfaChanged,required TResult Function( List<AccessToken> rows,  String? created)  tokens,required TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)  home,required TResult Function( bool online,  bool loaded,  bool needsMfa)  connection,required TResult Function( bool expired)  signedOut,required TResult Function( String id,  List<PostRow> posts,  bool atEnd)  channel,required TResult Function( String channelId)  notLoaded,required TResult Function( String channelId)  notShown,required TResult Function( String postId,  String rootId)  inThread,required TResult Function( String url,  LinkPlace place)  linked,required TResult Function( String postId,  String actionId)  actionDone,required TResult Function( Form form)  form,required TResult Function( int number,  bool done,  List<FormProblem> problems)  formAnswered,required TResult Function( int number,  String name,  String typed,  List<Choice> choices)  formChoices,required TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)  found,required TResult Function( List<ActivityRow> rows)  saved,required TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)  thread,required TResult Function( List<ActivityRow> rows,  int mentions,  int threads,  bool older,  bool olderFailed)  activity,required TResult Function( List<DraftRow> rows)  drafts,required TResult Function( List<PersonRow> rows)  people,required TResult Function( List<OpenChannel> rows)  directory,required TResult Function( String channelId,  List<PersonRow> rows)  members,required TResult Function( String channelId,  List<PersonRow> rows)  addable,required TResult Function( ChannelRow channel)  opened,required TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)  typing,required TResult Function( String message)  failed,required TResult Function( String userId,  Uint8List bytes)  avatar,required TResult Function( String name,  Uint8List bytes)  customEmoji,required TResult Function( String fileId,  Uint8List? bytes)  image,required TResult Function( String id,  Transfer state)  upload,required TResult Function( String fileId,  Transfer state)  download,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String channelId,  ChannelAbout about)  about,required TResult Function( String channelId,  List<ActivityRow> rows)  pinned,required TResult Function( String channelId,  List<FoundFile> rows)  files,required TResult Function( List<Device> rows)  devices,required TResult Function()  passwordChanged,required TResult Function( String key,  String link)  mfaKey,required TResult Function( bool on_)  mfaChanged,required TResult Function( List<AccessToken> rows,  String? created)  tokens,required TResult Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)  home,required TResult Function( bool online,  bool loaded,  bool needsMfa)  connection,required TResult Function( bool expired)  signedOut,required TResult Function( String id,  List<PostRow> posts,  bool atEnd)  channel,required TResult Function( String channelId)  notLoaded,required TResult Function( String channelId)  notShown,required TResult Function( String postId,  String rootId)  inThread,required TResult Function( String url,  LinkPlace place)  linked,required TResult Function( String postId,  String actionId)  actionDone,required TResult Function( Form form)  form,required TResult Function( int number,  bool done,  List<FormProblem> problems)  formAnswered,required TResult Function( int number,  String name,  String typed,  List<Choice> choices)  formChoices,required TResult Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)  found,required TResult Function( List<ActivityRow> rows)  saved,required TResult Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)  thread,required TResult Function( List<ActivityRow> rows,  int mentions,  PlatformInt64? mentionsFrom,  bool mentionsFailed,  PlatformInt64? allFrom,  int threads,  bool older,  bool olderFailed)  activity,required TResult Function( List<DraftRow> rows)  drafts,required TResult Function( List<PersonRow> rows)  people,required TResult Function( List<OpenChannel> rows)  directory,required TResult Function( String channelId,  List<PersonRow> rows)  members,required TResult Function( String channelId,  List<PersonRow> rows)  addable,required TResult Function( ChannelRow channel)  opened,required TResult Function( String channelId,  String rootId,  String userId,  String name,  bool typing)  typing,required TResult Function( String message)  failed,required TResult Function( String userId,  Uint8List bytes)  avatar,required TResult Function( String name,  Uint8List bytes)  customEmoji,required TResult Function( String fileId,  Uint8List? bytes)  image,required TResult Function( String id,  Transfer state)  upload,required TResult Function( String fileId,  Transfer state)  download,}) {final _that = this;
 switch (_that) {
 case CoreEvent_About():
 return about(_that.channelId,_that.about);case CoreEvent_Pinned():
@@ -308,7 +308,7 @@ return formChoices(_that.number,_that.name,_that.typed,_that.choices);case CoreE
 return found(_that.terms,_that.rows,_that.files,_that.more,_that.problem);case CoreEvent_Saved():
 return saved(_that.rows);case CoreEvent_Thread():
 return thread(_that.rootId,_that.posts,_that.older,_that.olderFailed);case CoreEvent_Activity():
-return activity(_that.rows,_that.mentions,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts():
+return activity(_that.rows,_that.mentions,_that.mentionsFrom,_that.mentionsFailed,_that.allFrom,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts():
 return drafts(_that.rows);case CoreEvent_People():
 return people(_that.rows);case CoreEvent_Directory():
 return directory(_that.rows);case CoreEvent_Members():
@@ -335,7 +335,7 @@ return download(_that.fileId,_that.state);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String channelId,  ChannelAbout about)?  about,TResult? Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult? Function( String channelId,  List<FoundFile> rows)?  files,TResult? Function( List<Device> rows)?  devices,TResult? Function()?  passwordChanged,TResult? Function( String key,  String link)?  mfaKey,TResult? Function( bool on_)?  mfaChanged,TResult? Function( List<AccessToken> rows,  String? created)?  tokens,TResult? Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult? Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult? Function( bool expired)?  signedOut,TResult? Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult? Function( String channelId)?  notLoaded,TResult? Function( String channelId)?  notShown,TResult? Function( String postId,  String rootId)?  inThread,TResult? Function( String url,  LinkPlace place)?  linked,TResult? Function( String postId,  String actionId)?  actionDone,TResult? Function( Form form)?  form,TResult? Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult? Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult? Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)?  found,TResult? Function( List<ActivityRow> rows)?  saved,TResult? Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult? Function( List<ActivityRow> rows,  int mentions,  int threads,  bool older,  bool olderFailed)?  activity,TResult? Function( List<DraftRow> rows)?  drafts,TResult? Function( List<PersonRow> rows)?  people,TResult? Function( List<OpenChannel> rows)?  directory,TResult? Function( String channelId,  List<PersonRow> rows)?  members,TResult? Function( String channelId,  List<PersonRow> rows)?  addable,TResult? Function( ChannelRow channel)?  opened,TResult? Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult? Function( String message)?  failed,TResult? Function( String userId,  Uint8List bytes)?  avatar,TResult? Function( String name,  Uint8List bytes)?  customEmoji,TResult? Function( String fileId,  Uint8List? bytes)?  image,TResult? Function( String id,  Transfer state)?  upload,TResult? Function( String fileId,  Transfer state)?  download,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String channelId,  ChannelAbout about)?  about,TResult? Function( String channelId,  List<ActivityRow> rows)?  pinned,TResult? Function( String channelId,  List<FoundFile> rows)?  files,TResult? Function( List<Device> rows)?  devices,TResult? Function()?  passwordChanged,TResult? Function( String key,  String link)?  mfaKey,TResult? Function( bool on_)?  mfaChanged,TResult? Function( List<AccessToken> rows,  String? created)?  tokens,TResult? Function( Me me,  List<TeamTab> teams,  String teamId,  List<ChannelSection> sections,  List<ChannelRow> messages,  TeamRights rights)?  home,TResult? Function( bool online,  bool loaded,  bool needsMfa)?  connection,TResult? Function( bool expired)?  signedOut,TResult? Function( String id,  List<PostRow> posts,  bool atEnd)?  channel,TResult? Function( String channelId)?  notLoaded,TResult? Function( String channelId)?  notShown,TResult? Function( String postId,  String rootId)?  inThread,TResult? Function( String url,  LinkPlace place)?  linked,TResult? Function( String postId,  String actionId)?  actionDone,TResult? Function( Form form)?  form,TResult? Function( int number,  bool done,  List<FormProblem> problems)?  formAnswered,TResult? Function( int number,  String name,  String typed,  List<Choice> choices)?  formChoices,TResult? Function( String terms,  List<ActivityRow> rows,  List<FoundFile> files,  bool more,  String? problem)?  found,TResult? Function( List<ActivityRow> rows)?  saved,TResult? Function( String rootId,  List<PostRow> posts,  bool older,  bool olderFailed)?  thread,TResult? Function( List<ActivityRow> rows,  int mentions,  PlatformInt64? mentionsFrom,  bool mentionsFailed,  PlatformInt64? allFrom,  int threads,  bool older,  bool olderFailed)?  activity,TResult? Function( List<DraftRow> rows)?  drafts,TResult? Function( List<PersonRow> rows)?  people,TResult? Function( List<OpenChannel> rows)?  directory,TResult? Function( String channelId,  List<PersonRow> rows)?  members,TResult? Function( String channelId,  List<PersonRow> rows)?  addable,TResult? Function( ChannelRow channel)?  opened,TResult? Function( String channelId,  String rootId,  String userId,  String name,  bool typing)?  typing,TResult? Function( String message)?  failed,TResult? Function( String userId,  Uint8List bytes)?  avatar,TResult? Function( String name,  Uint8List bytes)?  customEmoji,TResult? Function( String fileId,  Uint8List? bytes)?  image,TResult? Function( String id,  Transfer state)?  upload,TResult? Function( String fileId,  Transfer state)?  download,}) {final _that = this;
 switch (_that) {
 case CoreEvent_About() when about != null:
 return about(_that.channelId,_that.about);case CoreEvent_Pinned() when pinned != null:
@@ -361,7 +361,7 @@ return formChoices(_that.number,_that.name,_that.typed,_that.choices);case CoreE
 return found(_that.terms,_that.rows,_that.files,_that.more,_that.problem);case CoreEvent_Saved() when saved != null:
 return saved(_that.rows);case CoreEvent_Thread() when thread != null:
 return thread(_that.rootId,_that.posts,_that.older,_that.olderFailed);case CoreEvent_Activity() when activity != null:
-return activity(_that.rows,_that.mentions,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
+return activity(_that.rows,_that.mentions,_that.mentionsFrom,_that.mentionsFailed,_that.allFrom,_that.threads,_that.older,_that.olderFailed);case CoreEvent_Drafts() when drafts != null:
 return drafts(_that.rows);case CoreEvent_People() when people != null:
 return people(_that.rows);case CoreEvent_Directory() when directory != null:
 return directory(_that.rows);case CoreEvent_Members() when members != null:
@@ -2133,7 +2133,7 @@ as bool,
 
 
 class CoreEvent_Activity extends CoreEvent {
-  const CoreEvent_Activity({required  List<ActivityRow> rows, required this.mentions, required this.threads, required this.older, required this.olderFailed}): _rows = rows,super._();
+  const CoreEvent_Activity({required  List<ActivityRow> rows, required this.mentions, this.mentionsFrom, required this.mentionsFailed, this.allFrom, required this.threads, required this.older, required this.olderFailed}): _rows = rows,super._();
   
 
 /// Mentions of the user and threads they follow, newest first.
@@ -2147,6 +2147,14 @@ class CoreEvent_Activity extends CoreEvent {
 
 /// How many unread messages in them mention the user.
  final  int mentions;
+/// There are mentions older than this moment, in milliseconds since
+/// 1970. `load_older_mentions` adds some.
+ final  PlatformInt64? mentionsFrom;
+/// They could not be loaded.
+ final  bool mentionsFailed;
+/// Between mentions and threads together, nothing is missing until
+/// this moment.
+ final  PlatformInt64? allFrom;
 /// How many followed threads have unread replies.
  final  int threads;
 /// The user follows older threads too. `load_older_threads` adds some.
@@ -2164,18 +2172,18 @@ $CoreEvent_ActivityCopyWith<CoreEvent_Activity> get copyWith => _$CoreEvent_Acti
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Activity&&const DeepCollectionEquality().equals(other.rows, _rows)&&(identical(other.mentions, mentions) || other.mentions == mentions)&&(identical(other.threads, threads) || other.threads == threads)&&(identical(other.older, older) || other.older == older)&&(identical(other.olderFailed, olderFailed) || other.olderFailed == olderFailed));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CoreEvent_Activity&&const DeepCollectionEquality().equals(other.rows, _rows)&&(identical(other.mentions, mentions) || other.mentions == mentions)&&(identical(other.mentionsFrom, mentionsFrom) || other.mentionsFrom == mentionsFrom)&&(identical(other.mentionsFailed, mentionsFailed) || other.mentionsFailed == mentionsFailed)&&(identical(other.allFrom, allFrom) || other.allFrom == allFrom)&&(identical(other.threads, threads) || other.threads == threads)&&(identical(other.older, older) || other.older == older)&&(identical(other.olderFailed, olderFailed) || other.olderFailed == olderFailed));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows),mentions,threads,older,olderFailed);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows),mentions,mentionsFrom,mentionsFailed,allFrom,threads,older,olderFailed);
 }
 
 @override
 String toString() {
-    return 'CoreEvent.activity(rows: $rows, mentions: $mentions, threads: $threads, older: $older, olderFailed: $olderFailed)';
+    return 'CoreEvent.activity(rows: $rows, mentions: $mentions, mentionsFrom: $mentionsFrom, mentionsFailed: $mentionsFailed, allFrom: $allFrom, threads: $threads, older: $older, olderFailed: $olderFailed)';
 }
 
 
@@ -2186,7 +2194,7 @@ abstract mixin class $CoreEvent_ActivityCopyWith<$Res> implements $CoreEventCopy
   factory $CoreEvent_ActivityCopyWith(CoreEvent_Activity value, $Res Function(CoreEvent_Activity) _then) = _$CoreEvent_ActivityCopyWithImpl;
 @useResult
 $Res call({
- List<ActivityRow> rows, int mentions, int threads, bool older, bool olderFailed
+ List<ActivityRow> rows, int mentions, PlatformInt64? mentionsFrom, bool mentionsFailed, PlatformInt64? allFrom, int threads, bool older, bool olderFailed
 });
 
 
@@ -2203,11 +2211,14 @@ class _$CoreEvent_ActivityCopyWithImpl<$Res>
 
 /// Create a copy of CoreEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? rows = null,Object? mentions = null,Object? threads = null,Object? older = null,Object? olderFailed = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? rows = null,Object? mentions = null,Object? mentionsFrom = freezed,Object? mentionsFailed = null,Object? allFrom = freezed,Object? threads = null,Object? older = null,Object? olderFailed = null,}) {
   return _then(CoreEvent_Activity(
 rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
 as List<ActivityRow>,mentions: null == mentions ? _self.mentions : mentions // ignore: cast_nullable_to_non_nullable
-as int,threads: null == threads ? _self.threads : threads // ignore: cast_nullable_to_non_nullable
+as int,mentionsFrom: freezed == mentionsFrom ? _self.mentionsFrom : mentionsFrom // ignore: cast_nullable_to_non_nullable
+as PlatformInt64?,mentionsFailed: null == mentionsFailed ? _self.mentionsFailed : mentionsFailed // ignore: cast_nullable_to_non_nullable
+as bool,allFrom: freezed == allFrom ? _self.allFrom : allFrom // ignore: cast_nullable_to_non_nullable
+as PlatformInt64?,threads: null == threads ? _self.threads : threads // ignore: cast_nullable_to_non_nullable
 as int,older: null == older ? _self.older : older // ignore: cast_nullable_to_non_nullable
 as bool,olderFailed: null == olderFailed ? _self.olderFailed : olderFailed // ignore: cast_nullable_to_non_nullable
 as bool,

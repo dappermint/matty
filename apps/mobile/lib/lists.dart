@@ -24,7 +24,7 @@ class const ThreadsScreen({super.key}) extends StatelessWidget {
       appBar: AppBar(titleSpacing: 0, title: const Text('Threads'), bottom: const BarLine()),
       body: rows.isEmpty
           ? const EmptyNote('Threads you follow will be listed here.')
-          : ActivityList(rows, older: core.olderThreads),
+          : ActivityList(rows, more: olderThreads(core)),
     );
   }
 }

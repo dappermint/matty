@@ -100,6 +100,14 @@ class MattyCore extends ChangeNotifier {
   bool olderThreads = false;
   bool olderThreadsFailed = false;
 
+  /// There are mentions from before this moment to load, and whether they could
+  /// not be. Null once all are there.
+  int? mentionsFrom;
+  bool olderMentionsFailed = false;
+
+  /// Until this moment [activity] has every mention and thread.
+  int? allFrom;
+
   /// Messages begun and not sent, newest first.
   List<DraftRow> drafts = const [];
 
@@ -432,6 +440,9 @@ class MattyCore extends ChangeNotifier {
     unreadThreads = 0;
     olderThreads = false;
     olderThreadsFailed = false;
+    mentionsFrom = null;
+    olderMentionsFailed = false;
+    allFrom = null;
     drafts = const [];
     people = const [];
     found = null;
@@ -590,6 +601,9 @@ class MattyCore extends ChangeNotifier {
         unreadThreads = event.threads;
         olderThreads = event.older;
         olderThreadsFailed = event.olderFailed;
+        mentionsFrom = event.mentionsFrom;
+        olderMentionsFailed = event.mentionsFailed;
+        allFrom = event.allFrom;
       case CoreEvent_Drafts():
         _takeDrafts(event.rows);
       case CoreEvent_People():

@@ -724,6 +724,42 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('older mentions load at the end of the list, in order with threads', (tester) async {
+    await begin(tester);
+    server
+      ..mentionOften(70)
+      ..follows = 40
+      ..refusesOlder = true;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => core.mentionsFrom != null && core.olderThreads);
+    await tester.tap(find.text('Activity'));
+    await tester.pumpAndSettle();
+    // The threads there are end sooner than the mentions.
+    final list = find.byType(ActivityList);
+    int rows() => tester.widget<ActivityList>(list).rows.length;
+    expect(rows(), 50);
+    await tester.tap(find.text('Mentions'));
+    await tester.pumpAndSettle();
+    expect(rows(), 60);
+    await tester.scrollUntilVisible(find.byType(MoreRow), 500, maxScrolls: 200);
+    await waitFor(tester, () => shows('Couldn’t load more. Try again'));
+    server.refusesOlder = false;
+    await tester.tap(find.text('Couldn’t load more. Try again'));
+    await waitFor(tester, () => core.mentionsFrom == null);
+    expect(rows(), 70);
+    await tester.pumpAndSettle();
+    expect(find.byType(MoreRow), findsNothing);
+
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    expect(rows(), 50);
+    await tester.scrollUntilVisible(find.byType(MoreRow), 500, maxScrolls: 200);
+    await waitFor(tester, () => core.allFrom == null);
+    expect(rows(), 110);
+    core.dispose();
+  });
+
   testWidgets('someone uses two servers', (tester) async {
     await begin(tester);
     await findServer(tester);

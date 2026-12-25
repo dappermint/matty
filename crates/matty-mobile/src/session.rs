@@ -45,7 +45,10 @@ use crate::rights::{DEFAULT_CHANNEL, Roles};
 use crate::text;
 use crate::watch;
 
+mod mentions;
 mod search;
+
+use mentions::Mentioned;
 
 /// The demo workspace the web demo also opens.
 const DEMO: &[u8] = include_bytes!("../../matty-web/demo/demo.sqlite");
@@ -245,7 +248,7 @@ fn open(
             threads: HashMap::new(),
             older_replies: HashMap::new(),
             read_until: HashMap::new(),
-            mentions: Arc::default(),
+            mentions: Mentioned::default(),
             followed: Followed::default(),
             custom_emoji: HashMap::new(),
             saved: HashSet::new(),
@@ -799,6 +802,10 @@ impl Session {
         });
     }
 
+    pub fn load_older_mentions(&self) {
+        lock(&self.state).ask_older_mentions();
+    }
+
     pub fn load_older_threads(&self) {
         self.send(Command::LoadMoreThreads {
             team_id: lock(&self.state).team.clone(),
@@ -1149,7 +1156,7 @@ struct State {
     /// Where each open channel's "New messages" line goes.
     read_until: HashMap<String, i64>,
     /// The open team's messages that mention the user, newest first.
-    mentions: Arc<[Post]>,
+    mentions: Mentioned,
     followed: Followed,
     /// Custom emoji names by id.
     custom_emoji: HashMap<String, String>,
@@ -1200,7 +1207,7 @@ impl State {
                 team_id: std::mem::take(&mut self.team),
             });
         }
-        self.mentions = Arc::default();
+        self.mentions = Mentioned::default();
         self.followed = Followed::default();
         self.team = team_id;
         self.sync.send(Command::OpenThreadList {
@@ -1210,24 +1217,17 @@ impl State {
         self.ask_roles();
     }
 
-    /// Looks for the user's mentions, once it is known what those are: a
-    /// search for less would show too few first.
-    fn ask_mentions(&self) {
-        if !self.keys_known || self.team.is_empty() {
-            return;
-        }
-        self.sync.send(Command::LoadListing(Listing::Mentions {
-            team_id: self.team.clone(),
-            terms: self.keys.search_terms(),
-        }));
-    }
-
     /// Takes in what mentions the user, and looks for mentions again when that
     /// finds others.
     fn know_keys(&mut self, keys: MentionKeys) {
         let before = std::mem::replace(&mut self.keys, keys);
         let first = !std::mem::replace(&mut self.keys_known, true);
         if first || before.search_terms() != self.keys.search_terms() {
+            // The older ones are for what mentioned the user before.
+            self.mentions
+                .posts
+                .truncate(matty_sync::LISTING_PAGE as usize);
+            self.mentions.asked = false;
             self.ask_mentions();
         }
     }
@@ -1747,10 +1747,26 @@ impl State {
                     }
                 }
                 ChangeSet::Listing {
-                    listing: Listing::Mentions { team_id, terms },
+                    listing:
+                        Listing::Mentions {
+                            team_id,
+                            terms,
+                            page,
+                        },
                     posts,
                 } if team_id == self.team && terms == self.keys.search_terms() => {
-                    self.mentions = posts;
+                    if page == 0 {
+                        self.mentions.refresh(&posts);
+                    } else {
+                        self.mentions.extend(&posts);
+                    }
+                    activity = true;
+                }
+                ChangeSet::Failed(error)
+                    if error.action() == Some("load recent mentions") && self.mentions.asked =>
+                {
+                    self.mentions.asked = false;
+                    self.mentions.failed = true;
                     activity = true;
                 }
                 ChangeSet::ThreadList {
@@ -2154,7 +2170,7 @@ impl State {
         let mut mentions = 0;
         let mut mentioned = HashSet::new();
         let followed = self.followed.threads.clone();
-        for post in self.mentions.clone().iter() {
+        for post in self.mentions.posts.clone().iter() {
             if post.user_id == self.me.id || post.delete_at != 0 {
                 continue;
             }
@@ -2199,9 +2215,17 @@ impl State {
             rows.push(row);
         }
         rows.sort_by_key(|row| std::cmp::Reverse(row.at));
+        let mentions_from = self.mentions.from();
+        let threads_from = followed
+            .last()
+            .filter(|_| self.followed.more)
+            .map(|thread| thread.last_reply_at);
         CoreEvent::Activity {
             rows,
             mentions,
+            mentions_from,
+            mentions_failed: self.mentions.failed,
+            all_from: mentions_from.max(threads_from),
             threads: followed.iter().filter(|t| t.unread_replies > 0).count() as i32,
             older: self.followed.more,
             older_failed: self.followed.failed,

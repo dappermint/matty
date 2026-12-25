@@ -2992,6 +2992,7 @@ impl Live {
         self.show_listing(Listing::Mentions {
             team_id,
             terms: self.prefs.keys.search_terms(),
+            page: 0,
         });
     }
 

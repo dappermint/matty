@@ -171,6 +171,10 @@ Future<void> leaveChannel({required String channelId}) =>
 Future<void> loadMembers({required String channelId}) =>
     RustLib.instance.api.crateApiActionsLoadMembers(channelId: channelId);
 
+/// Loads older mentions of the user. `CoreEvent::Activity` brings them.
+Future<void> loadOlderMentions() =>
+    RustLib.instance.api.crateApiActionsLoadOlderMentions();
+
 /// Loads older threads the user follows. `CoreEvent::Activity` brings them.
 Future<void> loadOlderThreads() =>
     RustLib.instance.api.crateApiActionsLoadOlderThreads();
