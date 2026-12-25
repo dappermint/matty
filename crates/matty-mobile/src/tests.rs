@@ -57,11 +57,15 @@ fn start() -> mpsc::Receiver<CoreEvent> {
 
 #[track_caller]
 fn first<T>(events: &mpsc::Receiver<CoreEvent>, mut pick: impl FnMut(CoreEvent) -> Option<T>) -> T {
+    let mut problems = Vec::new();
     loop {
         // The engine tries for 15 seconds when a server has trouble.
         let Ok(event) = events.recv_timeout(Duration::from_secs(40)) else {
-            panic!("waited 40 seconds for something that did not come");
+            panic!("waited 40 seconds for something that did not come, after {problems:?}");
         };
+        if let CoreEvent::Failed { message } = &event {
+            problems.push(message.clone());
+        }
         if let Some(found) = pick(event) {
             return found;
         }
@@ -262,6 +266,31 @@ fn messages_are_searched_and_saved() {
     saved(&|rows| listed(rows));
     actions::set_saved(post_id.clone(), false);
     saved(&|rows| !listed(rows));
+}
+
+#[test]
+fn the_teams_channels_and_their_members_are_listed() {
+    let app = App::open();
+    let channels = app.channels();
+    actions::browse_channels();
+    let open = app.until(|event| match event {
+        CoreEvent::Directory { rows } => Some(rows),
+        _ => None,
+    });
+    assert!(
+        open.iter()
+            .all(|row| row.channel.kind == ChannelKind::Public)
+    );
+    assert!(open.iter().any(|row| row.joined));
+    let leaves = |name: &str| channels.iter().find(|c| c.name == name).unwrap().can_leave;
+    assert!(leaves("Off-Topic") && !leaves("Town Square"));
+
+    actions::load_members(channels[0].id.clone());
+    let members = app.until(|event| match event {
+        CoreEvent::Members { channel_id, rows } if channel_id == channels[0].id => Some(rows),
+        _ => None,
+    });
+    assert!(members.len() > 2);
 }
 
 #[test]
