@@ -1330,6 +1330,38 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('Android’s back ends a search, goes Home, and only then leaves', (tester) async {
+    await begin(tester);
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Design') && core.loaded);
+    var left = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      call,
+    ) async {
+      if (call.method == 'SystemNavigator.pop') left++;
+      return null;
+    });
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byType(TextField).first, 'hir');
+    await tester.pumpAndSettle();
+    expect(shows('Design'), isFalse);
+    await tester.tap(find.text('You'));
+    await tester.pumpAndSettle();
+    await back();
+    expect(find.text('Search for “hir”').hitTestable(), findsOneWidget);
+    await back();
+    expect(shows('Design'), isTrue);
+    expect(left, 0);
+    await back();
+    expect(left, 1);
+    core.dispose();
+  });
+
   testWidgets('typing shows, a channel is changed, and the last team opens again', (tester) async {
     await begin(tester);
     server.hasLab = true;

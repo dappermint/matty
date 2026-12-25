@@ -37,18 +37,18 @@ Future<void> attachFiles(BuildContext context, String channelId, String rootId) 
     final picked = switch (source) {
       .photos => await ImagePicker().pickMultipleMedia(requestFullMetadata: false),
       .camera => [?await ImagePicker().pickImage(source: .camera, requestFullMetadata: false)],
-      // An iPhone has to be told that any file will do.
+      // Phones have to be told that any file will do.
       .files => await openFiles(
         acceptedTypeGroups: const [
-          XTypeGroup(uniformTypeIdentifiers: ['public.item']),
+          XTypeGroup(uniformTypeIdentifiers: ['public.item'], mimeTypes: ['*/*']),
         ],
       ),
     };
     // Another account may have opened meanwhile.
     if (!context.mounted) return;
     for (final file in picked) {
-      // An iPhone does not say what a photo is called.
-      final name = file.name.startsWith('image_picker')
+      // Phones do not say what a photo is called. Android gives a number.
+      final name = source != .files && _nameless.hasMatch(file.name)
           ? _nameFor(file.name, core.attached(channelId, rootId))
           : file.name;
       core.attach(channelId, rootId, path: file.path, name: name);
@@ -62,6 +62,9 @@ Future<void> attachFiles(BuildContext context, String channelId, String rootId) 
 String cannotPick(PlatformException error) => error.code == 'camera_access_denied'
     ? 'Matty may not use the camera. You can change that in your phone’s settings.'
     : 'Your phone could not open that.';
+
+/// What phones call a photo that has no name.
+final _nameless = RegExp(r'^(image_picker.*|\d+|[\da-f-]{36})\.\w+$');
 
 /// `Photo.jpg`, or `Photo 2.jpg` beside another.
 String _nameFor(String name, List<Attachment> others) {

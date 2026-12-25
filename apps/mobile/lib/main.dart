@@ -74,6 +74,20 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
     return true;
   }
 
+  bool _keyboard = false;
+
+  /// Android's back puts the keyboard away and leaves the cursor, so it would
+  /// come back by itself when a sheet closes.
+  @override
+  void didChangeMetrics() {
+    if (defaultTargetPlatform != .android) return;
+    final wasOpen = _keyboard;
+    _keyboard = View.of(context).viewInsets.bottom > 0;
+    if (!wasOpen || _keyboard) return;
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus?.context?.findAncestorStateOfType<EditableTextState>() != null) focus!.unfocus();
+  }
+
   /// Signing out closes every screen that was open.
   void _followStage() {
     if (_stage == .open && _core.stage != .open) {
