@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 
+use bytes::Bytes;
 use matty_api::capabilities::CollapsedThreads;
 use matty_api::models::{
     ChannelStats, Draft, Post, PostChange, Preference, Reaction, SidebarCategory, User,
@@ -498,7 +499,7 @@ pub enum Command {
         /// The file name the server stores.
         file_name: String,
         /// The contents.
-        bytes: Vec<u8>,
+        contents: matty_api::Contents,
     },
     /// Fetches one of a file's images, from the media cache or the server;
     /// [`ChangeSet::Image`](crate::ChangeSet::Image) answers. A file
@@ -1896,12 +1897,12 @@ impl Engine {
                     upload_id,
                     channel_id,
                     file_name,
-                    bytes,
+                    contents,
                 } => uploads.push(matty_api::Upload {
                     channel_id,
                     client_id: upload_id,
                     file_name,
-                    bytes,
+                    contents,
                 }),
                 Command::LoadImage { file_id, size } => {
                     images.push((file_id, size));
@@ -2676,7 +2677,7 @@ impl Engine {
             dirty.direct.push(ChangeSet::Image {
                 file_id,
                 size,
-                bytes: Arc::from(cached.bytes),
+                bytes: cached.bytes.into(),
                 content_type: cached.content_type,
             });
             return;
@@ -2873,7 +2874,7 @@ impl Engine {
         if let Some(cached) = self.cached_media(&key) {
             dirty.direct.push(ChangeSet::RemoteImage {
                 url,
-                bytes: Arc::from(cached.bytes),
+                bytes: cached.bytes.into(),
                 content_type: cached.content_type,
             });
             return;
@@ -2922,7 +2923,7 @@ impl Engine {
                 picture,
                 id,
                 version,
-                image: Some((Arc::from(cached.bytes), cached.content_type)),
+                image: Some((cached.bytes.into(), cached.content_type)),
             });
             return;
         }
@@ -3826,7 +3827,7 @@ impl Engine {
                     dirty.direct.push(ChangeSet::Image {
                         file_id,
                         size,
-                        bytes: Arc::from(bytes),
+                        bytes,
                         content_type,
                     });
                 } else {
@@ -3846,7 +3847,7 @@ impl Engine {
                     self.keep_media(&key, &bytes, &content_type);
                     dirty.direct.push(ChangeSet::RemoteImage {
                         url,
-                        bytes: Arc::from(bytes),
+                        bytes,
                         content_type,
                     });
                 } else {
@@ -3868,7 +3869,7 @@ impl Engine {
                     picture,
                     id,
                     version,
-                    image: image.map(|(bytes, content_type)| (Arc::from(bytes), content_type)),
+                    image,
                 });
             }
             Loaded::Suggested { term, users } => {
@@ -5606,7 +5607,7 @@ pub(crate) fn link_previews(enabled: bool, preferences: &[Preference]) -> bool {
 
 /// What came back, with its type or `untyped`; nothing when the cached copy
 /// is still current.
-fn fresh(fetched: Fetched, untyped: &str) -> Option<(Vec<u8>, String)> {
+fn fresh(fetched: Fetched, untyped: &str) -> Option<(Bytes, String)> {
     match fetched {
         Fetched::Fresh {
             bytes,
