@@ -102,6 +102,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Disguise dco_decode_box_autoadd_disguise(dynamic raw);
 
   @protected
+  DisplayChange dco_decode_box_autoadd_display_change(dynamic raw);
+
+  @protected
   FileRow dco_decode_box_autoadd_file_row(dynamic raw);
 
   @protected
@@ -126,6 +129,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MyNotifyChange dco_decode_box_autoadd_my_notify_change(dynamic raw);
 
   @protected
+  NameStyle dco_decode_box_autoadd_name_style(dynamic raw);
+
+  @protected
   NotifyChange dco_decode_box_autoadd_notify_change(dynamic raw);
 
   @protected
@@ -148,6 +154,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Profile dco_decode_box_autoadd_profile(dynamic raw);
+
+  @protected
+  ReplyTo dco_decode_box_autoadd_reply_to(dynamic raw);
 
   @protected
   ServerInfo dco_decode_box_autoadd_server_info(dynamic raw);
@@ -213,6 +222,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClearAfter dco_decode_clear_after(dynamic raw);
 
   @protected
+  Clock dco_decode_clock(dynamic raw);
+
+  @protected
   CommandRow dco_decode_command_row(dynamic raw);
 
   @protected
@@ -226,6 +238,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise dco_decode_disguise(dynamic raw);
+
+  @protected
+  Display dco_decode_display(dynamic raw);
+
+  @protected
+  DisplayChange dco_decode_display_change(dynamic raw);
 
   @protected
   DraftFile dco_decode_draft_file(dynamic raw);
@@ -405,6 +423,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MyNotifyChange dco_decode_my_notify_change(dynamic raw);
 
   @protected
+  NameStyle dco_decode_name_style(dynamic raw);
+
+  @protected
   NotifyChange dco_decode_notify_change(dynamic raw);
 
   @protected
@@ -459,6 +480,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageTile? dco_decode_opt_box_autoadd_image_tile(dynamic raw);
 
   @protected
+  NameStyle? dco_decode_opt_box_autoadd_name_style(dynamic raw);
+
+  @protected
   NotifyLevel? dco_decode_opt_box_autoadd_notify_level(dynamic raw);
 
   @protected
@@ -472,6 +496,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Priority? dco_decode_opt_box_autoadd_priority(dynamic raw);
+
+  @protected
+  ReplyTo? dco_decode_opt_box_autoadd_reply_to(dynamic raw);
 
   @protected
   StatusLine? dco_decode_opt_box_autoadd_status_line(dynamic raw);
@@ -514,6 +541,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReactionChip dco_decode_reaction_chip(dynamic raw);
+
+  @protected
+  ReplyTo dco_decode_reply_to(dynamic raw);
 
   @protected
   RichBlock dco_decode_rich_block(dynamic raw);
@@ -654,6 +684,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Disguise sse_decode_box_autoadd_disguise(SseDeserializer deserializer);
 
   @protected
+  DisplayChange sse_decode_box_autoadd_display_change(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   FileRow sse_decode_box_autoadd_file_row(SseDeserializer deserializer);
 
   @protected
@@ -678,6 +713,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MyNotifyChange sse_decode_box_autoadd_my_notify_change(
     SseDeserializer deserializer,
   );
+
+  @protected
+  NameStyle sse_decode_box_autoadd_name_style(SseDeserializer deserializer);
 
   @protected
   NotifyChange sse_decode_box_autoadd_notify_change(
@@ -706,6 +744,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Profile sse_decode_box_autoadd_profile(SseDeserializer deserializer);
+
+  @protected
+  ReplyTo sse_decode_box_autoadd_reply_to(SseDeserializer deserializer);
 
   @protected
   ServerInfo sse_decode_box_autoadd_server_info(SseDeserializer deserializer);
@@ -771,6 +812,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClearAfter sse_decode_clear_after(SseDeserializer deserializer);
 
   @protected
+  Clock sse_decode_clock(SseDeserializer deserializer);
+
+  @protected
   CommandRow sse_decode_command_row(SseDeserializer deserializer);
 
   @protected
@@ -784,6 +828,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disguise sse_decode_disguise(SseDeserializer deserializer);
+
+  @protected
+  Display sse_decode_display(SseDeserializer deserializer);
+
+  @protected
+  DisplayChange sse_decode_display_change(SseDeserializer deserializer);
 
   @protected
   DraftFile sse_decode_draft_file(SseDeserializer deserializer);
@@ -971,6 +1021,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MyNotifyChange sse_decode_my_notify_change(SseDeserializer deserializer);
 
   @protected
+  NameStyle sse_decode_name_style(SseDeserializer deserializer);
+
+  @protected
   NotifyChange sse_decode_notify_change(SseDeserializer deserializer);
 
   @protected
@@ -1039,6 +1092,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NameStyle? sse_decode_opt_box_autoadd_name_style(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NotifyLevel? sse_decode_opt_box_autoadd_notify_level(
     SseDeserializer deserializer,
   );
@@ -1056,6 +1114,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Priority? sse_decode_opt_box_autoadd_priority(SseDeserializer deserializer);
+
+  @protected
+  ReplyTo? sse_decode_opt_box_autoadd_reply_to(SseDeserializer deserializer);
 
   @protected
   StatusLine? sse_decode_opt_box_autoadd_status_line(
@@ -1100,6 +1161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReactionChip sse_decode_reaction_chip(SseDeserializer deserializer);
+
+  @protected
+  ReplyTo sse_decode_reply_to(SseDeserializer deserializer);
 
   @protected
   RichBlock sse_decode_rich_block(SseDeserializer deserializer);
@@ -1264,6 +1328,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_disguise(Disguise self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_display_change(
+    DisplayChange self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_file_row(FileRow self, SseSerializer serializer);
 
   @protected
@@ -1306,6 +1376,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_name_style(
+    NameStyle self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_notify_change(
     NotifyChange self,
     SseSerializer serializer,
@@ -1340,6 +1416,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_profile(Profile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_reply_to(ReplyTo self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_server_info(
@@ -1417,6 +1496,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_clear_after(ClearAfter self, SseSerializer serializer);
 
   @protected
+  void sse_encode_clock(Clock self, SseSerializer serializer);
+
+  @protected
   void sse_encode_command_row(CommandRow self, SseSerializer serializer);
 
   @protected
@@ -1430,6 +1512,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_disguise(Disguise self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_display(Display self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_display_change(DisplayChange self, SseSerializer serializer);
 
   @protected
   void sse_encode_draft_file(DraftFile self, SseSerializer serializer);
@@ -1675,6 +1763,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_name_style(NameStyle self, SseSerializer serializer);
+
+  @protected
   void sse_encode_notify_change(NotifyChange self, SseSerializer serializer);
 
   @protected
@@ -1762,6 +1853,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_name_style(
+    NameStyle? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_notify_level(
     NotifyLevel? self,
     SseSerializer serializer,
@@ -1788,6 +1885,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_priority(
     Priority? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_reply_to(
+    ReplyTo? self,
     SseSerializer serializer,
   );
 
@@ -1844,6 +1947,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_reaction_chip(ReactionChip self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_reply_to(ReplyTo self, SseSerializer serializer);
 
   @protected
   void sse_encode_rich_block(RichBlock self, SseSerializer serializer);
