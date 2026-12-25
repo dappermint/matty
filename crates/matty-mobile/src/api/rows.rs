@@ -604,6 +604,8 @@ pub struct ChannelRow {
     /// with who wrote it where that is not clear. Empty when the phone does
     /// not have it.
     pub preview: String,
+    /// A bot or an integration wrote it, and not the other person.
+    pub preview_bot: bool,
     /// How many people are in the channel, or 0 when not known.
     pub members: i32,
     /// What the channel is for, or empty.
@@ -773,6 +775,8 @@ pub struct ActivityRow {
     pub author: String,
     /// Their first name, or what `author` says without one.
     pub first_name: String,
+    /// A bot or an integration wrote it.
+    pub bot: bool,
     /// The signed-in user wrote it.
     pub mine: bool,
     /// When it happened, in milliseconds since 1970.
@@ -789,8 +793,8 @@ pub struct ActivityRow {
 /// An integration that posts under a name and a picture of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Webhook {
-    /// Its picture, which `load_image` fetches, if it has one.
-    pub icon: Option<ImageTile>,
+    /// The address of its picture, which `load_icon` takes, if it has one.
+    pub icon: Option<String>,
     /// The username of the person who made it, or empty until known.
     pub made_by: String,
 }
@@ -976,7 +980,7 @@ pub struct ReactionChip {
 }
 
 /// An attached image, or one on the web, before its picture is loaded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct ImageTile {
     /// What `load_image` takes: a file's id, or the address of one on the web.
     pub file_id: String,
@@ -1101,6 +1105,8 @@ pub enum Preview {
         url: String,
         /// Who wrote it. Empty until the phone knows their name.
         author: String,
+        /// A bot or an integration wrote it.
+        bot: bool,
         /// Its channel, or empty for a direct or group message.
         channel: String,
         /// When it was written, in milliseconds since 1970.

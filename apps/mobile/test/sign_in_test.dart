@@ -16,6 +16,7 @@ import 'package:matty/core.dart';
 import 'package:matty/files.dart';
 import 'package:matty/home.dart';
 import 'package:matty/integrations.dart';
+import 'package:matty/links.dart';
 import 'package:matty/parts.dart';
 import 'package:matty/main.dart';
 import 'package:matty/message.dart';
@@ -967,22 +968,37 @@ void main() {
 
   testWidgets('integrations post under names and pictures of their own', (tester) async {
     await begin(tester);
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await findServer(tester);
     await signIn(tester, 'ada', 'right');
     await waitFor(tester, () => shows('Design') && core.loaded);
     server.integrate();
     await tester.tap(find.text('Activity'));
-    await waitFor(tester, () => shows('Alerts mentioned you in Design'));
+    // Whoever chooses a name is marked wherever it shows.
+    Finder marked(String text) => find.descendant(
+      of: find.ancestor(
+        of: find.textContaining(text, findRichText: true),
+        matching: find.byType(InkWell),
+      ),
+      matching: find.byType(BotTag),
+    );
+    await waitFor(tester, () => marked('Alerts mentioned you in Design').evaluate().isNotEmpty);
+    await tester.tap(find.text('Messages'));
+    await waitFor(tester, () => marked('Reports: Your report is ready.').evaluate().isNotEmpty);
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Design'));
     await waitFor(tester, () => shows('Builds') && shows('Helper'));
-    final posts = core.channels['design']!.reversed.take(6).toList().reversed;
+    final posts = core.channels['design']!.reversed.take(7).toList().reversed;
     expect(
       [for (final post in posts) (post.author, post.bot, post.continues)],
       [
         ('Builds', true, false),
         ('Alerts', true, false),
+        // It chose no name, and is no person either.
+        ('Cyd Moreau', true, false),
         ('Ada Lovelace', false, false),
         ('Helper', true, false),
         // An AI agent's words do not pass for hers.
@@ -992,12 +1008,22 @@ void main() {
     );
     expect(find.text('AI-generated, posted by @helper'), findsOneWidget);
     Finder message(String author) =>
-        find.ancestor(of: find.text(author), matching: find.byType(Message));
+        find.ancestor(of: find.text(author), matching: find.byType(Message)).last;
     Finder within(String author, Finder what) =>
         find.descendant(of: message(author), matching: what);
     await waitFor(tester, () => within('Builds', find.byType(Image)).evaluate().isNotEmpty);
     expect(within('Alerts', find.byIcon(LucideIcons.webhook)), findsOneWidget);
-    expect(find.byType(BotTag), findsNWidgets(3));
+    // The last is on the quote of what Alerts said.
+    expect(find.byType(BotTag), findsNWidgets(5));
+    expect(find.descendant(of: find.byType(LinkPreview), matching: find.byType(BotTag)), findsOne);
+    // Nothing on the phone's own network is asked for a picture.
+    await waitFor(tester, () => core.noImage.any((url) => url.contains('127.0.0.1')));
+    expect(server.iconsAsked, 1);
+    final backup = find.ancestor(
+      of: find.textContaining('The backup is done.', findRichText: true),
+      matching: find.byType(Message),
+    );
+    expect(find.descendant(of: backup, matching: find.byIcon(LucideIcons.webhook)), findsOneWidget);
 
     // They say who made them, and lead no further.
     await tester.tap(find.text('Builds'));
@@ -1021,12 +1047,10 @@ void main() {
 
     // Also away from their channel.
     await tester.tap(find.text('Saved'));
-    await waitFor(tester, () => shows('Alerts in Design'));
+    await waitFor(tester, () => marked('Alerts in Design').evaluate().isNotEmpty);
 
     tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(ActivityTile));

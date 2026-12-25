@@ -356,6 +356,13 @@ pub fn load_image(file_id: String, animated: bool) {
     });
 }
 
+/// Loads the picture of an integration, which also arrives as
+/// `CoreEvent::Image`. Whoever posts chooses its address, so it does not come
+/// from the phone's own network.
+pub fn load_icon(url: String) {
+    session::send(Command::LoadPublicImage { url });
+}
+
 /// Uploads the file at `path` for a message in a channel. How it goes arrives
 /// as `CoreEvent::Upload` with this `id`, which the app makes up. False when
 /// the phone cannot read it. `width` and `height` are a picture's, and 0 for

@@ -2446,9 +2446,11 @@ impl State {
     }
 
     /// The last message of a direct or group message on one line.
-    fn preview(&self, channel: &SidebarChannel) -> String {
+    /// Also says whether a bot or an integration wrote it, unless the whole
+    /// conversation is with that bot.
+    fn preview(&self, channel: &SidebarChannel) -> (String, bool) {
         let Some(post) = self.previews.get(&channel.id) else {
-            return String::new();
+            return Default::default();
         };
         let blocks = self.blocks(&post.message);
         let mut line: String = text::one_line(blocks)
@@ -2460,17 +2462,27 @@ impl State {
         }
         let own_notes = channel.dm_user_id.as_deref() == Some(self.me.id.as_str());
         if self.wrote(post) && !own_notes {
-            return format!("You: {line}");
+            return (format!("You: {line}"), false);
         }
+        let named = channel.kind == "G" || from_webhook(post);
         match self.first_name(post) {
-            author if channel.kind == "G" && !author.is_empty() => format!("{author}: {line}"),
-            _ => line,
+            author if named && !author.is_empty() => {
+                (format!("{author}: {line}"), self.is_bot(post))
+            }
+            _ => (line, from_webhook(post)),
         }
     }
 
     /// Whether the user wrote it, and not an integration they made.
     fn wrote(&self, post: &Post) -> bool {
         post.user_id == self.me.id && !from_webhook(post)
+    }
+
+    /// Whether a bot or an integration wrote it. Those choose their names, so
+    /// everything that shows one has to say so.
+    fn is_bot(&self, post: &Post) -> bool {
+        let user = self.users.get(&post.user_id);
+        from_webhook(post) || user.is_some_and(|user| user.is_bot)
     }
 
     /// The name a message is from. Empty until the phone knows it.
@@ -2491,13 +2503,7 @@ impl State {
 
     fn webhook(&self, post: &Post) -> Option<Webhook> {
         from_webhook(post).then(|| Webhook {
-            icon: webhook_icon(post).map(|url| ImageTile {
-                file_id: url.to_owned(),
-                name: file_name(url),
-                width: 0,
-                height: 0,
-                animated: false,
-            }),
+            icon: webhook_icon(post).map(str::to_owned),
             made_by: (self.users.get(&post.user_id))
                 .map_or_else(String::new, |user| user.username.clone()),
         })
@@ -2604,6 +2610,7 @@ impl State {
             webhook: self.webhook(post),
             author: self.author(post),
             first_name: self.first_name(post),
+            bot: self.is_bot(post),
             mine: self.wrote(post),
             at: post.create_at,
             unread,
@@ -2727,6 +2734,7 @@ impl State {
         if let Some(user_id) = &channel.dm_user_id {
             self.ask_avatar(user_id);
         }
+        let (preview, preview_bot) = self.preview(channel);
         ChannelRow {
             id: channel.id.clone(),
             kind: match channel.kind.as_str() {
@@ -2750,7 +2758,8 @@ impl State {
                 .as_ref()
                 .and_then(|user| self.presence(&user.id, &user.username)),
             is_me: channel.dm_user_id.as_deref() == Some(self.me.id.as_str()),
-            preview: self.preview(channel),
+            preview,
+            preview_bot,
             members: match self.members.get(&channel.id) {
                 Some(members) => *members as i32,
                 // Everyone in the made-up workspace is in its channels.
@@ -2836,12 +2845,7 @@ impl State {
                     AiGenerated::ByAgent => String::new(),
                     AiGenerated::PostedBy(username) => username.to_owned(),
                 }),
-                bot: !system
-                    && (webhook_name(post).is_some()
-                        || self
-                            .users
-                            .get(&post.user_id)
-                            .is_some_and(|user| user.is_bot)),
+                bot: !system && self.is_bot(post),
                 mine,
                 created_at: post.create_at,
                 continues,
@@ -2981,6 +2985,7 @@ impl State {
                 url => url.to_owned(),
             },
             author: self.author(&post),
+            bot: self.is_bot(&post),
             channel: match text("channel_type") {
                 "D" | "G" => String::new(),
                 _ => text("channel_display_name").to_owned(),

@@ -181,13 +181,23 @@ impl Client {
         }
     }
 
+    /// The same for an image that shows without being asked for, such as a
+    /// webhook's icon: without the proxy, only [`Client::public_image`].
+    pub async fn remote_public_image(&self, url: &str, proxy: bool) -> Result<Fetched> {
+        if self.remote_image_route(url, proxy)?.1 {
+            self.proxied_image(url).await
+        } else {
+            self.public_image(url).await
+        }
+    }
+
     /// `url` parsed, and whether it goes through the proxy.
     fn remote_image_route(&self, url: &str, proxy: bool) -> Result<(Url, bool)> {
         let parsed = Url::parse(url).map_err(|e| ApiError::InvalidUrl(e.to_string()))?;
         if !matches!(parsed.scheme(), "http" | "https") {
             return Err(ApiError::InvalidUrl(format!("not a web link: {url}")));
         }
-        let on_server = parsed.as_str().starts_with(self.base_url().as_str());
+        let on_server = self.is_on_server(&parsed);
         Ok((parsed, proxy && !on_server))
     }
 }

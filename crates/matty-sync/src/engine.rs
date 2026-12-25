@@ -520,6 +520,13 @@ pub enum Command {
         /// The image's URL.
         url: String,
     },
+    /// The same for an image that shows without being asked for, from an
+    /// address whoever posts chooses, such as a webhook's icon: without the
+    /// proxy, never from this device or its own network.
+    LoadPublicImage {
+        /// The image's URL.
+        url: String,
+    },
     /// Asks GIPHY for GIFs for the composer's GIF picker (#958): trending
     /// ones for an empty `query`, else a search, a page from `offset`, in
     /// `lang` (such as `en`). Needs the server's GIF picker on;
@@ -1809,7 +1816,10 @@ impl Engine {
                     images.push((file_id, size));
                 }
                 Command::LoadRemoteImage { url } => {
-                    remote_images.push(url);
+                    remote_images.push((url, false));
+                }
+                Command::LoadPublicImage { url } => {
+                    remote_images.push((url, true));
                 }
                 Command::LoadPicture {
                     picture,
@@ -2188,8 +2198,8 @@ impl Engine {
         for (file_id, size) in images {
             self.image(file_id, size, dirty);
         }
-        for url in remote_images {
-            self.remote_image(url, dirty);
+        for (url, public_only) in remote_images {
+            self.remote_image(url, public_only, dirty);
         }
         for (picture, id, version) in pictures {
             self.picture(picture, id, version, dirty);
@@ -2746,7 +2756,7 @@ impl Engine {
 
     /// Answers from the media cache, or fetches an outside image; it comes
     /// back as [`Loaded::RemoteImage`].
-    fn remote_image(&mut self, url: String, dirty: &mut Dirty) {
+    fn remote_image(&mut self, url: String, public_only: bool, dirty: &mut Dirty) {
         let key = matty_store::media::remote_key(&url);
         if let Some(cached) = self.cached_media(&key) {
             dirty.direct.push(ChangeSet::RemoteImage {
@@ -2769,7 +2779,12 @@ impl Engine {
             // hosts (S3 buckets behind Figma's previews, #756) serve images
             // untyped; the app reads the format from the bytes and drops
             // what isn't one.
-            let image = (client.remote_image(&url, proxy).await)
+            let fetched = if public_only {
+                client.remote_public_image(&url, proxy).await
+            } else {
+                client.remote_image(&url, proxy).await
+            };
+            let image = fetched
                 .inspect_err(|error| tracing::debug!(%error, proxy, "no outside image"))
                 .ok()
                 .and_then(|fetched| fresh(fetched, "application/octet-stream"))

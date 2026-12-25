@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -87,6 +87,9 @@ class ActivityRow {
   /// Their first name, or what `author` says without one.
   final String firstName;
 
+  /// A bot or an integration wrote it.
+  final bool bot;
+
   /// The signed-in user wrote it.
   final bool mine;
 
@@ -112,6 +115,7 @@ class ActivityRow {
     this.webhook,
     required this.author,
     required this.firstName,
+    required this.bot,
     required this.mine,
     required this.at,
     required this.unread,
@@ -129,6 +133,7 @@ class ActivityRow {
       webhook.hashCode ^
       author.hashCode ^
       firstName.hashCode ^
+      bot.hashCode ^
       mine.hashCode ^
       at.hashCode ^
       unread.hashCode ^
@@ -148,6 +153,7 @@ class ActivityRow {
           webhook == other.webhook &&
           author == other.author &&
           firstName == other.firstName &&
+          bot == other.bot &&
           mine == other.mine &&
           at == other.at &&
           unread == other.unread &&
@@ -458,6 +464,9 @@ class ChannelRow {
   /// not have it.
   final String preview;
 
+  /// A bot or an integration wrote it, and not the other person.
+  final bool previewBot;
+
   /// How many people are in the channel, or 0 when not known.
   final int members;
 
@@ -485,6 +494,7 @@ class ChannelRow {
     this.presence,
     required this.isMe,
     required this.preview,
+    required this.previewBot,
     required this.members,
     required this.purpose,
     required this.canLeave,
@@ -508,6 +518,7 @@ class ChannelRow {
       presence.hashCode ^
       isMe.hashCode ^
       preview.hashCode ^
+      previewBot.hashCode ^
       members.hashCode ^
       purpose.hashCode ^
       canLeave.hashCode ^
@@ -530,6 +541,7 @@ class ChannelRow {
           presence == other.presence &&
           isMe == other.isMe &&
           preview == other.preview &&
+          previewBot == other.previewBot &&
           members == other.members &&
           purpose == other.purpose &&
           canLeave == other.canLeave &&
@@ -1974,6 +1986,9 @@ sealed class Preview with _$Preview {
     /// Who wrote it. Empty until the phone knows their name.
     required String author,
 
+    /// A bot or an integration wrote it.
+    required bool bot,
+
     /// Its channel, or empty for a direct or group message.
     required String channel,
 
@@ -2387,8 +2402,8 @@ sealed class Transfer with _$Transfer {
 
 /// An integration that posts under a name and a picture of its own.
 class Webhook {
-  /// Its picture, which `load_image` fetches, if it has one.
-  final ImageTile? icon;
+  /// The address of its picture, which `load_icon` takes, if it has one.
+  final String? icon;
 
   /// The username of the person who made it, or empty until known.
   final String madeBy;

@@ -322,6 +322,12 @@ Future<void> loadImage({required String fileId, required bool animated}) =>
       animated: animated,
     );
 
+/// Loads the picture of an integration, which also arrives as
+/// `CoreEvent::Image`. Whoever posts chooses its address, so it does not come
+/// from the phone's own network.
+Future<void> loadIcon({required String url}) =>
+    RustLib.instance.api.crateApiActionsLoadIcon(url: url);
+
 /// Uploads the file at `path` for a message in a channel. How it goes arrives
 /// as `CoreEvent::Upload` with this `id`, which the app makes up. False when
 /// the phone cannot read it. `width` and `height` are a picture's, and 0 for

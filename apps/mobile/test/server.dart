@@ -371,6 +371,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     }, channel);
   }
 
+  /// The message of the webhook called Alerts.
+  String get _hooked =>
+      _posts.lastWhere((post) => '${post['message']}'.contains('db-2**'))['id']! as String;
+
   /// A webhook that [maker] made posts as [name], with a picture at [icon].
   void hook(
     String maker,
@@ -389,7 +393,8 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     props: {'from_webhook': 'true', 'override_username': ?name, 'override_icon_url': ?icon},
   );
 
-  /// Two webhooks, a bot and an AI agent say something in Design.
+  /// Three webhooks, a bot and an AI agent say something in Design, and a
+  /// webhook in Cyd's direct message.
   void integrate() {
     hook('ada', 'design', 'Build 1843 passed.', name: 'Builds', icon: '$address/ci.png');
     hook(
@@ -399,6 +404,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       name: 'Alerts',
       mentions: ['ada'],
     );
+    hook('cyd', 'design', 'The backup is done.', icon: 'http://127.0.0.1:${_http.port}/ci.png');
     say('ada', 'design', 'I will look at the disk.');
     say('helper', 'design', 'The standup starts in ten minutes.');
     say(
@@ -407,10 +413,12 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       'The disk of db-2 filled up with old backups.',
       props: {'ai_generated_by': 'helper', 'ai_generated_by_username': 'helper'},
     );
-    say('ada', 'design', 'I deleted them.');
+    say('ada', 'design', 'I deleted them.', embeds: [quote(_hooked)]);
+    hook('cyd', 'dm', 'Your report is ready.', name: 'Reports');
   }
 
-  /// A white tick on green.
+  /// How often someone asked for `/ci.png`, which is a white tick on green.
+  int iconsAsked = 0;
   static final _tick = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAAABlBMVEUupE/////er4qmAAAAUElEQVR42u2TMQIA'
     'IQjD6P8/fZMebs2Ai81qOhShKoSHkUR9lBAMCAam/YkCx7Pn/4JToCtW4SaZA9qaPdAl+gNVp2CCfdfkBuGb4VcZ'
@@ -689,6 +697,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       request.response
         ..headers.contentType = ContentType('image', 'png')
         ..add(_tick);
+      iconsAsked++;
       return request.response.close().ignore();
     }
     if (path.split('/') case ['users', final user, 'image'] when request.method != 'DELETE') {

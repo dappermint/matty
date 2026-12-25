@@ -132,8 +132,13 @@ class const ActivityTile(final ActivityRow row, {super.key}) extends StatelessWi
                       spacing: 8,
                       children: [
                         Expanded(
-                          child: Text(
-                            _what,
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                if (row.bot) BotTag.span,
+                                TextSpan(text: _what),
+                              ],
+                            ),
                             maxLines: 2,
                             overflow: .ellipsis,
                             style: text.labelLarge!.copyWith(

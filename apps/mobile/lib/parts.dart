@@ -22,6 +22,10 @@ class const Avatar({
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
     final core = Core.of(context);
+    final picture = switch (webhook) {
+      null => core.avatars[userId],
+      final webhook => core.icon(webhook),
+    };
     final without = ColoredBox(
       color: colors.surfaceContainer,
       child: Center(
@@ -42,18 +46,15 @@ class const Avatar({
       child: ClipOval(
         child: SizedBox.square(
           dimension: size,
-          child: switch (webhook) {
-            null => switch (core.avatars[userId]) {
-              null => without,
-              final picture => Image.memory(picture, fit: .cover, gaplessPlayback: true),
-            },
-            Webhook(:final icon?) when core.image(icon) != null => Image(
-              image: inMessage(core.image(icon)!),
+          child: switch (picture) {
+            null => without,
+            _ when webhook == null => Image.memory(picture, fit: .cover, gaplessPlayback: true),
+            _ => Image(
+              image: inMessage(picture),
               fit: .cover,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => without,
             ),
-            _ => without,
           },
         ),
       ),
@@ -61,8 +62,19 @@ class const Avatar({
   }
 }
 
-/// Says that a bot or an integration wrote a message.
+/// Says that a bot or an integration wrote a message. They choose their names,
+/// so it goes where a long one cannot push it away.
 class const BotTag({super.key}) extends StatelessWidget {
+  /// The same at the start of a line of text.
+  static final InlineSpan span = WidgetSpan(
+    alignment: .middle,
+    child: Padding(
+      padding: const .only(right: 6),
+      // It grows with the line it is in.
+      child: MediaQuery.withNoTextScaling(child: const BotTag()),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
