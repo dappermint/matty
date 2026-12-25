@@ -691,7 +691,7 @@ fn wire__crate__api__integrations__close_form_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_number = <i32>::sse_decode(&mut deserializer);
+            let api_number = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, ()>((move || {
@@ -1362,7 +1362,7 @@ fn wire__crate__api__integrations__form_changed_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_number = <i32>::sse_decode(&mut deserializer);
+            let api_number = <u32>::sse_decode(&mut deserializer);
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_filled = <Vec<crate::api::integrations::Filled>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -1984,7 +1984,7 @@ fn wire__crate__api__integrations__look_up_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_number = <i32>::sse_decode(&mut deserializer);
+            let api_number = <u32>::sse_decode(&mut deserializer);
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_typed = <String>::sse_decode(&mut deserializer);
             let api_filled = <Vec<crate::api::integrations::Filled>>::sse_decode(&mut deserializer);
@@ -3027,7 +3027,7 @@ fn wire__crate__api__integrations__send_form_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_number = <i32>::sse_decode(&mut deserializer);
+            let api_number = <u32>::sse_decode(&mut deserializer);
             let api_filled = <Vec<crate::api::integrations::Filled>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
@@ -4532,7 +4532,7 @@ impl SseDecode for crate::api::rows::CoreEvent {
                 return crate::api::rows::CoreEvent::Form { form: var_form };
             }
             18 => {
-                let mut var_number = <i32>::sse_decode(deserializer);
+                let mut var_number = <u32>::sse_decode(deserializer);
                 let mut var_done = <bool>::sse_decode(deserializer);
                 let mut var_problems =
                     <Vec<crate::api::integrations::FormProblem>>::sse_decode(deserializer);
@@ -4543,7 +4543,7 @@ impl SseDecode for crate::api::rows::CoreEvent {
                 };
             }
             19 => {
-                let mut var_number = <i32>::sse_decode(deserializer);
+                let mut var_number = <u32>::sse_decode(deserializer);
                 let mut var_name = <String>::sse_decode(deserializer);
                 let mut var_typed = <String>::sse_decode(deserializer);
                 let mut var_choices =
@@ -4941,7 +4941,7 @@ impl SseDecode for crate::api::integrations::FilledValue {
 impl SseDecode for crate::api::integrations::Form {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_number = <i32>::sse_decode(deserializer);
+        let mut var_number = <u32>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_introduction = <Vec<crate::api::rows::RichBlock>>::sse_decode(deserializer);
         let mut var_submit = <String>::sse_decode(deserializer);
@@ -8825,7 +8825,7 @@ impl SseEncode for crate::api::rows::CoreEvent {
                 problems,
             } => {
                 <i32>::sse_encode(18, serializer);
-                <i32>::sse_encode(number, serializer);
+                <u32>::sse_encode(number, serializer);
                 <bool>::sse_encode(done, serializer);
                 <Vec<crate::api::integrations::FormProblem>>::sse_encode(problems, serializer);
             }
@@ -8836,7 +8836,7 @@ impl SseEncode for crate::api::rows::CoreEvent {
                 choices,
             } => {
                 <i32>::sse_encode(19, serializer);
-                <i32>::sse_encode(number, serializer);
+                <u32>::sse_encode(number, serializer);
                 <String>::sse_encode(name, serializer);
                 <String>::sse_encode(typed, serializer);
                 <Vec<crate::api::integrations::Choice>>::sse_encode(choices, serializer);
@@ -9147,7 +9147,7 @@ impl SseEncode for crate::api::integrations::FilledValue {
 impl SseEncode for crate::api::integrations::Form {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.number, serializer);
+        <u32>::sse_encode(self.number, serializer);
         <String>::sse_encode(self.title, serializer);
         <Vec<crate::api::rows::RichBlock>>::sse_encode(self.introduction, serializer);
         <String>::sse_encode(self.submit, serializer);

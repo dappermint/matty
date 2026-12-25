@@ -999,7 +999,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_i_32(number, serializer);
+          sse_encode_u_32(number, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1578,7 +1578,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_i_32(number, serializer);
+          sse_encode_u_32(number, serializer);
           sse_encode_String(name, serializer);
           sse_encode_list_filled(filled, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
@@ -2094,7 +2094,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_i_32(number, serializer);
+          sse_encode_u_32(number, serializer);
           sse_encode_String(name, serializer);
           sse_encode_String(typed, serializer);
           sse_encode_list_filled(filled, serializer);
@@ -2985,7 +2985,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_i_32(number, serializer);
+          sse_encode_u_32(number, serializer);
           sse_encode_list_filled(filled, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 86)!;
         },
@@ -4374,13 +4374,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return CoreEvent_Form(form: dco_decode_box_autoadd_form(raw[1]));
       case 18:
         return CoreEvent_FormAnswered(
-          number: dco_decode_i_32(raw[1]),
+          number: dco_decode_u_32(raw[1]),
           done: dco_decode_bool(raw[2]),
           problems: dco_decode_list_form_problem(raw[3]),
         );
       case 19:
         return CoreEvent_FormChoices(
-          number: dco_decode_i_32(raw[1]),
+          number: dco_decode_u_32(raw[1]),
           name: dco_decode_String(raw[2]),
           typed: dco_decode_String(raw[3]),
           choices: dco_decode_list_choice(raw[4]),
@@ -4658,7 +4658,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (arr.length != 5)
       throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return Form(
-      number: dco_decode_i_32(arr[0]),
+      number: dco_decode_u_32(arr[0]),
       title: dco_decode_String(arr[1]),
       introduction: dco_decode_list_rich_block(arr[2]),
       submit: dco_decode_String(arr[3]),
@@ -6126,7 +6126,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_form = sse_decode_box_autoadd_form(deserializer);
         return CoreEvent_Form(form: var_form);
       case 18:
-        var var_number = sse_decode_i_32(deserializer);
+        var var_number = sse_decode_u_32(deserializer);
         var var_done = sse_decode_bool(deserializer);
         var var_problems = sse_decode_list_form_problem(deserializer);
         return CoreEvent_FormAnswered(
@@ -6135,7 +6135,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           problems: var_problems,
         );
       case 19:
-        var var_number = sse_decode_i_32(deserializer);
+        var var_number = sse_decode_u_32(deserializer);
         var var_name = sse_decode_String(deserializer);
         var var_typed = sse_decode_String(deserializer);
         var var_choices = sse_decode_list_choice(deserializer);
@@ -6420,7 +6420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   Form sse_decode_form(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_number = sse_decode_i_32(deserializer);
+    var var_number = sse_decode_u_32(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_introduction = sse_decode_list_rich_block(deserializer);
     var var_submit = sse_decode_String(deserializer);
@@ -8254,7 +8254,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         problems: final problems,
       ):
         sse_encode_i_32(18, serializer);
-        sse_encode_i_32(number, serializer);
+        sse_encode_u_32(number, serializer);
         sse_encode_bool(done, serializer);
         sse_encode_list_form_problem(problems, serializer);
       case CoreEvent_FormChoices(
@@ -8264,7 +8264,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         choices: final choices,
       ):
         sse_encode_i_32(19, serializer);
-        sse_encode_i_32(number, serializer);
+        sse_encode_u_32(number, serializer);
         sse_encode_String(name, serializer);
         sse_encode_String(typed, serializer);
         sse_encode_list_choice(choices, serializer);
@@ -8513,7 +8513,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_form(Form self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.number, serializer);
+    sse_encode_u_32(self.number, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_list_rich_block(self.introduction, serializer);
     sse_encode_String(self.submit, serializer);

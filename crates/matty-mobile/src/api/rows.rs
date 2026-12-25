@@ -137,7 +137,7 @@ pub enum CoreEvent {
     /// What an integration said about a form that was sent.
     FormAnswered {
         /// The form.
-        number: i32,
+        number: u32,
         /// It is done, so the form closes.
         done: bool,
         /// What is wrong with it.
@@ -146,7 +146,7 @@ pub enum CoreEvent {
     /// The choices `look_up` asked for.
     FormChoices {
         /// The form.
-        number: i32,
+        number: u32,
         /// The field.
         name: String,
         /// What had been typed.

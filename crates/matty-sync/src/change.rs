@@ -182,6 +182,8 @@ pub enum ChangeSet {
     /// failure to reach it comes as [`ChangeSet::Failed`] with the action
     /// `submit dialog`.
     DialogSubmitted {
+        /// The number the form was sent with.
+        number: u64,
         /// The dialog's callback id.
         callback_id: String,
         /// Whether this was the cancellation.
@@ -711,6 +713,8 @@ pub enum ChangeSet {
     /// [`AppCommand::Lookup`](crate::AppCommand::Lookup) (#226). Empty when
     /// the App found none or the lookup failed.
     AppLookup {
+        /// The number it was asked with.
+        number: u64,
         /// The form's dialog, by its callback id.
         callback_id: String,
         /// The field.

@@ -12,7 +12,7 @@ use matty_api::models::{
     SubmitDialogResponse,
 };
 use matty_sync::dialogs::{self, FieldValue};
-use matty_sync::{APP_LOOKUP_SOURCE, AppCommand, Command, Request};
+use matty_sync::{APP_DIALOG_URL, APP_LOOKUP_SOURCE, AppCommand, Command, Request};
 use serde_json::Value;
 
 use crate::api::integrations::{
@@ -94,12 +94,12 @@ pub struct Interactive {
     /// Where the user was then, and the team of that channel.
     place: (String, String),
     open: Option<Open>,
-    last_number: i32,
+    last_number: u32,
 }
 
 /// The form on screen.
 struct Open {
-    number: i32,
+    number: u32,
     request: OpenDialogRequest,
     /// What the user filled in on the steps before this one, which goes along
     /// with each step.
@@ -120,10 +120,10 @@ enum Waits {
 /// What an integration made of a form.
 pub enum Answer {
     /// It took it.
-    Done { number: i32 },
+    Done { number: u32 },
     /// It did not, or there is nothing new.
     Problems {
-        number: i32,
+        number: u32,
         problems: Vec<FormProblem>,
     },
     /// There is a form to show.
@@ -174,10 +174,12 @@ impl Interactive {
         let before = self.pressed.len();
         self.pressed.retain(|pressed| pressed != id);
         // An App's form answers a call this phone made itself.
-        if id.is_empty() || self.pressed.len() != before {
+        if form.url.starts_with(APP_DIALOG_URL) || self.pressed.len() != before {
             return true;
         }
-        self.early = vec![form.clone()];
+        if !id.is_empty() {
+            self.early = vec![form.clone()];
+        }
         false
     }
 
@@ -224,12 +226,12 @@ impl Interactive {
         })
     }
 
-    fn open_as(&mut self, number: i32) -> Option<&mut Open> {
+    fn open_as(&mut self, number: u32) -> Option<&mut Open> {
         self.open.as_mut().filter(|open| open.number == number)
     }
 
     /// Sends the form, or says what is wrong with it.
-    pub fn send(&mut self, number: i32, filled: &[Filled]) -> Result<Command, Vec<FormProblem>> {
+    pub fn send(&mut self, number: u32, filled: &[Filled]) -> Result<Command, Vec<FormProblem>> {
         let place = self.place.clone();
         let Some(open) = self.open_as(number).filter(|open| open.waits.is_none()) else {
             return Err(Vec::new());
@@ -252,7 +254,7 @@ impl Interactive {
     }
 
     /// Tells the integration that a field changed, if it wants to know.
-    pub fn changed(&mut self, number: i32, name: String, filled: &[Filled]) -> Option<Command> {
+    pub fn changed(&mut self, number: u32, name: String, filled: &[Filled]) -> Option<Command> {
         let place = self.place.clone();
         let open = self.open_as(number).filter(|open| open.waits.is_none())?;
         let dialog = &open.request.dialog;
@@ -270,7 +272,7 @@ impl Interactive {
     /// Asks the integration for a menu's choices.
     pub fn look_up(
         &mut self,
-        number: i32,
+        number: u32,
         field: String,
         query: String,
         filled: &[Filled],
@@ -283,6 +285,7 @@ impl Interactive {
         values.remove(&field);
         Some(Command::App(if element.data_source == APP_LOOKUP_SOURCE {
             AppCommand::Lookup {
+                number: number.into(),
                 callback_id,
                 state,
                 field,
@@ -291,6 +294,7 @@ impl Interactive {
             }
         } else {
             AppCommand::DialogLookup {
+                number: number.into(),
                 url: element.data_source_url.clone(),
                 callback_id,
                 state,
@@ -304,7 +308,7 @@ impl Interactive {
     }
 
     /// Closes the form, and tells its integration if it wants to know.
-    pub fn close(&mut self, number: i32) -> Option<Command> {
+    pub fn close(&mut self, number: u32) -> Option<Command> {
         let place = self.place.clone();
         self.open_as(number)?;
         let open = self.open.take()?;
@@ -312,15 +316,15 @@ impl Interactive {
         wants.then(|| open.submit(place, HashMap::new(), true, false))
     }
 
-    /// The number of the open form when it is the one called `callback_id`.
-    pub fn number_of(&self, callback_id: &str) -> Option<i32> {
+    /// The number of the open form, when it is the one that `asked`.
+    pub fn number_of(&self, asked: u64) -> Option<u32> {
         let open = self.open.as_ref()?;
-        (open.request.dialog.callback_id == callback_id).then_some(open.number)
+        (u64::from(open.number) == asked).then_some(open.number)
     }
 
     /// The integration answered what was sent.
-    pub fn answered(&mut self, callback_id: &str, answer: SubmitDialogResponse) -> Option<Answer> {
-        let number = self.number_of(callback_id)?;
+    pub fn answered(&mut self, asked: u64, answer: SubmitDialogResponse) -> Option<Answer> {
+        let number = self.number_of(asked)?;
         let open = self.open.as_mut()?;
         let waited = open.waits.take()?;
         if let Some(form) = answer.next_form() {
@@ -355,9 +359,13 @@ impl Interactive {
         })
     }
 
-    /// What was sent did not reach the integration.
-    pub fn not_sent(&mut self, reason: String) -> Option<Answer> {
+    /// What was sent did not reach the integration. Without a connection
+    /// nobody says which form `asked`.
+    pub fn not_sent(&mut self, asked: Option<u64>, reason: String) -> Option<Answer> {
         let open = self.open.as_mut()?;
+        if asked.is_some_and(|asked| asked != u64::from(open.number)) {
+            return None;
+        }
         open.waits.take()?;
         Some(Answer::Problems {
             number: open.number,
@@ -384,6 +392,7 @@ impl Open {
             &self.request.url
         };
         Request::SubmitDialog {
+            number: self.number.into(),
             url: url.clone(),
             callback_id: dialog.callback_id.clone(),
             state: dialog.state.clone(),
@@ -566,10 +575,17 @@ mod tests {
         assert!(here.is_for_here(&form("two")));
         // Each press opens one form.
         assert!(!here.is_for_here(&form("two")));
-        // Those of another device, and one an App answers a call with.
+        // Those of another device, and one that does not say.
         assert!(!here.is_for_here(&form("three")));
         assert!(here.passed_on("").is_none());
-        assert!(here.is_for_here(&form("")));
+        assert!(!here.is_for_here(&form("")));
+        assert!(here.passed_on("").is_none());
+        // An App answers a call this phone made itself.
+        let app = OpenDialogRequest {
+            url: format!("{APP_DIALOG_URL}call"),
+            ..OpenDialogRequest::default()
+        };
+        assert!(here.is_for_here(&Arc::new(app)));
     }
 
     #[test]
@@ -627,10 +643,15 @@ mod tests {
         // It waits for the answer.
         assert!(here.send(form.number, &[typed("build", "7")]).is_err());
         assert!(matches!(
-            here.answered("plan", next("2", "notes")),
+            here.answered(form.number.into(), next("2", "notes")),
             Some(Answer::Next)
         ));
 
+        // One for the step before comes too late.
+        assert!(
+            here.answered(form.number.into(), next("9", "stale"))
+                .is_none()
+        );
         let form = here.form(|_| Vec::new()).unwrap();
         let command = here.changed(form.number, "notes".into(), &[typed("notes", "a")]);
         let (url, state, values, _) = sent(command.unwrap());
@@ -642,7 +663,7 @@ mod tests {
         assert_eq!(values["selected_field"], json!("notes"));
         // A change is not a step, so what was in the fields does not stay.
         assert!(matches!(
-            here.answered("plan", next("3", "last")),
+            here.answered(form.number.into(), next("3", "last")),
             Some(Answer::Next)
         ));
         let form = here.form(|_| Vec::new()).unwrap();
@@ -651,7 +672,7 @@ mod tests {
 
         // What is wrong with a field that is not there still shows.
         let refused = json!({ "errors": { "gone": "Too late." } });
-        let answer = here.answered("plan", serde_json::from_value(refused).unwrap());
+        let answer = here.answered(form.number.into(), serde_json::from_value(refused).unwrap());
         let Some(Answer::Problems { problems, .. }) = answer else {
             panic!("it was refused");
         };
@@ -663,7 +684,7 @@ mod tests {
         assert!(cancelled);
         assert!(here.close(form.number).is_none());
         assert!(
-            here.answered("plan", SubmitDialogResponse::default())
+            here.answered(form.number.into(), SubmitDialogResponse::default())
                 .is_none()
         );
     }

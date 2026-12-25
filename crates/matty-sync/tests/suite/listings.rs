@@ -183,6 +183,7 @@ async fn a_dialog_submission_reaches_the_server_and_answers() {
         .await;
     let (sync, changes) = connected(&server).await;
     let submit = |cancelled: bool| Request::SubmitDialog {
+        number: 7,
         url: "https://hook.example.com".into(),
         callback_id: "deploy".into(),
         state: String::new(),
@@ -198,7 +199,7 @@ async fn a_dialog_submission_reaches_the_server_and_answers() {
     };
     sync.send(submit(false));
     let (answer, cancelled) = wait_for!(
-        changes, ChangeSet::DialogSubmitted { answer, cancelled, callback_id, .. }
+        changes, ChangeSet::DialogSubmitted { number: 7, answer, cancelled, callback_id }
             if callback_id == "deploy" => (answer, cancelled)
     );
     assert!(!cancelled);

@@ -67,6 +67,7 @@ impl DialogSubmit {
     /// The sync command, from the channel the user is in and its team.
     pub fn command(&self, channel_id: String, team_id: String) -> matty_sync::Command {
         matty_sync::Request::SubmitDialog {
+            number: 0,
             url: self.url.clone(),
             callback_id: self.callback_id.clone(),
             state: self.state.clone(),
@@ -134,6 +135,7 @@ impl DialogChange {
                 callback_id,
                 cancelled,
                 answer,
+                ..
             } => Self::Answered {
                 callback_id: callback_id.clone(),
                 cancelled: *cancelled,
@@ -155,6 +157,7 @@ impl DialogChange {
                 field,
                 query,
                 options,
+                ..
             } => Self::Options {
                 callback_id: callback_id.clone(),
                 field: field.clone(),

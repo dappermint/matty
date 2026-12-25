@@ -979,7 +979,7 @@ impl Session {
         state.interactive.private.retain(|post| post.id != post_id);
     }
 
-    pub fn send_form(&self, number: i32, filled: &[Filled]) -> Vec<FormProblem> {
+    pub fn send_form(&self, number: u32, filled: &[Filled]) -> Vec<FormProblem> {
         match lock(&self.state).interactive.send(number, filled) {
             Ok(command) => {
                 self.send(command);
@@ -989,19 +989,19 @@ impl Session {
         }
     }
 
-    pub fn form_changed(&self, number: i32, name: String, filled: &[Filled]) -> bool {
+    pub fn form_changed(&self, number: u32, name: String, filled: &[Filled]) -> bool {
         let command = lock(&self.state).interactive.changed(number, name, filled);
         let waits = command.is_some();
         self.send_some(command);
         waits
     }
 
-    pub fn look_up(&self, number: i32, name: String, typed: String, filled: &[Filled]) {
+    pub fn look_up(&self, number: u32, name: String, typed: String, filled: &[Filled]) {
         let mut state = lock(&self.state);
         self.send_some(state.interactive.look_up(number, name, typed, filled));
     }
 
-    pub fn close_form(&self, number: i32) {
+    pub fn close_form(&self, number: u32) {
         self.send_some(lock(&self.state).interactive.close(number));
     }
 
@@ -1663,20 +1663,22 @@ impl State {
                     }
                 }
                 ChangeSet::DialogSubmitted {
-                    callback_id,
+                    number,
                     cancelled: false,
                     answer,
+                    ..
                 } => {
-                    let answer = self.interactive.answered(&callback_id, answer);
+                    let answer = self.interactive.answered(number, answer);
                     events.extend(answer.and_then(|answer| self.form_answered(answer)));
                 }
                 ChangeSet::AppLookup {
-                    callback_id,
+                    number,
                     field,
                     query,
                     options,
+                    ..
                 } => {
-                    if let Some(number) = self.interactive.number_of(&callback_id) {
+                    if let Some(number) = self.interactive.number_of(number) {
                         events.push(CoreEvent::FormChoices {
                             number,
                             name: field,
@@ -1692,7 +1694,11 @@ impl State {
                     }
                 }
                 ChangeSet::Failed(error) if error.action() == Some("submit dialog") => {
-                    let answer = self.interactive.not_sent(failure(&error));
+                    let asked = match &error {
+                        CommandError::Server { target, .. } => target.parse().ok(),
+                        _ => None,
+                    };
+                    let answer = self.interactive.not_sent(asked, failure(&error));
                     events.extend(answer.and_then(|answer| self.form_answered(answer)));
                 }
                 ChangeSet::Failed(error) if error.action() == Some("run action") => {

@@ -79,7 +79,7 @@ pub enum ChoiceSource {
 #[derive(Clone, Debug)]
 pub struct Form {
     /// Tells it from the others, also from the next step of the same one.
-    pub number: i32,
+    pub number: u32,
     /// Its title.
     pub title: String,
     /// What it says above the fields.
@@ -246,25 +246,25 @@ pub fn dismiss(post_id: String) {
 /// Sends a form, unless something is wrong that the phone can tell. What the
 /// integration says comes as `CoreEvent::FormAnswered`, or as the next form.
 #[frb(sync)]
-pub fn send_form(number: i32, filled: Vec<Filled>) -> Vec<FormProblem> {
+pub fn send_form(number: u32, filled: Vec<Filled>) -> Vec<FormProblem> {
     session().send_form(number, &filled)
 }
 
 /// Tells the integration that a field that `refreshes` has another value. It
 /// may answer with another form. False when there is nothing to wait for.
 #[frb(sync)]
-pub fn form_changed(number: i32, name: String, filled: Vec<Filled>) -> bool {
+pub fn form_changed(number: u32, name: String, filled: Vec<Filled>) -> bool {
     session().form_changed(number, name, &filled)
 }
 
 /// Asks the integration for the choices that go with what was typed, which
 /// come as `CoreEvent::FormChoices`.
-pub fn look_up(number: i32, name: String, typed: String, filled: Vec<Filled>) {
+pub fn look_up(number: u32, name: String, typed: String, filled: Vec<Filled>) {
     with_session(|session| session.look_up(number, name, typed, &filled));
 }
 
 /// The user closed a form without sending it.
-pub fn close_form(number: i32) {
+pub fn close_form(number: u32) {
     with_session(|session| session.close_form(number));
 }
 
