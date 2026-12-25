@@ -22,6 +22,7 @@ Fixed, Removed.
 - On Linux with Wayland, Matty's window no longer freezes when the graphics driver resets.
 - A message's action bar no longer stays shown after you scroll with the pointer resting on it.
 - Copy in a text field takes that field's selection.
+- A message with code made to be slow to color can no longer freeze Matty for seconds. The part that takes too long stays plain.
 - Clicking a slider or radio button with the mouse no longer draws the keyboard focus ring.
 - Attaching a long or wide picture, such as a screenshot of a whole page, shows a sharp thumbnail again.
 - Custom emoji are sharp again with a larger text size and when you point at them.
