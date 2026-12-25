@@ -9,6 +9,10 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+### Changed
+
+- The sidebar is much faster when you are in many channels: it draws the channels in view instead of all of them. With 300 channels, moving over it, scrolling it and Alt+Up and Alt+Down no longer lag.
+
 ## [1.3.1] - 2026-12-25
 
 Matty is faster where it was slowest: long member lists, dialogs, code blocks and files with very long lines. Messages no longer go out twice or get lost on a bad connection, search works offline, and several hundred smaller bugs are fixed.
