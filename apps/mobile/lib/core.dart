@@ -168,6 +168,9 @@ class MattyCore extends ChangeNotifier {
   /// What the server says about slash commands.
   final commands = StreamController<CoreEvent>.broadcast();
 
+  /// What it adds to the suggestions for a word.
+  final suggestions = StreamController<CoreEvent_Suggestions>.broadcast();
+
   /// Where links into Matty lead.
   final linked = StreamController<CoreEvent_Linked>.broadcast();
 
@@ -574,6 +577,8 @@ class MattyCore extends ChangeNotifier {
         _choices.add(event);
       case CoreEvent_Commands() || CoreEvent_CommandRan():
         commands.add(event);
+      case CoreEvent_Suggestions():
+        suggestions.add(event);
       case CoreEvent_Linked():
         linked.add(event);
       case CoreEvent_InThread():
@@ -808,28 +813,38 @@ class MattyCore extends ChangeNotifier {
       drafts.where((row) => row.channel.id == channelId && row.rootId == rootId).firstOrNull;
 
   /// Keeps what is written in a channel or a thread, with what is attached.
-  void saveDraft(String channelId, String rootId, String text) {
+  /// Without a [text] that stays as it is.
+  void saveDraft(String channelId, String rootId, String? text) {
     final files = [
       for (final file in _attached[(channelId, rootId)] ?? const <Attachment>[])
         if (file.state case Transfer_Done(:final result)) result,
     ];
     final kept = draft(channelId, rootId);
-    if (text == (kept?.text ?? '') &&
-        listEquals(files, [for (final file in kept?.files ?? const <DraftFile>[]) file.id])) {
-      return;
-    }
-    rust.saveDraft(channelId: channelId, rootId: rootId, text: text, fileIds: files);
+    final now = text ?? kept?.text ?? '';
+    if (now == (kept?.text ?? '') && listEquals(files, _fileIds(kept))) return;
+    rust.saveDraft(channelId: channelId, rootId: rootId, text: now, fileIds: files);
   }
 
+  List<String> _fileIds(DraftRow? draft) => [...?draft?.files.map((file) => file.id)];
+
   /// Takes the drafts as they are now. One changed on another device brings its
-  /// files, unless it is on screen.
+  /// files, unless it is on screen and the user has changed them there.
   void _takeDrafts(List<DraftRow> rows) {
+    final before = {
+      for (final (channelId, rootId) in _attached.keys)
+        (channelId, rootId): _fileIds(draft(channelId, rootId)),
+    };
     drafts = rows;
-    _attached.removeWhere(
-      (place, files) =>
-          !places.value.contains((channel: place.$1, root: place.$2)) &&
-          files.every((file) => file.state is Transfer_Done),
-    );
+    _attached.removeWhere((place, files) {
+      if (!files.every((file) => file.state is Transfer_Done)) return false;
+      if (!places.value.contains((channel: place.$1, root: place.$2))) return true;
+      final ids = [
+        for (final file in files)
+          if (file.state case Transfer_Done(:final result)) result,
+      ];
+      return listEquals(ids, before[place]) &&
+          !listEquals(ids, _fileIds(draft(place.$1, place.$2)));
+    });
     final names = {
       for (final row in rows)
         for (final file in row.files) file.id: file,
@@ -848,7 +863,7 @@ class MattyCore extends ChangeNotifier {
     for (final MapEntry(key: (channelId, rootId), value: files) in [..._attached.entries]) {
       if (!files.any((file) => file.id == id)) continue;
       if (places.value.contains((channel: channelId, root: rootId))) continue;
-      saveDraft(channelId, rootId, draft(channelId, rootId)?.text ?? '');
+      saveDraft(channelId, rootId, null);
     }
   }
 
@@ -906,10 +921,16 @@ class MattyCore extends ChangeNotifier {
   }
 
   /// Takes the files off a message that is being sent, and gives their ids.
-  List<String> takeAttached(String channelId, String rootId) => [
-    for (final file in _attached.remove((channelId, rootId)) ?? const <Attachment>[])
-      if (file.state case Transfer_Done(:final result)) result,
-  ];
+  List<String> takeAttached(String channelId, String rootId) {
+    final here = (channelId, rootId);
+    final files = attached(channelId, rootId);
+    // Empty rather than gone: the draft still has them for a moment.
+    _attached[here] = [];
+    return [
+      for (final file in files)
+        if (file.state case Transfer_Done(:final result)) result,
+    ];
+  }
 
   /// Where files the user opened are, by file id.
   final downloads = <String, Transfer>{};
@@ -949,6 +970,7 @@ class MattyCore extends ChangeNotifier {
     notShown.close();
     linked.close();
     commands.close();
+    suggestions.close();
     // Not [places]: the conversations close after this and still leave it.
     super.dispose();
   }

@@ -10,6 +10,7 @@ import 'integrations.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'rows.dart';
+import 'suggestions.dart';
 
 /// Opens the made-up demo workspace, which needs no server. The stream it
 /// returns to Dart is where every change arrives. Opening again replaces the
@@ -233,6 +234,10 @@ Future<void> loadOlderThreads() =>
 /// Loads who can be added to a channel, which arrives as `CoreEvent::Addable`.
 Future<void> findAddable({required String channelId}) =>
     RustLib.instance.api.crateApiActionsFindAddable(channelId: channelId);
+
+/// Adds the people to the channel that `PostRow::to_add` of a message names.
+void addMentioned({required String postId}) =>
+    RustLib.instance.api.crateApiActionsAddMentioned(postId: postId);
 
 /// Adds people to a channel. Its members are sent again after that.
 Future<void> addMembers({

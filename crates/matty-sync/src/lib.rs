@@ -28,6 +28,7 @@ pub mod io;
 pub mod joins;
 pub mod links;
 mod load;
+pub mod mentions;
 mod muted;
 #[cfg(not(target_family = "wasm"))]
 mod netwatch;

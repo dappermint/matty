@@ -193,6 +193,25 @@ class const Message(
                           ),
                         ],
                       ),
+                    if (post.toAdd.isNotEmpty)
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'People you add can read all of the channel’s messages.',
+                              style: quiet,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              rust.addMentioned(postId: post.id);
+                              Core.read(context).dismiss(post.id);
+                            },
+                            child: const Text('Add'),
+                          ),
+                        ],
+                      ),
                     if (post.private)
                       Row(
                         spacing: 8,

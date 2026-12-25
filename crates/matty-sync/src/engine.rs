@@ -3828,14 +3828,24 @@ impl Engine {
                     image: image.map(|(bytes, content_type)| (Arc::from(bytes), content_type)),
                 });
             }
-            Loaded::Suggested { term, users } => {
+            Loaded::Suggested {
+                channel_id,
+                term,
+                users,
+                members,
+            } => {
                 self.store_users(&users)?;
                 self.sent_users.extend(users.iter().map(|u| u.id.clone()));
                 let users: Arc<[User]> = Arc::from(users);
                 if !users.is_empty() {
                     dirty.direct.push(ChangeSet::Users(users.clone()));
                 }
-                dirty.direct.push(ChangeSet::Suggested { term, users });
+                dirty.direct.push(ChangeSet::Suggested {
+                    channel_id,
+                    term,
+                    users,
+                    members,
+                });
             }
             Loaded::Bookmarks(loaded) => {
                 let tx = self.store.write()?;
