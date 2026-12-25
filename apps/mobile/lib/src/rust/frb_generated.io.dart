@@ -115,6 +115,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChoiceList dco_decode_box_autoadd_choice_list(dynamic raw);
 
   @protected
+  ColorTag dco_decode_box_autoadd_color_tag(dynamic raw);
+
+  @protected
   Day dco_decode_box_autoadd_day(dynamic raw);
 
   @protected
@@ -140,6 +143,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Hidden dco_decode_box_autoadd_hidden(dynamic raw);
+
+  @protected
+  HideUntil dco_decode_box_autoadd_hide_until(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
@@ -197,6 +203,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StatusLine dco_decode_box_autoadd_status_line(dynamic raw);
+
+  @protected
+  TeamAbout dco_decode_box_autoadd_team_about(dynamic raw);
 
   @protected
   TeamRights dco_decode_box_autoadd_team_rights(dynamic raw);
@@ -260,6 +269,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Clock dco_decode_clock(dynamic raw);
+
+  @protected
+  ColorTag dco_decode_color_tag(dynamic raw);
 
   @protected
   CommandRow dco_decode_command_row(dynamic raw);
@@ -346,6 +358,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Hidden dco_decode_hidden(dynamic raw);
 
   @protected
+  HideUntil dco_decode_hide_until(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -401,6 +416,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Choice> dco_decode_list_choice(dynamic raw);
+
+  @protected
+  List<ColorTag> dco_decode_list_color_tag(dynamic raw);
 
   @protected
   List<CommandRow> dco_decode_list_command_row(dynamic raw);
@@ -552,6 +570,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChoiceList? dco_decode_opt_box_autoadd_choice_list(dynamic raw);
 
   @protected
+  ColorTag? dco_decode_opt_box_autoadd_color_tag(dynamic raw);
+
+  @protected
   Day? dco_decode_opt_box_autoadd_day(dynamic raw);
 
   @protected
@@ -568,6 +589,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Hidden? dco_decode_opt_box_autoadd_hidden(dynamic raw);
+
+  @protected
+  HideUntil? dco_decode_opt_box_autoadd_hide_until(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -705,6 +729,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SuggestionMark dco_decode_suggestion_mark(dynamic raw);
 
   @protected
+  TeamAbout dco_decode_team_about(dynamic raw);
+
+  @protected
   TeamRights dco_decode_team_rights(dynamic raw);
 
   @protected
@@ -830,6 +857,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChoiceList sse_decode_box_autoadd_choice_list(SseDeserializer deserializer);
 
   @protected
+  ColorTag sse_decode_box_autoadd_color_tag(SseDeserializer deserializer);
+
+  @protected
   Day sse_decode_box_autoadd_day(SseDeserializer deserializer);
 
   @protected
@@ -857,6 +887,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Hidden sse_decode_box_autoadd_hidden(SseDeserializer deserializer);
+
+  @protected
+  HideUntil sse_decode_box_autoadd_hide_until(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
@@ -924,6 +957,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StatusLine sse_decode_box_autoadd_status_line(SseDeserializer deserializer);
 
   @protected
+  TeamAbout sse_decode_box_autoadd_team_about(SseDeserializer deserializer);
+
+  @protected
   TeamRights sse_decode_box_autoadd_team_rights(SseDeserializer deserializer);
 
   @protected
@@ -985,6 +1021,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Clock sse_decode_clock(SseDeserializer deserializer);
+
+  @protected
+  ColorTag sse_decode_color_tag(SseDeserializer deserializer);
 
   @protected
   CommandRow sse_decode_command_row(SseDeserializer deserializer);
@@ -1071,6 +1110,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Hidden sse_decode_hidden(SseDeserializer deserializer);
 
   @protected
+  HideUntil sse_decode_hide_until(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -1132,6 +1174,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Choice> sse_decode_list_choice(SseDeserializer deserializer);
+
+  @protected
+  List<ColorTag> sse_decode_list_color_tag(SseDeserializer deserializer);
 
   @protected
   List<CommandRow> sse_decode_list_command_row(SseDeserializer deserializer);
@@ -1301,6 +1346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ColorTag? sse_decode_opt_box_autoadd_color_tag(SseDeserializer deserializer);
+
+  @protected
   Day? sse_decode_opt_box_autoadd_day(SseDeserializer deserializer);
 
   @protected
@@ -1319,6 +1367,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Hidden? sse_decode_opt_box_autoadd_hidden(SseDeserializer deserializer);
+
+  @protected
+  HideUntil? sse_decode_opt_box_autoadd_hide_until(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
@@ -1468,6 +1521,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SuggestionMark sse_decode_suggestion_mark(SseDeserializer deserializer);
+
+  @protected
+  TeamAbout sse_decode_team_about(SseDeserializer deserializer);
 
   @protected
   TeamRights sse_decode_team_rights(SseDeserializer deserializer);
@@ -1620,6 +1676,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_color_tag(
+    ColorTag self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_day(Day self, SseSerializer serializer);
 
   @protected
@@ -1657,6 +1719,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_hidden(Hidden self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_hide_until(
+    HideUntil self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_i_64(
@@ -1755,6 +1823,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_team_about(
+    TeamAbout self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_team_rights(
     TeamRights self,
     SseSerializer serializer,
@@ -1822,6 +1896,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_clock(Clock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_color_tag(ColorTag self, SseSerializer serializer);
 
   @protected
   void sse_encode_command_row(CommandRow self, SseSerializer serializer);
@@ -1908,6 +1985,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_hidden(Hidden self, SseSerializer serializer);
 
   @protected
+  void sse_encode_hide_until(HideUntil self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -1987,6 +2067,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_choice(List<Choice> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_color_tag(List<ColorTag> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_command_row(
@@ -2211,6 +2294,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_color_tag(
+    ColorTag? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_day(Day? self, SseSerializer serializer);
 
   @protected
@@ -2240,6 +2329,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_hidden(
     Hidden? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_hide_until(
+    HideUntil? self,
     SseSerializer serializer,
   );
 
@@ -2431,6 +2526,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SuggestionMark self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_team_about(TeamAbout self, SseSerializer serializer);
 
   @protected
   void sse_encode_team_rights(TeamRights self, SseSerializer serializer);
