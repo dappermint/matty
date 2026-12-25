@@ -1,0 +1,244 @@
+diff --git a/crates/gpui/src/text_system/line_layout.rs b/crates/gpui/src/text_system/line_layout.rs
+index bd993fb..f58512d 100644
+--- a/crates/gpui/src/text_system/line_layout.rs
++++ b/crates/gpui/src/text_system/line_layout.rs
+@@ -655,33 +655,89 @@ impl WrappedLineLayout {
+ 
+ const MAX_CACHED_LINES: usize = 4096;
+ 
+-fn retain_unused<V>(
+-    retained: &mut FxHashMap<Arc<CacheKey>, (u64, Arc<V>)>,
+-    unused: &mut FxHashMap<Arc<CacheKey>, Arc<V>>,
+-    frame: u64,
+-) {
+-    for (key, layout) in unused.drain() {
+-        retained.insert(key, (frame, layout));
+-    }
+-    evict_retained(retained, MAX_CACHED_LINES);
++/// Glyph memory that unused wrapped lines may hold. Lines vary from a few glyphs to thousands, so
++/// their number alone doesn't bound it.
++const MAX_WRAPPED_GLYPH_BYTES: usize = 2 * 1024 * 1024;
++
++/// The same for unwrapped lines. It is larger because the lines that retained wrapped lines hold
++/// are among them and can't be evicted.
++const MAX_GLYPH_BYTES: usize = 2 * MAX_WRAPPED_GLYPH_BYTES;
++
++/// Layouts that recent frames didn't use, with the frame each was retained in.
++struct RetainedLayouts<V> {
++    layouts: FxHashMap<Arc<CacheKey>, (u64, Arc<V>)>,
++    glyph_bytes: usize,
+ }
+ 
+-fn evict_retained<V>(retained: &mut FxHashMap<Arc<CacheKey>, (u64, Arc<V>)>, max_entries: usize) {
+-    if retained.len() <= max_entries {
+-        return;
++impl<V> Default for RetainedLayouts<V> {
++    fn default() -> Self {
++        Self {
++            layouts: FxHashMap::default(),
++            glyph_bytes: 0,
++        }
++    }
++}
++
++impl<V: GlyphBytes> RetainedLayouts<V> {
++    fn retain_unused(
++        &mut self,
++        unused: &mut FxHashMap<Arc<CacheKey>, Arc<V>>,
++        frame: u64,
++        max_glyph_bytes: usize,
++    ) {
++        for (key, layout) in unused.drain() {
++            self.glyph_bytes += layout.glyph_bytes();
++            if let Some((_, replaced)) = self.layouts.insert(key, (frame, layout)) {
++                self.glyph_bytes -= replaced.glyph_bytes();
++            }
++        }
++        if self.layouts.len() > MAX_CACHED_LINES || self.glyph_bytes > max_glyph_bytes {
++            // Leave some room, so that a full cache isn't searched again on every frame.
++            self.evict(MAX_CACHED_LINES / 4 * 3, max_glyph_bytes / 4 * 3);
++        }
++    }
++
++    fn remove(&mut self, key: &dyn AsCacheKeyRef) -> Option<(Arc<CacheKey>, Arc<V>)> {
++        let (key, (_, layout)) = self.layouts.remove_entry(key)?;
++        self.glyph_bytes -= layout.glyph_bytes();
++        Some((key, layout))
+     }
+-    let mut candidates: Vec<(u64, Arc<CacheKey>)> = retained
+-        .iter()
+-        .filter(|(_, (_, layout))| Arc::strong_count(layout) == 1)
+-        .map(|(key, (frame, _))| (*frame, key.clone()))
+-        .collect();
+-    let excess = retained.len() - max_entries;
+-    if candidates.len() > excess {
+-        candidates.select_nth_unstable_by_key(excess, |(frame, _)| *frame);
+-        candidates.truncate(excess);
++
++    /// Drops the layouts unused for longest until both limits are met, except those still held
++    /// elsewhere.
++    fn evict(&mut self, max_layouts: usize, max_glyph_bytes: usize) {
++        let mut candidates: Vec<(u64, Arc<CacheKey>)> = self
++            .layouts
++            .iter()
++            .filter(|(_, (_, layout))| Arc::strong_count(layout) == 1)
++            .map(|(key, (frame, _))| (*frame, key.clone()))
++            .collect();
++        candidates.sort_unstable_by_key(|(frame, _)| *frame);
++        for (_, key) in candidates {
++            if self.layouts.len() <= max_layouts && self.glyph_bytes <= max_glyph_bytes {
++                break;
++            }
++            self.remove(key.as_ref());
++        }
++    }
++}
++
++trait GlyphBytes {
++    fn glyph_bytes(&self) -> usize;
++}
++
++impl GlyphBytes for LineLayout {
++    fn glyph_bytes(&self) -> usize {
++        self.runs
++            .iter()
++            .map(|run| run.glyphs.glyphs.capacity() * std::mem::size_of::<ShapedGlyph>())
++            .sum()
+     }
+-    for (_, key) in candidates {
+-        retained.remove(&key);
++}
++
++impl GlyphBytes for WrappedLineLayout {
++    fn glyph_bytes(&self) -> usize {
++        self.unwrapped_layout.glyph_bytes()
+     }
+ }
+ 
+@@ -705,8 +761,8 @@ struct WrapScratch {
+ struct LineLayoutCacheState {
+     previous_frame: FrameCache,
+     current_frame: FrameCache,
+-    retained_lines: FxHashMap<Arc<CacheKey>, (u64, Arc<LineLayout>)>,
+-    retained_wrapped_lines: FxHashMap<Arc<CacheKey>, (u64, Arc<WrappedLineLayout>)>,
++    retained_lines: RetainedLayouts<LineLayout>,
++    retained_wrapped_lines: RetainedLayouts<WrappedLineLayout>,
+     frame_counter: u64,
+ }
+ 
+@@ -817,16 +873,14 @@ impl LineLayoutCache {
+         // Move unused layouts from the frame before last into a bounded
+         // multi-frame cache, always keeping layouts still held externally.
+         // Wrapped lines go first, since they hold their unwrapped lines.
+-        retain_unused(
+-            &mut state.retained_wrapped_lines,
++        state.retained_wrapped_lines.retain_unused(
+             &mut state.current_frame.wrapped_lines,
+             frame,
++            MAX_WRAPPED_GLYPH_BYTES,
+         );
+-        retain_unused(
+-            &mut state.retained_lines,
+-            &mut state.current_frame.lines,
+-            frame,
+-        );
++        state
++            .retained_lines
++            .retain_unused(&mut state.current_frame.lines, frame, MAX_GLYPH_BYTES);
+         state.current_frame.used_lines.clear();
+         state.current_frame.used_wrapped_lines.clear();
+     }
+@@ -869,12 +923,7 @@ impl LineLayoutCache {
+             .previous_frame
+             .wrapped_lines
+             .remove_entry(key)
+-            .or_else(|| {
+-                state
+-                    .retained_wrapped_lines
+-                    .remove_entry(key)
+-                    .map(|(key, (_, layout))| (key, layout))
+-            });
++            .or_else(|| state.retained_wrapped_lines.remove(key));
+         if let Some((key, layout)) = cached_entry {
+             let cached_text = key.text.clone();
+             state
+@@ -956,11 +1005,10 @@ impl LineLayoutCache {
+             retained_lines,
+             ..
+         } = &mut *state;
+-        let cached_entry = previous_frame.lines.remove_entry(key).or_else(|| {
+-            retained_lines
+-                .remove_entry(key)
+-                .map(|(key, (_, layout))| (key, layout))
+-        });
++        let cached_entry = previous_frame
++            .lines
++            .remove_entry(key)
++            .or_else(|| retained_lines.remove(key));
+         if let Some((key, layout)) = cached_entry {
+             current_frame.lines.insert(key.clone(), layout.clone());
+             current_frame.used_lines.push(key);
+@@ -1171,8 +1219,8 @@ mod tests {
+         assert!(dropped.upgrade().is_some());
+         {
+             let mut state = text_system.line_layout_cache.state.borrow_mut();
+-            evict_retained(&mut state.retained_wrapped_lines, 1);
+-            evict_retained(&mut state.retained_lines, 1);
++            state.retained_wrapped_lines.evict(1, usize::MAX);
++            state.retained_lines.evict(1, usize::MAX);
+         }
+ 
+         assert!(Arc::ptr_eq(&shape("held"), &held));
+@@ -1207,6 +1255,52 @@ mod tests {
+         assert!(!Arc::ptr_eq(&first, &after_gen));
+     }
+ 
++    #[test]
++    fn unused_long_lines_are_evicted_oldest_first_by_the_memory_they_hold() {
++        const GLYPHS: usize = 1024;
++        let lines_that_fit = MAX_WRAPPED_GLYPH_BYTES / (GLYPHS * size_of::<ShapedGlyph>());
++        let mut wrapped = RetainedLayouts::default();
++        let mut unwrapped = RetainedLayouts::default();
++        let key = |ix: usize| CacheKey {
++            text: format!("line {ix}").into(),
++            font_size: px(14.),
++            runs: SmallVec::new(),
++            wrap_width: None,
++            max_lines: None,
++            force_width: None,
++        };
++
++        let last = lines_that_fit * 4;
++        for ix in 0..=last {
++            let line = Arc::new(make_layout(vec![glyph_at(0., 0); GLYPHS]));
++            let mut unused = FxHashMap::default();
++            unused.insert(
++                Arc::new(key(ix)),
++                Arc::new(WrappedLineLayout {
++                    unwrapped_layout: line.clone(),
++                    ..Default::default()
++                }),
++            );
++            wrapped.retain_unused(&mut unused, ix as u64, MAX_WRAPPED_GLYPH_BYTES);
++            let mut unused = FxHashMap::default();
++            unused.insert(Arc::new(key(ix)), line);
++            unwrapped.retain_unused(&mut unused, ix as u64, MAX_GLYPH_BYTES);
++
++            assert!(wrapped.glyph_bytes <= MAX_WRAPPED_GLYPH_BYTES);
++            assert!(unwrapped.glyph_bytes <= MAX_GLYPH_BYTES);
++        }
++
++        // The most recent lines are still there, and removing them gives their memory back.
++        assert!(wrapped.remove(&key(0)).is_none());
++        for ix in last - lines_that_fit / 2..=last {
++            assert!(wrapped.remove(&key(ix)).is_some());
++            assert!(unwrapped.remove(&key(ix)).is_some());
++        }
++        wrapped.evict(0, 0);
++        unwrapped.evict(0, 0);
++        assert_eq!((wrapped.glyph_bytes, unwrapped.glyph_bytes), (0, 0));
++    }
++
+     fn glyph_at(x: f32, index: usize) -> ShapedGlyph {
+         ShapedGlyph {
+             id: GlyphId(0),
