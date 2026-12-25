@@ -800,11 +800,14 @@ class _ComposerState extends State<Composer> {
             ),
             if (widget.problem case final problem?)
               Container(
-                alignment: .centerLeft,
-                padding: const .fromLTRB(10, 0, 10, 8),
+                padding: const .fromLTRB(10, 2, 10, 8),
                 // The server can say a lot, and the box has to stay on screen.
                 constraints: const BoxConstraints(maxHeight: 96),
-                child: SingleChildScrollView(child: Problem(problem)),
+                child: Align(
+                  alignment: .centerLeft,
+                  heightFactor: 1,
+                  child: SingleChildScrollView(child: Problem(problem)),
+                ),
               ),
             Row(
               crossAxisAlignment: .end,
