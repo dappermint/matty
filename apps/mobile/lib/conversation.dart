@@ -15,6 +15,7 @@ import 'later.dart';
 import 'links.dart';
 import 'message.dart';
 import 'parts.dart';
+import 'send_priority.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/commands.dart' show isCommand;
 import 'src/rust/api/rows.dart';
@@ -272,7 +273,9 @@ class _ConversationState extends State<Conversation> {
       rootId: widget.rootId,
       message: message,
       fileIds: _core.takeAttached(widget.channel.id, widget.rootId),
+      priority: _isThread ? null : _core.priorities[widget.channel.id],
     );
+    if (!_isThread) _core.prioritize(widget.channel.id, null);
     _core.saveDraft(widget.channel.id, widget.rootId, '');
     if (_center != null) unawaited(_toNewest());
   }
@@ -478,6 +481,10 @@ class _ConversationState extends State<Conversation> {
                 },
                 onTyping: () => rust.typing(channelId: channel.id, rootId: widget.rootId),
                 hint: _isThread ? 'Reply' : 'Message ${widget.channel.name}',
+                tag: switch (core.priorities[channel.id]) {
+                  final priority? when !_isThread => PriorityTag(channel.id, priority),
+                  _ => null,
+                },
                 files: core.attached(channel.id, widget.rootId),
                 onAttach: () => attachFiles(context, channel.id, widget.rootId),
                 onRetry: (file) => core.upload(channel.id, file),
@@ -681,6 +688,9 @@ class const Composer({
   /// it cannot.
   final Future<bool> Function(String text, DateTime at)? onSendLater,
 
+  /// How it is marked, above it.
+  final Widget? tag,
+
   /// What goes with it, and what to do with each.
   final List<Attachment> files = const [],
   final VoidCallback? onAttach,
@@ -833,6 +843,7 @@ class _ComposerState extends State<Composer> {
         padding: .fromLTRB(widget.onAttach == null ? 16 : 6, 8, 6, 8),
         child: Column(
           children: [
+            ?widget.tag,
             if (widget.files.isNotEmpty)
               AttachedFiles(widget.files, onRetry: widget.onRetry!, onDetach: widget.onDetach!),
             if (widget.onCancelEdit case final cancel?)
@@ -868,7 +879,7 @@ class _ComposerState extends State<Composer> {
               children: [
                 if (widget.onAttach case final attach?)
                   IconButton(
-                    tooltip: 'Attach',
+                    tooltip: 'Add to message',
                     onPressed: attach,
                     icon: const Icon(LucideIcons.plus),
                   ),

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1284331275;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 547801496;
 
 // Section: executor
 
@@ -3134,6 +3134,8 @@ fn wire__crate__api__actions__schedule_message_impl(
             let api_message = <String>::sse_decode(&mut deserializer);
             let api_file_ids = <Vec<String>>::sse_decode(&mut deserializer);
             let api_at = <i64>::sse_decode(&mut deserializer);
+            let api_priority =
+                <Option<crate::api::rows::SendPriority>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, ()>((move || {
@@ -3144,6 +3146,7 @@ fn wire__crate__api__actions__schedule_message_impl(
                             api_message,
                             api_file_ids,
                             api_at,
+                            api_priority,
                         );
                     })?;
                     std::result::Result::Ok(output_ok)
@@ -3221,6 +3224,38 @@ fn wire__crate__api__integrations__send_form_impl(
         },
     )
 }
+fn wire__crate__api__rows__send_level_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_level_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::rows::SendLevel::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__commands__send_line_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3283,6 +3318,8 @@ fn wire__crate__api__actions__send_message_impl(
             let api_root_id = <String>::sse_decode(&mut deserializer);
             let api_message = <String>::sse_decode(&mut deserializer);
             let api_file_ids = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_priority =
+                <Option<crate::api::rows::SendPriority>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, ()>((move || {
@@ -3292,8 +3329,41 @@ fn wire__crate__api__actions__send_message_impl(
                             api_root_id,
                             api_message,
                             api_file_ids,
+                            api_priority,
                         );
                     })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__rows__send_priority_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_priority_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::rows::SendPriority::default())?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -5821,6 +5891,8 @@ impl SseDecode for crate::api::rows::Me {
         let mut var_status = <Option<crate::api::rows::StatusLine>>::sse_decode(deserializer);
         let mut var_hasStatuses = <bool>::sse_decode(deserializer);
         let mut var_canSchedule = <bool>::sse_decode(deserializer);
+        let mut var_canPrioritize = <bool>::sse_decode(deserializer);
+        let mut var_canAskAck = <bool>::sse_decode(deserializer);
         let mut var_longestMessage = <i32>::sse_decode(deserializer);
         let mut var_server = <String>::sse_decode(deserializer);
         return crate::api::rows::Me {
@@ -5838,6 +5910,8 @@ impl SseDecode for crate::api::rows::Me {
             status: var_status,
             has_statuses: var_hasStatuses,
             can_schedule: var_canSchedule,
+            can_prioritize: var_canPrioritize,
+            can_ask_ack: var_canAskAck,
             longest_message: var_longestMessage,
             server: var_server,
         };
@@ -6128,6 +6202,17 @@ impl SseDecode for Option<crate::api::rows::Preview> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::rows::Preview>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::rows::SendPriority> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::rows::SendPriority>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -6462,6 +6547,7 @@ impl SseDecode for crate::api::rows::ScheduledRow {
         let mut var_rootId = <String>::sse_decode(deserializer);
         let mut var_text = <String>::sse_decode(deserializer);
         let mut var_files = <Vec<crate::api::rows::DraftFile>>::sse_decode(deserializer);
+        let mut var_priority = <Option<crate::api::rows::SendPriority>>::sse_decode(deserializer);
         let mut var_at = <i64>::sse_decode(deserializer);
         let mut var_problem = <Option<String>>::sse_decode(deserializer);
         return crate::api::rows::ScheduledRow {
@@ -6471,8 +6557,34 @@ impl SseDecode for crate::api::rows::ScheduledRow {
             root_id: var_rootId,
             text: var_text,
             files: var_files,
+            priority: var_priority,
             at: var_at,
             problem: var_problem,
+        };
+    }
+}
+
+impl SseDecode for crate::api::rows::SendLevel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::rows::SendLevel::Standard,
+            1 => crate::api::rows::SendLevel::Important,
+            2 => crate::api::rows::SendLevel::Urgent,
+            _ => unreachable!("Invalid variant for SendLevel: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::rows::SendPriority {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_level = <crate::api::rows::SendLevel>::sse_decode(deserializer);
+        let mut var_ack = <bool>::sse_decode(deserializer);
+        return crate::api::rows::SendPriority {
+            level: var_level,
+            ack: var_ack,
         };
     }
 }
@@ -6831,32 +6943,34 @@ fn pde_ffi_dispatcher_primary_impl(
         88 => wire__crate__api__actions__save_draft_impl(port, ptr, rust_vec_len, data_len),
         89 => wire__crate__api__actions__schedule_message_impl(port, ptr, rust_vec_len, data_len),
         90 => wire__crate__api__actions__search_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__actions__send_message_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__actions__send_scheduled_now_impl(port, ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__actions__set_channel_admin_impl(port, ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__you__set_mfa_impl(port, ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__you__set_picture_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__actions__set_pinned_impl(port, ptr, rust_vec_len, data_len),
-        99 => wire__crate__api__you__set_presence_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__you__set_profile_impl(port, ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__actions__set_saved_impl(port, ptr, rust_vec_len, data_len),
-        102 => wire__crate__api__you__set_status_impl(port, ptr, rust_vec_len, data_len),
-        103 => wire__crate__api__you__set_token_active_impl(port, ptr, rust_vec_len, data_len),
-        104 => wire__crate__api__actions__show_message_impl(port, ptr, rust_vec_len, data_len),
-        105 => wire__crate__api__actions__show_newest_impl(port, ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__actions__show_team_impl(port, ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__account__sign_in_impl(port, ptr, rust_vec_len, data_len),
-        108 => {
+        92 => wire__crate__api__rows__send_level_default_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__actions__send_message_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__rows__send_priority_default_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__actions__send_scheduled_now_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__actions__set_channel_admin_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__you__set_mfa_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__you__set_picture_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__actions__set_pinned_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__you__set_presence_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__you__set_profile_impl(port, ptr, rust_vec_len, data_len),
+        103 => wire__crate__api__actions__set_saved_impl(port, ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__you__set_status_impl(port, ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__you__set_token_active_impl(port, ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__actions__show_message_impl(port, ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__actions__show_newest_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__actions__show_team_impl(port, ptr, rust_vec_len, data_len),
+        109 => wire__crate__api__account__sign_in_impl(port, ptr, rust_vec_len, data_len),
+        110 => {
             wire__crate__api__account__sign_in_with_token_impl(port, ptr, rust_vec_len, data_len)
         }
-        109 => wire__crate__api__account__sign_out_impl(port, ptr, rust_vec_len, data_len),
-        110 => wire__crate__api__you__sign_out_device_impl(port, ptr, rust_vec_len, data_len),
-        111 => wire__crate__api__rows__span_default_impl(port, ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__actions__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__actions__typing_impl(port, ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__actions__unarchive_channel_impl(port, ptr, rust_vec_len, data_len),
-        117 => wire__crate__api__actions__upload_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__account__watch_account_impl(port, ptr, rust_vec_len, data_len),
+        111 => wire__crate__api__account__sign_out_impl(port, ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__you__sign_out_device_impl(port, ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__rows__span_default_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__actions__toggle_reaction_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__actions__typing_impl(port, ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__actions__unarchive_channel_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__actions__upload_impl(port, ptr, rust_vec_len, data_len),
+        120 => wire__crate__api__account__watch_account_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6884,9 +6998,9 @@ fn pde_ffi_dispatcher_sync_impl(
         77 => wire__crate__api__you__password_problem_impl(ptr, rust_vec_len, data_len),
         78 => wire__crate__api__you__password_rules_impl(ptr, rust_vec_len, data_len),
         91 => wire__crate__api__integrations__send_form_impl(ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__commands__send_line_impl(ptr, rust_vec_len, data_len),
-        112 => wire__crate__api__account__start_browser_impl(ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__account__unwatch_account_impl(ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__commands__send_line_impl(ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__account__start_browser_impl(ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__account__unwatch_account_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8133,6 +8247,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::Me {
             self.status.into_into_dart().into_dart(),
             self.has_statuses.into_into_dart().into_dart(),
             self.can_schedule.into_into_dart().into_dart(),
+            self.can_prioritize.into_into_dart().into_dart(),
+            self.can_ask_ack.into_into_dart().into_dart(),
             self.longest_message.into_into_dart().into_dart(),
             self.server.into_into_dart().into_dart(),
         ]
@@ -8624,6 +8740,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::ScheduledRow {
             self.root_id.into_into_dart().into_dart(),
             self.text.into_into_dart().into_dart(),
             self.files.into_into_dart().into_dart(),
+            self.priority.into_into_dart().into_dart(),
             self.at.into_into_dart().into_dart(),
             self.problem.into_into_dart().into_dart(),
         ]
@@ -8638,6 +8755,46 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::ScheduledRow>
     for crate::api::rows::ScheduledRow
 {
     fn into_into_dart(self) -> crate::api::rows::ScheduledRow {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::rows::SendLevel {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Standard => 0.into_dart(),
+            Self::Important => 1.into_dart(),
+            Self::Urgent => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::rows::SendLevel {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::SendLevel>
+    for crate::api::rows::SendLevel
+{
+    fn into_into_dart(self) -> crate::api::rows::SendLevel {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::rows::SendPriority {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.level.into_into_dart().into_dart(),
+            self.ack.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::rows::SendPriority
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::SendPriority>
+    for crate::api::rows::SendPriority
+{
+    fn into_into_dart(self) -> crate::api::rows::SendPriority {
         self
     }
 }
@@ -10163,6 +10320,8 @@ impl SseEncode for crate::api::rows::Me {
         <Option<crate::api::rows::StatusLine>>::sse_encode(self.status, serializer);
         <bool>::sse_encode(self.has_statuses, serializer);
         <bool>::sse_encode(self.can_schedule, serializer);
+        <bool>::sse_encode(self.can_prioritize, serializer);
+        <bool>::sse_encode(self.can_ask_ack, serializer);
         <i32>::sse_encode(self.longest_message, serializer);
         <String>::sse_encode(self.server, serializer);
     }
@@ -10437,6 +10596,16 @@ impl SseEncode for Option<crate::api::rows::Preview> {
     }
 }
 
+impl SseEncode for Option<crate::api::rows::SendPriority> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::rows::SendPriority>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::rows::StatusLine> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10695,8 +10864,34 @@ impl SseEncode for crate::api::rows::ScheduledRow {
         <String>::sse_encode(self.root_id, serializer);
         <String>::sse_encode(self.text, serializer);
         <Vec<crate::api::rows::DraftFile>>::sse_encode(self.files, serializer);
+        <Option<crate::api::rows::SendPriority>>::sse_encode(self.priority, serializer);
         <i64>::sse_encode(self.at, serializer);
         <Option<String>>::sse_encode(self.problem, serializer);
+    }
+}
+
+impl SseEncode for crate::api::rows::SendLevel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::rows::SendLevel::Standard => 0,
+                crate::api::rows::SendLevel::Important => 1,
+                crate::api::rows::SendLevel::Urgent => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::rows::SendPriority {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::rows::SendLevel>::sse_encode(self.level, serializer);
+        <bool>::sse_encode(self.ack, serializer);
     }
 }
 

@@ -374,6 +374,10 @@ pub struct Me {
     pub has_statuses: bool,
     /// The server sends messages later for them.
     pub can_schedule: bool,
+    /// They may mark a message as important or urgent.
+    pub can_prioritize: bool,
+    /// They may ask those who read a message to say so.
+    pub can_ask_ack: bool,
     /// The most characters the server takes in a message.
     pub longest_message: i32,
     /// The server's address without `https://`.
@@ -564,6 +568,27 @@ pub struct DraftRow {
     pub at: i64,
 }
 
+/// How the user marks a message they write. Replies have none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SendPriority {
+    /// The label it gets.
+    pub level: SendLevel,
+    /// It asks those who read it to say so.
+    pub ack: bool,
+}
+
+/// The label on a message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SendLevel {
+    /// None.
+    #[default]
+    Standard,
+    /// "Important".
+    Important,
+    /// "Urgent".
+    Urgent,
+}
+
 /// A message the server sends for the user later.
 #[derive(Clone, Debug)]
 pub struct ScheduledRow {
@@ -579,6 +604,8 @@ pub struct ScheduledRow {
     pub text: String,
     /// What goes with it.
     pub files: Vec<DraftFile>,
+    /// How it is marked, when it is.
+    pub priority: Option<SendPriority>,
     /// When it is sent, in milliseconds since 1970.
     pub at: i64,
     /// Why it could not be sent then.

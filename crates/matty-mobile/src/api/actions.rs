@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 
 use flutter_rust_bridge::frb;
-use matty_api::models::ScheduledPost;
+use matty_api::models::{ScheduledMetadata, ScheduledPost};
 use matty_sync::{Command, ImageSize, Listing, Request};
 
-use super::rows::{ChannelRow, CoreEvent, EmojiChoice, LinkStep, NotifyChange};
+use super::rows::{ChannelRow, CoreEvent, EmojiChoice, LinkStep, NotifyChange, SendPriority};
 use crate::frb_generated::StreamSink;
 use crate::session::{self, session};
 
@@ -225,7 +225,14 @@ pub fn close_thread(root_id: String) {
 
 /// Sends a message, written in Markdown. `root_id` is the thread it replies
 /// to, or empty. `file_ids` are what `upload` answered with.
-pub fn send_message(channel_id: String, root_id: String, message: String, file_ids: Vec<String>) {
+pub fn send_message(
+    channel_id: String,
+    root_id: String,
+    message: String,
+    file_ids: Vec<String>,
+    priority: Option<SendPriority>,
+) {
+    let priority = session::priority(priority, &root_id).map(Box::new);
     session::send(Command::SendPost {
         pending_post_id: String::new(),
         channel_id,
@@ -234,7 +241,7 @@ pub fn send_message(channel_id: String, root_id: String, message: String, file_i
         file_ids,
         local_files: Vec::new(),
         props: HashMap::new(),
-        priority: None,
+        priority,
         kind: String::new(),
     });
 }
@@ -248,13 +255,16 @@ pub fn schedule_message(
     message: String,
     file_ids: Vec<String>,
     at: i64,
+    priority: Option<SendPriority>,
 ) {
+    let priority = session::priority(priority, &root_id);
     session::send(Command::Schedule(Box::new(ScheduledPost {
         channel_id,
         root_id,
         message,
         file_ids,
         scheduled_at: at,
+        metadata: ScheduledMetadata { priority },
         ..ScheduledPost::default()
     })));
 }

@@ -116,6 +116,14 @@ class MattyCore extends ChangeNotifier {
   List<ScheduledRow> scheduled = const [];
   final _notScheduled = StreamController<void>.broadcast();
 
+  /// How the message being written in a channel is marked, by channel id.
+  final priorities = <String, SendPriority>{};
+
+  void prioritize(String channelId, SendPriority? priority) {
+    priority == null ? priorities.remove(channelId) : priorities[channelId] = priority;
+    notifyListeners();
+  }
+
   /// What the last search found, and what the user saved. Null until it is
   /// known.
   CoreEvent_Found? found;
@@ -433,6 +441,7 @@ class MattyCore extends ChangeNotifier {
     olderThreadsFailed = false;
     drafts = const [];
     scheduled = const [];
+    priorities.clear();
     people = const [];
     found = null;
     saved = null;
@@ -933,6 +942,7 @@ class MattyCore extends ChangeNotifier {
             if (file.state case Transfer_Done(:final result)) result,
         ],
         at: at.millisecondsSinceEpoch,
+        priority: rootId.isEmpty ? priorities[channelId] : null,
       ),
     );
     bool taken() => scheduledIn(channelId, rootId).any((row) => !before.contains(row.id));
@@ -940,6 +950,7 @@ class MattyCore extends ChangeNotifier {
     unawaited(refusals.cancel());
     if (_disposed || workspace != here || !taken()) return false;
     takeAttached(channelId, rootId);
+    if (rootId.isEmpty) priorities.remove(channelId);
     // Also what was kept when the user left meanwhile.
     unawaited(rust.saveDraft(channelId: channelId, rootId: rootId, text: '', fileIds: const []));
     notifyListeners();

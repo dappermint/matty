@@ -10,10 +10,11 @@ use matty_notify::MentionKeys;
 
 use crate::api::rows::{
     ActivityKind, ActivityRow, ChannelKind, ChannelRow, ClearAfter, CoreEvent, LinkPlace, LinkStep,
-    Me, PostRow, Presence, Profile, RichBlock, Span, Transfer, WrittenPicture,
+    Me, PostRow, Presence, Profile, RichBlock, SendLevel, SendPriority, Span, Transfer,
+    WrittenPicture,
 };
 use crate::api::{actions, you};
-use crate::session::{not_posted, written_image};
+use crate::session::{allowed_priority, not_posted, written_image};
 use crate::{session, text};
 
 /// There is one open workspace per process, so these tests take turns.
@@ -108,6 +109,7 @@ fn a_channel_opens_and_takes_a_message() {
         String::new(),
         "Hello **there** :tada:".into(),
         Vec::new(),
+        None,
     );
     let after = app.posts(&channel, |posts| {
         posts.last().is_some_and(|p| plain(p) == "Hello there 🎉")
@@ -166,7 +168,13 @@ fn the_users_own_message_is_edited_and_deleted() {
             .filter(|post| !post.mine)
             .all(|p| !p.can_edit && !p.can_delete)
     );
-    actions::send_message(channel.clone(), String::new(), "Frist".into(), Vec::new());
+    actions::send_message(
+        channel.clone(),
+        String::new(),
+        "Frist".into(),
+        Vec::new(),
+        None,
+    );
     let sent = |posts: &[PostRow]| {
         posts
             .last()
@@ -365,6 +373,7 @@ fn only_safe_links_can_be_tapped() {
          [gitlab.com ![logo](https://pictures.example/a.png)](https://gitlab.com) end"
             .into(),
         Vec::new(),
+        None,
     );
     let posts = app.posts(&channel, |posts| {
         posts.last().is_some_and(|p| plain(p).ends_with("end"))
@@ -526,6 +535,7 @@ fn a_message_that_cannot_be_scheduled_says_so() {
         "Good morning".into(),
         Vec::new(),
         tomorrow,
+        None,
     );
     // The demo has no server to keep it.
     let why = app.until(|event| match event {
@@ -540,6 +550,26 @@ fn a_message_that_cannot_be_scheduled_says_so() {
         Some("The channel is archived.")
     );
     assert_eq!(not_posted("something_new"), Some("Couldn't send"));
+}
+
+#[test]
+fn a_message_is_marked_as_the_server_allows() {
+    let urgent = SendPriority {
+        level: SendLevel::Urgent,
+        ack: true,
+    };
+    let sent = allowed_priority(urgent, true, true).unwrap();
+    assert_eq!((&sent.priority[..], sent.requested_ack), ("urgent", true));
+    assert!(!sent.persistent_notifications);
+    assert!(!allowed_priority(urgent, true, false).unwrap().requested_ack);
+    assert_eq!(allowed_priority(urgent, false, true), None);
+    let only_ack = SendPriority {
+        ack: true,
+        ..SendPriority::default()
+    };
+    assert_eq!(allowed_priority(only_ack, true, false), None);
+    assert_eq!(allowed_priority(only_ack, true, true).unwrap().priority, "");
+    assert_eq!(session::priority(Some(urgent), "a thread"), None);
 }
 
 #[test]

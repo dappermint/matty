@@ -117,6 +117,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Profile dco_decode_box_autoadd_profile(dynamic raw);
 
   @protected
+  SendPriority dco_decode_box_autoadd_send_priority(dynamic raw);
+
+  @protected
   ServerInfo dco_decode_box_autoadd_server_info(dynamic raw);
 
   @protected
@@ -411,6 +414,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Preview? dco_decode_opt_box_autoadd_preview(dynamic raw);
 
   @protected
+  SendPriority? dco_decode_opt_box_autoadd_send_priority(dynamic raw);
+
+  @protected
   StatusLine? dco_decode_opt_box_autoadd_status_line(dynamic raw);
 
   @protected
@@ -451,6 +457,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ScheduledRow dco_decode_scheduled_row(dynamic raw);
+
+  @protected
+  SendLevel dco_decode_send_level(dynamic raw);
+
+  @protected
+  SendPriority dco_decode_send_priority(dynamic raw);
 
   @protected
   SendStep dco_decode_send_step(dynamic raw);
@@ -597,6 +609,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Profile sse_decode_box_autoadd_profile(SseDeserializer deserializer);
+
+  @protected
+  SendPriority sse_decode_box_autoadd_send_priority(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ServerInfo sse_decode_box_autoadd_server_info(SseDeserializer deserializer);
@@ -915,6 +932,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Preview? sse_decode_opt_box_autoadd_preview(SseDeserializer deserializer);
 
   @protected
+  SendPriority? sse_decode_opt_box_autoadd_send_priority(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   StatusLine? sse_decode_opt_box_autoadd_status_line(
     SseDeserializer deserializer,
   );
@@ -957,6 +979,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ScheduledRow sse_decode_scheduled_row(SseDeserializer deserializer);
+
+  @protected
+  SendLevel sse_decode_send_level(SseDeserializer deserializer);
+
+  @protected
+  SendPriority sse_decode_send_priority(SseDeserializer deserializer);
 
   @protected
   SendStep sse_decode_send_step(SseDeserializer deserializer);
@@ -1137,6 +1165,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_profile(Profile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_send_priority(
+    SendPriority self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_server_info(
@@ -1544,6 +1578,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_send_priority(
+    SendPriority? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_status_line(
     StatusLine? self,
     SseSerializer serializer,
@@ -1593,6 +1633,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_scheduled_row(ScheduledRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_send_level(SendLevel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_send_priority(SendPriority self, SseSerializer serializer);
 
   @protected
   void sse_encode_send_step(SendStep self, SseSerializer serializer);

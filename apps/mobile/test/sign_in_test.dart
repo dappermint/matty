@@ -473,6 +473,105 @@ void main() {
     core.dispose();
   });
 
+  testWidgets('a message is marked as urgent', (tester) async {
+    await begin(tester);
+    server.prioritizes = true;
+    await findServer(tester);
+    await signIn(tester, 'ada', 'right');
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    Future<void> openPriority() async {
+      await tester.tap(find.byTooltip('Add to message'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Priority'));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await openPriority();
+    // Asking for an acknowledgement takes a license.
+    expect(find.text('Request acknowledgement'), findsNothing);
+    await tester.tap(find.text('Important'));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(shows('Important'), isTrue);
+    await tester.tap(find.byTooltip('Remove priority'));
+    await tester.pumpAndSettle();
+    expect(shows('Important'), isFalse);
+
+    server.schedules = true;
+    core.dispose();
+    await start(tester);
+    await waitFor(tester, () => shows('Town Square') && core.loaded);
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpAndSettle();
+    await _reveal(tester, 'Town Square');
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => find.byType(Conversation).evaluate().isNotEmpty);
+    await openPriority();
+    await tester.tap(find.text('Urgent'));
+    await tester.pump();
+    await _reveal(tester, 'Request acknowledgement');
+    await tester.tap(find.byType(Switch));
+    await _reveal(tester, 'Done');
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    expect(tester.takeException(), isNull);
+
+    // It is there after leaving, and not for the thread of a message.
+    const words = 'Urgent · Acknowledgement requested';
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Town Square'));
+    await waitFor(tester, () => shows(words));
+    await tester.enterText(find.byType(TextField), 'The site is down');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await waitFor(tester, () => server.priority != null);
+    expect(server.priority, {
+      'priority': 'urgent',
+      'requested_ack': true,
+      'persistent_notifications': false,
+    });
+    expect(shows(words), isFalse);
+
+    // The next one is not marked, and one sent later can be.
+    await tester.enterText(find.byType(TextField), 'It is back');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await waitFor(tester, () => server.priority == null);
+    core.prioritize('town', const SendPriority(level: .important, ack: false));
+    await tester.enterText(find.byType(TextField), 'All is well');
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Tomorrow'));
+    await waitFor(tester, () => core.scheduled.length == 1);
+    expect(core.scheduled.single.priority, const SendPriority(level: .important, ack: false));
+    expect(core.priorities, isEmpty);
+
+    unawaited(
+      openConversation(
+        tester.element(find.byType(Conversation)),
+        core.scheduled.single.channel!,
+        rootId: 'post1',
+      ),
+    );
+    await waitFor(tester, () => shows('Thread'));
+    await tester.tap(find.byTooltip('Add to message').last);
+    await tester.pumpAndSettle();
+    expect(shows('Files'), isTrue);
+    expect(shows('Priority'), isFalse);
+    core.dispose();
+  });
+
   test('the times to send at are still ahead', () {
     List<String> offered(DateTime now) => [
       for (final (_, label) in sendTimes(now, (at) => '${at.hour}:${at.minute}')) label,

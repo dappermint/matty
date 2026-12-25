@@ -223,11 +223,13 @@ Future<void> sendMessage({
   required String rootId,
   required String message,
   required List<String> fileIds,
+  SendPriority? priority,
 }) => RustLib.instance.api.crateApiActionsSendMessage(
   channelId: channelId,
   rootId: rootId,
   message: message,
   fileIds: fileIds,
+  priority: priority,
 );
 
 /// Has the server send a message at a time in milliseconds since 1970.
@@ -239,12 +241,14 @@ Future<void> scheduleMessage({
   required String message,
   required List<String> fileIds,
   required PlatformInt64 at,
+  SendPriority? priority,
 }) => RustLib.instance.api.crateApiActionsScheduleMessage(
   channelId: channelId,
   rootId: rootId,
   message: message,
   fileIds: fileIds,
   at: at,
+  priority: priority,
 );
 
 /// Changes a scheduled message's text and time.

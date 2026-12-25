@@ -147,13 +147,20 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   /// Whether the server sends messages later, which takes a license.
   bool schedules = false;
 
+  /// Whether messages can be marked as important or urgent. To ask for an
+  /// acknowledgement takes a license too.
+  bool prioritizes = false;
+
+  /// How the last message was marked.
+  Object? priority;
+
   /// What it sends later, by id.
   final scheduled = <String, Map<String, Object?>>{};
 
   /// Ada wrote messages for later: one for tomorrow morning in Town Square, a
   /// reply for the week after, and one that could not be sent.
   void planAhead() {
-    schedules = true;
+    schedules = prioritizes = true;
     final now = DateTime.now();
     DateTime day(int days) => DateTime(now.year, now.month, now.day + days, 9);
     for (final (channel, root, text, at, problem) in [
@@ -167,6 +174,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         'message': text,
         'scheduled_at': at.millisecondsSinceEpoch,
         'error_code': problem,
+        if (channel == 'town')
+          'metadata': {
+            'priority': {'priority': 'urgent', 'requested_ack': true},
+          },
       });
     }
   }
@@ -886,6 +897,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'SendPushNotifications': 'true',
           'MaxPostSize': '4000',
           'ScheduledPosts': '$schedules',
+          'PostPriority': '$prioritizes',
           'PasswordRequireNumber': 'true',
           for (final field in ['FirstName', 'LastName', 'Position', 'Picture'])
             'Ldap${field}AttributeSet': '$directory',
@@ -1435,6 +1447,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   Map<String, Object?> _write(Map<String, Object?> sent) {
     final id = 'made${++_made}';
+    priority = (sent['metadata'] as Map?)?['priority'];
     final post = {
       ..._post(
         id,
@@ -1447,6 +1460,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       ),
       'pending_post_id': sent['pending_post_id'],
       'metadata': {
+        'priority': ?priority,
         'files': [
           for (final file in sent['file_ids'] as List? ?? const []) _info(file as String, id),
         ],

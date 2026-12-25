@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -1408,6 +1408,12 @@ class Me {
   /// The server sends messages later for them.
   final bool canSchedule;
 
+  /// They may mark a message as important or urgent.
+  final bool canPrioritize;
+
+  /// They may ask those who read a message to say so.
+  final bool canAskAck;
+
   /// The most characters the server takes in a message.
   final int longestMessage;
 
@@ -1429,6 +1435,8 @@ class Me {
     this.status,
     required this.hasStatuses,
     required this.canSchedule,
+    required this.canPrioritize,
+    required this.canAskAck,
     required this.longestMessage,
     required this.server,
   });
@@ -1451,6 +1459,8 @@ class Me {
       status.hashCode ^
       hasStatuses.hashCode ^
       canSchedule.hashCode ^
+      canPrioritize.hashCode ^
+      canAskAck.hashCode ^
       longestMessage.hashCode ^
       server.hashCode;
 
@@ -1473,6 +1483,8 @@ class Me {
           status == other.status &&
           hasStatuses == other.hasStatuses &&
           canSchedule == other.canSchedule &&
+          canPrioritize == other.canPrioritize &&
+          canAskAck == other.canAskAck &&
           longestMessage == other.longestMessage &&
           server == other.server;
 }
@@ -2222,6 +2234,9 @@ class ScheduledRow {
   /// What goes with it.
   final List<DraftFile> files;
 
+  /// How it is marked, when it is.
+  final SendPriority? priority;
+
   /// When it is sent, in milliseconds since 1970.
   final PlatformInt64 at;
 
@@ -2235,6 +2250,7 @@ class ScheduledRow {
     required this.rootId,
     required this.text,
     required this.files,
+    this.priority,
     required this.at,
     this.problem,
   });
@@ -2247,6 +2263,7 @@ class ScheduledRow {
       rootId.hashCode ^
       text.hashCode ^
       files.hashCode ^
+      priority.hashCode ^
       at.hashCode ^
       problem.hashCode;
 
@@ -2261,8 +2278,49 @@ class ScheduledRow {
           rootId == other.rootId &&
           text == other.text &&
           files == other.files &&
+          priority == other.priority &&
           at == other.at &&
           problem == other.problem;
+}
+
+/// The label on a message.
+enum SendLevel {
+  /// None.
+  standard,
+
+  /// "Important".
+  important,
+
+  /// "Urgent".
+  urgent;
+
+  static Future<SendLevel> default_() =>
+      RustLib.instance.api.crateApiRowsSendLevelDefault();
+}
+
+/// How the user marks a message they write. Replies have none.
+class SendPriority {
+  /// The label it gets.
+  final SendLevel level;
+
+  /// It asks those who read it to say so.
+  final bool ack;
+
+  const SendPriority({required this.level, required this.ack});
+
+  static Future<SendPriority> default_() =>
+      RustLib.instance.api.crateApiRowsSendPriorityDefault();
+
+  @override
+  int get hashCode => level.hashCode ^ ack.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SendPriority &&
+          runtimeType == other.runtimeType &&
+          level == other.level &&
+          ack == other.ack;
 }
 
 /// A run of text in one style.

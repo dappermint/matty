@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use matty_api::capabilities::{SyncedProfile, service_name};
 use matty_api::models::{
     Channel, ChannelMember, CommandResponse, CustomStatus, Draft, EmbedKind, FileInfo,
-    MessageAttachment, NameFormat, OpenDialogRequest, Post, PostEmbed, ScheduledPost,
+    MessageAttachment, NameFormat, OpenDialogRequest, Post, PostEmbed, PostPriority, ScheduledPost,
     Session as SignIn, User, display_name_as,
 };
 use matty_api::ws::ConnectionState;
@@ -41,7 +41,7 @@ use crate::api::rows::{
     EmojiChoice, FileKind, FileRow, FoundFile, ImageTile, LinkPlace, LinkStep, Me, Mfa, MyNotify,
     MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, PasswordProblem,
     PasswordRules, PersonRow, PostRow, Presence, Preview, Profile, ProfileLocks, ReactionChip,
-    RichBlock, ScheduledRow, StatusLine, TeamRights, TeamTab, Transfer,
+    RichBlock, ScheduledRow, SendLevel, SendPriority, StatusLine, TeamRights, TeamTab, Transfer,
 };
 use crate::interactive::{self, Answer, Interactive};
 use crate::rights::{DEFAULT_CHANNEL, Roles};
@@ -152,6 +152,41 @@ pub fn open_account(
 pub fn send(command: impl Into<Command>) {
     if let Some(session) = current() {
         session.send(command);
+    }
+}
+
+/// How a new message is marked, as the server takes it: only what it allows,
+/// and not in a thread.
+pub fn priority(chosen: Option<SendPriority>, root_id: &str) -> Option<PostPriority> {
+    let chosen = chosen.filter(|_| root_id.is_empty())?;
+    let session = current()?;
+    let state = lock(&session.state);
+    allowed_priority(chosen, state.me.can_prioritize, state.me.can_ask_ack)
+}
+
+/// `None` for a message that is not marked at all.
+pub fn allowed_priority(chosen: SendPriority, labels: bool, acks: bool) -> Option<PostPriority> {
+    let priority = PostPriority {
+        priority: match chosen.level {
+            SendLevel::Standard => "",
+            SendLevel::Important => PostPriority::IMPORTANT,
+            SendLevel::Urgent => PostPriority::URGENT,
+        }
+        .to_owned(),
+        requested_ack: chosen.ack && acks,
+        persistent_notifications: false,
+    };
+    (labels && priority.is_set()).then_some(priority)
+}
+
+fn send_priority(priority: &PostPriority) -> SendPriority {
+    SendPriority {
+        level: match priority.priority.as_str() {
+            PostPriority::IMPORTANT => SendLevel::Important,
+            PostPriority::URGENT => SendLevel::Urgent,
+            _ => SendLevel::Standard,
+        },
+        ack: priority.requested_ack,
     }
 }
 
@@ -1580,6 +1615,8 @@ impl State {
                     names |= self.names.settle();
                     self.me.has_statuses = server.custom_statuses;
                     self.me.can_schedule = server.scheduled_posts;
+                    self.me.can_prioritize = server.post_priority;
+                    self.me.can_ask_ack = server.post_acknowledgements;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
                     self.synced_profile = server.synced_profile;
@@ -2504,6 +2541,7 @@ impl State {
                 root_id: post.root_id.clone(),
                 text: post.message.clone(),
                 files: self.unsent_files(&post.file_ids),
+                priority: post.metadata.priority.as_ref().map(send_priority),
                 at: post.scheduled_at,
                 problem: not_posted(&post.error_code).map(str::to_owned),
             });
@@ -2668,6 +2706,8 @@ impl State {
             status: user.custom_status().as_ref().and_then(status_line),
             has_statuses: self.me.has_statuses,
             can_schedule: self.me.can_schedule,
+            can_prioritize: self.me.can_prioritize,
+            can_ask_ack: self.me.can_ask_ack,
             longest_message: self.me.longest_message,
             server: self.me.server.clone(),
         };

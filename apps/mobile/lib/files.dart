@@ -16,23 +16,27 @@ import 'integrations.dart';
 import 'links.dart';
 import 'message.dart';
 import 'parts.dart';
+import 'send_priority.dart';
 import 'src/rust/api/rows.dart';
 
-enum _Source { photos, camera, files }
+enum _Source { photos, camera, files, priority }
 
-/// Asks where from, and adds what the user picks to the message being written.
+/// Asks what to add to the message being written: files from somewhere, or in a
+/// channel its priority, where the server has that.
 Future<void> attachFiles(BuildContext context, String channelId, String rootId) async {
   final core = Core.read(context);
   final source = await pickOne(
     context,
-    title: 'Attach',
-    choices: const [
+    title: 'Add to message',
+    choices: [
       (_Source.photos, 'Photos and videos'),
       (_Source.camera, 'Take a photo'),
       (_Source.files, 'Files'),
+      if (rootId.isEmpty && (core.me?.canPrioritize ?? false)) (_Source.priority, 'Priority'),
     ],
   );
-  if (source == null) return;
+  if (source == null || !context.mounted) return;
+  if (source == .priority) return choosePriority(context, channelId);
   try {
     final picked = switch (source) {
       .photos => await ImagePicker().pickMultipleMedia(requestFullMetadata: false),
@@ -43,6 +47,7 @@ Future<void> attachFiles(BuildContext context, String channelId, String rootId) 
           XTypeGroup(uniformTypeIdentifiers: ['public.item']),
         ],
       ),
+      .priority => const <XFile>[],
     };
     // Another account may have opened meanwhile.
     if (!context.mounted) return;
