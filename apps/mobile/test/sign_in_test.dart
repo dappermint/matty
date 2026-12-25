@@ -1993,7 +1993,7 @@ void main() {
     type('Hi ', 'and all');
     type('Hi @', 'and all');
     await tester.pump();
-    expect(values(), ['@bea', '@cyd', '@crew', '@here', '@channel', '@all']);
+    expect(values(), ['@bea', '@cyd', '@helper', '@crew', '@here', '@channel', '@all']);
     expect(row('Bea Ortiz'), findsOneWidget);
     expect(row('@bea'), findsOneWidget);
     expect(row('Not in this channel · @cyd'), findsOneWidget);
